@@ -104,6 +104,7 @@ After checking the first eleven receipts, add a twelfth sale for 800 Kč. It mus
 - With TalkBack, enter 99,50 Kč. Selecting cash should announce 100 Kč. Returning and choosing QR should announce 99,50 Kč again. After removing an item, focus should move to the total. Check item names and quantities are clear.
 - In the price list, Enter in the name field moves to price. Enter in price or **Uložit** saves the item.
 - Restore an unfinished payment, visit **Účtenky** and return using Back and then **Prodej** in separate runs. Require an explicit decision before another payment prompt or QR code appears.
+- With large text, tap **Odhlásit se** and immediately press Tab. The confirmation stays in the keyboard order. A second touch at the same spot during the 400 ms guard must have no effect. Verify that deliberate keyboard activation still works.
 - The local simulator checks pausing during cash collection, a return while paused, expiry during a reversal and an outage after sign-in. It also checks a backup with 12,001 transfer checks in batches of at most 1,000.
 - For two identical QR sales, double-tap confirmation rapidly. A single sale result must remain open. After checking the first transfer and reopening, only the second should await review.
 - The local database test records 60,001 manual checks for one transfer. Each completed thousand has its own encrypted row. A failed write must preserve readable, complete history. A missing part must stop recovery. This test does not measure phone speed.
