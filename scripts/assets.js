@@ -30,11 +30,12 @@ export function assetsFor(playground = false, { cloud = false, register = null }
   }
   if (register) {
     const file = (source, name) => readFileSync(new URL('../' + source + '/' + name, import.meta.url));
-    for (const name of ['mode.js', 'connection.js', 'report.js', 'diagnostics.js']) {
+    for (const name of ['mode.js', 'connection.js', 'report.js', 'diagnostics.js', 'recover-payment.js']) {
       assets.set('/' + name, file('register/browser', name));
     }
     assets.set('/checks.js', file('playground', 'checks.js'));
     assets.set('/period.js', file('register', 'period.js'));
+    assets.set('/payment-time.js', file('register', 'payment-time.js'));
     assets.set('/evidence.js', file('register', 'evidence.js'));
     assets.set('/retry.js', file('register', 'retry.js'));
     assets.set('/phone.js', file('cloudflare', 'phone.js'));

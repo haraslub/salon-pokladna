@@ -35,6 +35,8 @@ export function validSnapshot(state) {
   for (const id of favourites) if (!ids.has(id)) return false;
   if (!validLines(draft?.lines) || (draft.method !== null &&
       (!draft.lines.length || !known(METHODS, draft.method)))) return false;
+  if (draft.startedAt !== undefined && (!state.cashRounding || !draft.method ||
+      !positive(draft.startedAt) || !time(draft.startedAt))) return false;
 
   // Walk the log in order. A refund or correction needs an earlier, saved
   // original. Never offer more money back because a link was lost.

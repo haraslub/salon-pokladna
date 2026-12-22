@@ -202,7 +202,7 @@ function interruptPayout() {
 async function recheckReview() {
   if (!route || busy || interrupted || trial?.session?.locked()) return;
   if ((route.page === 'qrPreview' && !route.sample) ||
-      (trial?.salon && route.page === 'confirm' && state.draft.method === 'qr')) {
+      (trial?.salon && route.page === 'confirm' && !route.resumed && state.draft.method === 'qr')) {
     // Hide the old QR immediately. Rendering the code checks the revision.
     return render();
   }
@@ -361,6 +361,10 @@ window.addEventListener('popstate', event => {
 function refreshDay() {
   if (document.hidden || day(Date.now()) === renderedDay) return;
   if (state?.cashRefund && route?.page === 'returnReview' && !busy && !interrupted && !trial?.session?.locked()) {
+    route.resumed = true;
+    return render();
+  }
+  if (trial?.live && route?.page === 'confirm' && !busy && !interrupted && !trial.session.locked()) {
     route.resumed = true;
     return render();
   }

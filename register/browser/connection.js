@@ -47,6 +47,8 @@ export function installButton() {
 export function valid(state) {
   const { lines, method } = state.draft;
   if (lines.length > 100) return false;
+  if (state.draft.startedAt !== undefined && !validPeriod(stage, state.draft.startedAt)) return false;
+  if (state.cashRefund && (!live || !validPeriod(stage, state.cashRefund.startedAt))) return false;
   if (method === 'cash') {
     const amount = cashAmount(total(lines));
     if (!amount || amount > MAX_RECEIPT) return false;

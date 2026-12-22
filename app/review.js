@@ -317,7 +317,8 @@ function returnAmount(ctx) {
   ];
 }
 
-function returnReview({ state, go, route, save }) {
+function returnReview(ctx) {
+  const { state, go, route, save } = ctx;
   const { action } = route;
   const { id } = action;
   const { lines, rounding = 0 } = refundQuote(state, action);
@@ -326,20 +327,9 @@ function returnReview({ state, go, route, save }) {
   const payout = total(lines) - rounding;
   const cancel = () => state.cashRefund ?
     save({ type: 'cancelCashRefund' }, 'receipt', { id }) : go('receipt', { id });
-  const started = state.cashRefund?.startedAt;
-  const priorDay = state.cashRefund && day(started) !== day(Date.now());
-  const confirm = () => save(priorDay ? { ...action, paidAt: started } : action,
-    'result', { id: state.entries.length + 1 });
-  if (state.cashRefund && route.resumed) return [
-    title('Už jste vrátila peníze?'),
-    text('Z prodeje č. ' + id),
-    box('sheet', itemLines(lines, -1), roundingRow(rounding), row('Hotově', payout, 'sum')),
-    text('Peníze znovu nevracejte. Pokud si nejste jistá, zavolejte podpoře.'),
-    priorDay && text('Den se změnil. Potvrďte jen tehdy, pokud souhlasí i datum a čas.'),
-    correctionReview(reviewed(priorDay ? 'Vrátila jsem ' + day(started) + ' v ' + clock(started) :
-      'Peníze jsem už vrátila', confirm)),
-    reviewed('Peníze jsem nevrátila', cancel, '')
-  ];
+  const confirm = () => save(action, 'result', { id: state.entries.length + 1 });
+  if (state.cashRefund && route.resumed) return trial.recoverRefund(ctx,
+    box('sheet', itemLines(lines, -1), roundingRow(rounding), row('Hotově', payout, 'sum')), cancel);
   return [
     title(reverse ? 'Potvrdit storno?' : 'Potvrdit vrácení?'),
     text('Z prodeje č. ' + id),

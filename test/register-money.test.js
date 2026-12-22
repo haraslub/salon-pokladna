@@ -48,9 +48,11 @@ test('a saved cash refund can only be cancelled or completed for the reserved am
   assert.throws(() => at(completed, refund), InputError);
   const tomorrow = now + 24 * 3600000;
   assert.throws(() => change(pending, refund, tomorrow), InputError);
-  assert.throws(() => change(pending, { ...refund, paidAt: now + 1 }, tomorrow), InputError);
-  const recovered = change(pending, { ...refund, paidAt: now }, tomorrow);
-  assert.equal(recovered.entries[1].createdAt, now);
+  for (const paidAt of [now - 1, tomorrow + 1, null, now + 0.1]) {
+    assert.throws(() => change(pending, { ...refund, paidAt }, tomorrow), InputError);
+  }
+  const recovered = change(pending, { ...refund, paidAt: now + 30000 }, tomorrow);
+  assert.equal(recovered.entries[1].createdAt, now + 30000);
   assert.ok(validSnapshot(recovered));
 });
 
