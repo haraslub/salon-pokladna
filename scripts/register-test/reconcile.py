@@ -49,6 +49,7 @@ def calculate(orders):
             remaining[number] = values
             raw = sum(values)
             row["net"] = settled(raw, row["method"])
+            assert row["net"] > 0
         else:
             left = remaining[parent]
             amounts = row.get("amounts", left)
@@ -64,6 +65,8 @@ def calculate(orders):
         row["id"] = number
     assert sum(o["net"] for o in orders) == sum(
         orders[n - 1]["net"] - settled(returned[n], orders[n - 1]["method"]) for n in remaining)
+    return {str(n): dict(left=left, remaining=orders[n - 1]["net"] - settled(returned[n], orders[n - 1]["method"]))
+            for n, left in remaining.items()}
 
 
 def check_register(data):
@@ -73,6 +76,10 @@ def check_register(data):
     for body in data["transmissions"]:
         root = ET.fromstring(body)
         header, sale = root
+        ns = "{http://fs.gov.cz/eet/schema/v4}"
+        assert [root.tag, header.tag, sale.tag] == [ns + "Trzba", ns + "Hlavicka", ns + "Data"]
+        assert set(header.attrib) == {"uuid_zpravy", "dat_odesl", "prvni_zaslani", "overeni"}
+        assert not len(sale) and not len(header)
         number = int(sale.get("porad_cis"))
         row = orders[number - 1]
         assert header.get("prvni_zaslani") == ("false" if counts[number] else "true")
@@ -224,13 +231,32 @@ def check_workbook(data):
 
 
 def main():
+    if not __debug__:
+        raise RuntimeError("Run reconciliation with Python assertions enabled")
+    if sys.argv[1:] not in ([], ["--transactions"]):
+        raise ValueError("Unknown reconciliation mode")
     data = json.load(sys.stdin)
     orders = data["orders"]
-    calculate(orders)
+    balances = calculate(orders)
     for check in data["checks"]:
         orders[check["id"] - 1]["check"] = check["result"]
     check_register(data)
     check_csv(data["csv"], orders)
+    if sys.argv[1:]:
+        assert balances == data["balances"]
+        totals = Counter()
+        for order in orders:
+            totals[order["kind"]] += order["net"]
+        waiting = sum(row["method"] == "qr" and row.get("check", "pending") == "pending" for row in orders)
+        assert data["totals"] == dict(count=len(orders), sales=totals["sale"] + totals["corrected"],
+                                      reverse=totals["reverse"], refund=totals["refund"], net=sum(totals.values()),
+                                      waiting=waiting)
+        print(json.dumps(dict(sales=sum(o["kind"] == "sale" for o in orders), receipts=len(orders),
+                              refunds=sum(o["kind"] == "refund" for o in orders),
+                              corrections=sum(o["kind"] == "corrected" for o in orders),
+                              qr=len(data["qr"]), retries=len(data["transmissions"]) - len(orders),
+                              net=sum(totals.values()))))
+        return
     check_csv(data["year"], (o for o in orders if o["day"].startswith("2027-")))
     check_workbook(data)
     # Negative control. A one-haléř error in one real CSV cell must trip the check.
