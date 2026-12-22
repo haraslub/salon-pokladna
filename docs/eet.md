@@ -1,6 +1,6 @@
 # Salon and EET 2.0
 
-Checked 20 December 2026 for a single Czech salon, direct payments for its own services and goods, one non-VAT operator and no vouchers. Confirm the owner's actual status with her accountant before cutover. This is engineering guidance for that scope.
+Checked 22 December 2026 for a single Czech salon, direct payments for its own services and goods, one non-VAT operator and no vouchers. Confirm the owner's actual status with the accountant before cutover. The [compliance matrix](compliance.md) links each requirement to implementation, local evidence and outstanding owner checks. Start with the [local rehearsal](rehearsal.md).
 
 ## When to send
 
