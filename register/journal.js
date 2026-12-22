@@ -1,0 +1,246 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { Buffer } from 'node:buffer';
+import { AwaitingRecord, Conflict, InvalidSale, Ledger } from '../reporting/ledger.js';
+import { validPeriod } from './period.js';
+import { validResult } from './evidence.js';
+import { record, validCatalogue, validateReturns } from './records.js';
+import { validChecks } from '../app/transfers.js';
+import { uuid4 } from '../reporting/soap.js';
+
+export class DifferentPhone extends Error {}
+export class NotOpen extends Error {}
+const assert = ok => { if (!ok) throw new InvalidSale(); };
+const sha = value => createHash('sha256').update(value).digest('hex');
+const checksPerPage = 1000;
+
+// An additional key, independent of the expiring signing certificate,
+// protects the private receipt lines and price list in storage. Bind each
+// ciphertext to the register and the row to which it belongs.
+export function vault({ recoveryKey, scope }) {
+  const aad = label => Buffer.from(scope + '/' + label);
+  return {
+    seal(label, data) {
+      const iv = randomBytes(12);
+      const cipher = createCipheriv('aes-256-gcm', recoveryKey, iv);
+      cipher.setAAD(aad(label));
+      const body = Buffer.concat([cipher.update(JSON.stringify(data), 'utf8'), cipher.final()]);
+      return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64');
+    },
+    read(label, value) {
+      const data = Buffer.from(value, 'base64');
+      const cipher = createDecipheriv('aes-256-gcm', recoveryKey, data.subarray(0, 12));
+      cipher.setAAD(aad(label));
+      cipher.setAuthTag(data.subarray(12, 28));
+      return JSON.parse(Buffer.concat([cipher.update(data.subarray(28)), cipher.final()]).toString('utf8'));
+    }
+  };
+}
+
+export class Cashbook {
+  constructor(storage, config, channel, now = Date.now) {
+    this.sql = storage.sql;
+    this.transaction = storage.transaction;
+    this.now = now;
+    this.config = config;
+    this.channel = channel;
+    this.vault = vault(config);
+    this.ledger = new Ledger(storage, (sale, attempt) => {
+      if (!this.open()) throw new NotOpen();
+      return this.channel.send(sale, attempt);
+    }, now, {
+      allows: (register, at) => register === config.register && validPeriod(config.stage, at),
+      matches: row => this.matches(row)
+    });
+    this.sql("CREATE INDEX IF NOT EXISTS sale_conflict ON sale(sequence) WHERE status='conflict'");
+    this.sql('CREATE TABLE IF NOT EXISTS identity (id INTEGER PRIMARY KEY CHECK(id=1), scope TEXT NOT NULL, generation INTEGER NOT NULL, phone TEXT NOT NULL)');
+    this.sql('CREATE TABLE IF NOT EXISTS receipt (id INTEGER PRIMARY KEY, method TEXT NOT NULL, value TEXT NOT NULL)');
+    this.sql('CREATE TABLE IF NOT EXISTS book (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, value TEXT NOT NULL)');
+    this.sql('CREATE TABLE IF NOT EXISTS transfer_page (id INTEGER PRIMARY KEY, value TEXT NOT NULL)');
+    this.identity();
+  }
+
+  identity() {
+    const row = this.sql('SELECT * FROM identity WHERE id=1')[0];
+    if (row && (row.scope !== this.config.scope || row.generation > this.config.generation)) throw new Conflict();
+    return row;
+  }
+
+  pair(token, join = false) {
+    assert(typeof token === 'string' && /^[a-f0-9]{64}$/.test(token));
+    this.checkJournal();
+    const { scope, generation } = this.config;
+    const phone = sha(token);
+    this.transaction(() => {
+      const row = this.identity();
+      if (row && generation === row.generation) {
+        if (row.phone !== phone) throw new DifferentPhone();
+        return;
+      }
+      if (!join || (row && row.phone === phone)) throw new DifferentPhone();
+      this.sql('INSERT OR REPLACE INTO identity(id,scope,generation,phone) VALUES (1,?,?,?)', scope, generation, phone);
+    });
+  }
+
+  open() {
+    this.identity();
+    return this.config.armed && validPeriod(this.config.stage, this.now());
+  }
+
+  count() {
+    return this.ledger.lastSequence(this.config.register);
+  }
+
+  checkJournal() {
+    if (this.sql("SELECT 1 FROM sale WHERE status='conflict' LIMIT 1").length) throw new Conflict();
+  }
+
+  decode(row) {
+    let entry;
+    try { entry = this.vault.read(row.id, row.value); } catch { throw new Conflict(); }
+    if (entry?.id !== row.id || entry.method !== row.method) throw new Conflict();
+    return entry;
+  }
+
+  readEntry(id) {
+    const row = this.sql('SELECT * FROM receipt WHERE id=?', id)[0];
+    return row && this.decode(row);
+  }
+
+  matches(row, entry) {
+    if (!row || row.status === 'conflict') return false;
+    if (row.status !== 'accepted' && (row.pok !== null || row.received !== null)) return false;
+    if (row.due !== null && !['waiting', 'retry', 'sending'].includes(row.status)) return false;
+    try {
+      const expected = record(entry ?? this.readEntry(row.sequence), this.config.register);
+      return Object.keys(expected).every(key => expected[key] === row[key]);
+    } catch (error) {
+      if (error instanceof Conflict || error instanceof InvalidSale) return false;
+      throw error;
+    }
+  }
+
+  state(id, entry) {
+    const { register } = this.config;
+    const row = this.ledger.find(register, id);
+    if (!this.matches(row, entry)) throw new Conflict();
+    const result = { ...this.ledger.state(register, id), attempts: row.attempts };
+    if (result.status === 'accepted') Object.assign(result, { pok: row.pok, received: row.received });
+    if (!validResult(register, id, result)) throw new Conflict();
+    return result;
+  }
+
+  // The replacement phone receives the journal in read-only pages. It
+  // resumes pending rows by their old numbers, never by creating copies.
+  history(after) {
+    const count = this.count();
+    assert(Number.isSafeInteger(after) && after >= 0 && after <= count);
+    const rows = this.sql('SELECT * FROM receipt WHERE id>? ORDER BY id LIMIT 40', after);
+    if (rows.length !== Math.min(40, count - after) || rows.some((row, i) => row.id !== after + i + 1)) throw new Conflict();
+    const entries = rows.map(row => this.decode(row));
+    return { register: this.config.register, after, count, entries,
+      results: entries.map(entry => this.state(entry.id, entry)) };
+  }
+
+  // Independent, encrypted pages. The download never contains a key.
+  // Reject a moving journal, including edits to the catalogue or checks.
+  archive({ after, count, revision, nonce }) {
+    assert(typeof nonce === 'string' && uuid4.test(nonce));
+    const saved = this.sql('SELECT revision FROM book WHERE id=1')[0]?.revision ?? 0;
+    if (count !== this.count() || revision !== saved) throw new Conflict();
+    const page = this.history(after);
+    const data = { ...page, revision, at: this.now(), ...(after === 0 && { book: this.book() }) };
+    const sealed = this.vault.seal('archive/' + nonce + '/' + after, data);
+    return { sealed, next: after + page.entries.length };
+  }
+
+  book() {
+    const { revision, catalogue, paymentChecks } = this.readBook();
+    return { revision, catalogue, paymentChecks };
+  }
+
+  // Completed pages are immutable. Only the unfinished tail shares the
+  // catalogue row. Existing single-row books convert on their next save.
+  readBook() {
+    const row = this.sql('SELECT * FROM book WHERE id=1')[0];
+    const data = row ? this.vault.read('book', row.value) : { catalogue: this.config.prices, paymentChecks: [] };
+    const pages = this.sql('SELECT id,value FROM transfer_page ORDER BY id');
+    const completed = data.completed ?? 0;
+    if (pages.length !== completed) throw new Conflict();
+    const paymentChecks = [];
+    for (const [id, page] of pages.entries()) {
+      if (page.id !== id) throw new Conflict();
+      const checks = this.vault.read('transfer/' + id, page.value);
+      if (!Array.isArray(checks) || checks.length !== checksPerPage) throw new Conflict();
+      paymentChecks.push(...checks);
+    }
+    const tail = data.completed === undefined ? data.paymentChecks : data.tail;
+    if (!Array.isArray(tail)) throw new Conflict();
+    return { revision: row?.revision ?? 0, catalogue: data.catalogue, paymentChecks: paymentChecks.concat(tail), completed };
+  }
+
+  saveBook({ catalogue, paymentChecks, revision, count, offset = 0 }) {
+    assert(positiveRevision(revision) && validCatalogue(catalogue) && Array.isArray(paymentChecks));
+    const before = this.readBook();
+    assert(Number.isSafeInteger(offset) && offset >= 0);
+    if (offset > before.paymentChecks.length) throw new Conflict();
+    if (offset) paymentChecks = before.paymentChecks.slice(0, offset).concat(paymentChecks);
+    if (count !== this.count() || revision < before.revision) throw new Conflict();
+    const entries = [];
+    for (const row of this.sql("SELECT receipt.id,sale.at FROM receipt JOIN sale ON receipt.id=sale.sequence WHERE receipt.method='qr'")) {
+      entries[row.id - 1] = { status: 'saved', method: 'qr', savedAt: row.at };
+    }
+    assert(validChecks({ entries, paymentChecks, register: this.config.register }));
+    if (before.paymentChecks.length > paymentChecks.length ||
+        before.paymentChecks.some((check, i) => JSON.stringify(check) !== JSON.stringify(paymentChecks[i])) ||
+        (revision === before.revision && (JSON.stringify(before.catalogue) !== JSON.stringify(catalogue) ||
+          before.paymentChecks.length !== paymentChecks.length))) throw new Conflict();
+    return this.transaction(() => {
+      const completed = Math.floor(paymentChecks.length / checksPerPage);
+      for (let id = before.completed; id < completed; id++) {
+        const checks = paymentChecks.slice(id * checksPerPage, (id + 1) * checksPerPage);
+        this.sql('INSERT INTO transfer_page VALUES (?,?)', id, this.vault.seal('transfer/' + id, checks));
+      }
+      const tail = paymentChecks.slice(completed * checksPerPage);
+      const value = this.vault.seal('book', { catalogue, completed, tail });
+      this.sql('INSERT OR REPLACE INTO book VALUES (1,?,?)', revision, value);
+      return { revision };
+    });
+  }
+
+  append(entries) {
+    if (!this.open()) throw new NotOpen();
+    this.checkJournal();
+    assert(Array.isArray(entries) && [1, 2].includes(entries.length));
+    const records = entries.map(entry => record(entry, this.config.register));
+    assert(this.config.iban || entries.every(entry => entry.method === 'cash'));
+    if (records.length === 2) {
+      const [a, b] = records;
+      assert(a.kind === 'reverse' && b.kind === 'corrected' && a.parent === b.parent &&
+        a.sequence + 1 === b.sequence && a.at === b.at);
+    }
+    return this.transaction(() => {
+      for (const [i, entry] of entries.entries()) {
+        const item = records[i];
+        const prior = this.readEntry(item.sequence);
+        if (prior) {
+          if (JSON.stringify(prior) !== JSON.stringify(entry) ||
+              !this.matches(this.ledger.find(item.register, item.sequence), prior)) throw new Conflict();
+          continue;
+        }
+        if (item.sequence !== this.count() + 1) throw new AwaitingRecord();
+        if (item.kind === 'reverse' || item.kind === 'refund') {
+          const linked = this.sql('SELECT sequence FROM sale WHERE register=? AND parent=? ORDER BY sequence',
+            item.register, item.parent).map(row => this.readEntry(row.sequence));
+          validateReturns(entry, this.readEntry(item.parent), linked);
+        }
+        this.ledger.insert(item);
+        this.sql('INSERT INTO receipt VALUES (?,?,?)', entry.id, entry.method, this.vault.seal(entry.id, entry));
+      }
+      return records[0].sequence;
+    });
+  }
+}
+
+function positiveRevision(revision) {
+  return Number.isSafeInteger(revision) && revision > 0;
+}

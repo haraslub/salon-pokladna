@@ -1,0 +1,35 @@
+
+/* Shown only if an installed, protected trial needs the owner's attention. */
+.session {
+  padding: clamp(14px, 5vw, 26px);
+  width: min(94vw, 480px);
+  max-width: none;
+  max-height: 94dvh;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--paper);
+  overflow-wrap: anywhere;
+}
+.session::backdrop { background: var(--paper); }
+.session .logo { display: flex; font-size: 1.12rem; line-height: 1.16; }
+.session .stack { gap: clamp(16px, 0.9rem, 24px); }
+.session .primary { padding-inline: 12px; }
+#auth-info { font-weight: 580; }
+@container (width < 11rem) {
+  .session .logo { font-size: 1rem; }
+  .session .logo .icon { display: none; }
+}
+
+#lookup-info:empty, .lookup-result:empty { display: none; }
+.events { list-style: none; margin: 0; padding: 0; }
+.events li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.65rem;
+  border-top: 1px solid var(--line);
+  padding-block: 0.55rem;
+  align-items: baseline;
+}
+.events .hint { min-width: 3rem; font-variant-numeric: tabular-nums; }
+.events strong { flex: 1 1 9rem; }

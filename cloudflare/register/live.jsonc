@@ -1,0 +1,40 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "salon-eet-live",
+  "main": "./worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "nodejs_compat_do_not_populate_process_env"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "assets": {
+    "directory": "../dist/live/assets",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "REGISTER_DB",
+        "class_name": "SalonRegister"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "register-v1",
+      "new_sqlite_classes": [
+        "SalonRegister"
+      ]
+    }
+  ],
+  "define": {
+    "SALON_RELEASE": "\"live\""
+  }
+}

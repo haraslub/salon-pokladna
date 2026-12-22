@@ -1,0 +1,35 @@
+{
+  "name": "salon-private-trial",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.19"
+  },
+  "dependencies": {
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261216.0",
+    "wrangler": "4.176.0"
+  },
+  "scripts": {
+    "access:prepare": "node site.js",
+    "access:check": "node setup-access.js --check",
+    "access:create": "node setup-access.js --create",
+    "access:bind": "node setup-access.js --bind",
+    "trial:connect": "node connect.js --connect",
+    "trial:verify": "node connect.js --verify",
+    "build": "node build.js",
+    "check": "npm run build && WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true wrangler deploy --dry-run --outdir dist/worker",
+    "test": "npm run check && node check.js",
+    "test:site": "npm run check && node check.js --site",
+    "test:eet": "npm run check && node check.js --playground",
+    "test:eet:phone": "npm run check && PLAYWRIGHT_BROWSERS_PATH=../.playwright node check.js --playground --phone",
+    "test:eet:qr": "npm run test:eet:phone -- --qr",
+    "test:eet:recovery": "npm run check && node check.js --playground --lost-reply",
+    "build:register": "node register/build.js && wrangler deploy --dry-run --config register/live.jsonc --no-autoconfig --outdir dist/live/worker && wrangler deploy --dry-run --config register/rehearsal.jsonc --no-autoconfig --outdir dist/rehearsal/worker",
+    "test:register": "npm run build:register && node register/check.js && node register/check.js --rehearsal",
+    "test:register:phone": "npm run build:register && PLAYWRIGHT_BROWSERS_PATH=../.playwright node register/check-phone.js",
+    "register": "node register/owner.js"
+  }
+}

@@ -1,0 +1,180 @@
+import { DurableObject } from 'cloudflare:workers';
+import { allowed, bodyText, policy, response, staticAsset } from '../session.js';
+import { settings, material } from '../../register/settings.js';
+import { validPeriod } from '../../register/period.js';
+import { registerChannel } from '../../register/channel.js';
+import { Cashbook, DifferentPhone, NotOpen } from '../../register/journal.js';
+import { AwaitingRecord, InvalidSale, Conflict } from '../../reporting/ledger.js';
+import { Revoked } from '../../register/lists.js';
+
+// The build injects one literal. Neither a route nor an environment
+// binding can repurpose a compiled rehearsal release.
+const stage = SALON_RELEASE;
+const endpoints = new Map([
+  ['/api/open', 64], ['/api/history', 128], ['/api/report', 128 * 1024],
+  ['/api/book', 512 * 1024], ['/api/resume', 256], ['/api/archive', 256]
+]);
+const offline = status => ({ status, body: { error: 'Unavailable' } });
+const ok = body => ({ status: 200, body });
+const exact = (input, fields) => input && !Array.isArray(input) && typeof input === 'object' &&
+  Object.keys(input).length === fields.length && fields.every(field => Object.hasOwn(input, field));
+
+export class SalonRegister extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    const config = settings(stage, env);
+    const storage = {
+      sql: (query, ...values) => ctx.storage.sql.exec(query, ...values).toArray(),
+      transaction: fn => ctx.storage.transactionSync(fn)
+    };
+    // A replacement certificate must be usable by the same journal.
+    // The operator retains read access during renewal.
+    let channel;
+    try { channel = registerChannel(config, material(env)); } catch { channel = null; }
+    this.store = new Cashbook(storage, config, channel);
+  }
+
+  async condition() {
+    const { channel, config } = this.store;
+    if (!config.armed) return 'closed';
+    if (!validPeriod(stage, Date.now())) return 'period';
+    if (!channel?.usable()) return 'certificate';
+    try { await channel.ready(); }
+    catch (error) { return error instanceof Revoked ? 'certificate' : 'connection'; }
+    return 'ready';
+  }
+
+  async inspect() {
+    const { channel, config } = this.store;
+    const condition = await this.condition();
+    return { stage, condition, now: Date.now(), expires: channel?.expires ?? 0,
+      register: config.register, seller: config.seller, iban: config.iban,
+      generation: config.generation, count: this.store.count(), ...this.store.book() };
+  }
+
+  async arm(when) {
+    const before = await this.ctx.storage.getAlarm();
+    if (before === null || before > when) await this.ctx.storage.setAlarm(when);
+  }
+
+  async schedule(condition = 'ready') {
+    if (!this.store.open()) return;
+    const job = this.store.ledger.next();
+    if (!job) return;
+    const delay = !this.store.channel?.usable() || condition === 'certificate' ? 300000 :
+      condition === 'connection' ? 15000 : 1000;
+    await this.arm(Math.max(Date.now() + delay, job.due));
+  }
+
+  async deliver(sequence) {
+    const { ledger, config } = this.store;
+    let condition;
+    try {
+      const row = ledger.find(config.register, sequence);
+      if (row.due !== null && row.due <= Date.now() && !ledger.dependency(row)) {
+        // A public certificate list outage must not consume the first
+        // transmission flag. A lost SOAP response, on the other hand, must.
+        condition = await this.condition();
+        if (condition === 'ready') await ledger.deliver(config.register, sequence);
+      }
+      const result = this.store.state(sequence);
+      if (condition && condition !== 'ready' && !['accepted', 'rejected'].includes(result.status)) {
+        result.hold = condition;
+      }
+      return ok(result);
+    } finally { await this.schedule(condition); }
+  }
+
+  async request(path, token, text) {
+    let input;
+    try { input = JSON.parse(text); } catch { return offline(400); }
+    try {
+      const opening = path === '/api/open';
+      if (opening && (!exact(input, ['join']) || typeof input.join !== 'boolean')) return offline(422);
+      this.store.pair(token, opening && input.join);
+      const { config, ledger } = this.store;
+      if (opening) {
+        await this.schedule();
+        return ok(await this.inspect());
+      }
+      if (input?.register !== config.register) throw new Conflict();
+      if (path === '/api/history' && exact(input, ['register', 'after'])) {
+        return ok(this.store.history(input.after));
+      }
+      if (path === '/api/archive' && exact(input, ['register', 'after', 'nonce', 'revision', 'count'])) {
+        return ok(this.store.archive(input));
+      }
+      const bookFields = ['register', 'count', 'revision', 'catalogue', 'paymentChecks'];
+      if (path === '/api/book' && (exact(input, bookFields) || exact(input, [...bookFields, 'offset']))) {
+        return ok(this.store.saveBook(input));
+      }
+      if (!this.store.open()) throw new NotOpen();
+      if (path === '/api/report' && exact(input, ['register', 'entries'])) {
+        // Arm before the write in case the browser or isolate disappears.
+        await this.arm(Date.now() + 31000);
+        const first = this.store.append(input.entries);
+        return await this.deliver(first);
+      }
+      if (path === '/api/resume' && exact(input, ['register', 'sequence', 'attempts']) &&
+          Number.isSafeInteger(input.sequence) && Number.isSafeInteger(input.attempts)) {
+        await this.arm(Date.now() + 31000);
+        // Only a rejected, still-current attempt can be released after
+        // review. Success, an in-flight job or a stale tap do nothing.
+        const rows = this.store.sql("UPDATE sale SET status='waiting',due=? WHERE register=? AND sequence=? AND status='rejected' AND attempts=? RETURNING sequence",
+          Date.now(), config.register, input.sequence, input.attempts);
+        if (!rows.length) throw new Conflict();
+        return await this.deliver(input.sequence);
+      }
+      return offline(422);
+    } catch (error) {
+      if (error instanceof DifferentPhone) return offline(423);
+      if (error instanceof NotOpen) return offline(412);
+      if (error instanceof InvalidSale) return offline(422);
+      if (error instanceof Conflict) return offline(409);
+      if (error instanceof AwaitingRecord) return offline(425);
+      return offline(503);
+    }
+  }
+
+  async alarm() {
+    if (!this.store.open()) return;
+    let condition;
+    try {
+      condition = await this.condition();
+      if (condition === 'ready') await this.store.ledger.drain(3);
+    } finally { await this.schedule(condition); }
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      const url = new URL(request.url);
+      if (url.protocol !== 'https:' || url.host !== env.SALON_HOST || env.SUPPORT_USER) return response(403);
+      const session = await allowed(request, env);
+      if (session?.profile !== 'operator') return response(403);
+      if (url.pathname === '/session') {
+        return request.method === 'GET' ? Response.json({ ...session, stage }, { headers: policy }) : response(405);
+      }
+      if (url.pathname === '/signin') {
+        if (request.method !== 'GET') return response(405);
+        return new Response(null, { status: 303, headers: { ...policy, location: url.origin + '/' } });
+      }
+      if (!url.pathname.startsWith('/api/')) return await staticAsset(request, url, env);
+      const limit = endpoints.get(url.pathname);
+      if (!limit || url.search) return response(404);
+      const device = request.headers.get('x-salon-device');
+      if (request.method !== 'POST' || request.headers.get('origin') !== url.origin ||
+          request.headers.get('content-type') !== 'application/json' ||
+          request.headers.get('x-salon') !== 'register-v1' ||
+          request.headers.get('x-salon-profile') !== 'operator' || !/^[a-f0-9]{64}$/.test(device)) return response(403);
+      const text = await bodyText(request, limit);
+      if (text === null) return response(413);
+      // One fixed object in this release's own namespace. A settings
+      // mistake must not silently open a second empty ledger.
+      const object = env.REGISTER_DB.getByName('salon-register');
+      const result = await object.request(url.pathname, device, text);
+      return Response.json(result.body, { status: result.status, headers: policy });
+    } catch { return response(503); }
+  }
+};

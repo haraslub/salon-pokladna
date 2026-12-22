@@ -1,0 +1,64 @@
+import { samples } from './model.js';
+import { validSnapshot } from './schema.js';
+
+export const maxBytes = 5 * 1024 * 1024;
+const format = 'salon-backup-1';
+const kind = trial => trial ? 'playground' : 'practice';
+const names = (obj, allowed) => obj && typeof obj === 'object' && !Array.isArray(obj) &&
+  Object.keys(obj).every(k => allowed.includes(k));
+const saleKeys = ['id', 'type', 'lines', 'method', 'createdAt', 'savedAt', 'status'];
+const itemKeys = ['name', 'price', 'qty'];
+
+export function emptyPhone(state) {
+  const start = samples();
+  return Object.keys(start).every(key => key === 'revision' ||
+    JSON.stringify(state[key]) === JSON.stringify(start[key]));
+}
+
+// Treat files as untrusted. Ordinary schema checks verify the financial
+// relationships. An import also has a closed set of names at every level.
+function safeArchive(state, trial) {
+  const keys = ['items', 'draft', 'nextItem', 'favourites', 'version', 'revision', 'simulation', 'entries'];
+  if (trial) keys.push('register', 'paymentChecks');
+  if (!names(state, keys) || !validSnapshot(state) || (trial && !trial.valid(state))) return false;
+  if (state.nextItem >= Number.MAX_SAFE_INTEGER || !names(state.draft, ['lines', 'corrects', 'method'])) return false;
+  if (!state.items.every(item => names(item, ['name', 'price', 'id', 'icon', 'kind']) &&
+    (item.icon === undefined || ['face', 'brow', 'jar', 'bottle'].includes(item.icon)))) return false;
+  const regular = line => names(line, [...itemKeys, 'itemId', 'originalPrice']) &&
+    (line.itemId === null || (Number.isSafeInteger(line.itemId) && line.itemId > 0 && line.itemId < state.nextItem));
+  if (!state.draft.lines.every(regular)) return false;
+  return state.entries.every(entry => {
+    if (entry.type === 'sale') {
+      return names(entry, [...saleKeys, 'corrects', 'recoveredFrom']) &&
+        (entry.recoveredFrom === undefined || ['pending', 'failed'].includes(entry.recoveredFrom)) &&
+        entry.lines.every(regular);
+    }
+    const original = state.entries[entry.refunds - 1];
+    return names(entry, [...saleKeys, 'refunds']) && entry.lines.every(line => {
+      const first = original.lines[line.index];
+      return names(line, [...itemKeys, 'index', 'partial']) && line.name === first.name &&
+        (line.partial === true ? line.qty === 1 && line.price < first.price :
+          line.partial === undefined && line.price === first.price);
+    });
+  });
+}
+
+export function archive(state, trial, saved = Date.now()) {
+  // A file must never carry an authorisation to treat a tax report as accepted.
+  const { checked, ...copy } = state;
+  if (!safeArchive(copy, trial)) throw new Error('Invalid snapshot');
+  const data = JSON.stringify({ format, profile: kind(trial), saved, state: copy });
+  if (new Blob([data]).size > maxBytes) throw new Error('Backup too large');
+  return data;
+}
+
+export function unpack(data, trial) {
+  if (typeof data !== 'string' || new Blob([data]).size > maxBytes) throw new Error('Invalid size');
+  const file = JSON.parse(data);
+  if (!names(file, ['format', 'profile', 'saved', 'state']) || file.format !== format ||
+      file.profile !== kind(trial) || !Number.isSafeInteger(file.saved) ||
+      !Number.isFinite(new Date(file.saved).getTime()) || !safeArchive(file.state, trial)) {
+    throw new Error('Invalid backup');
+  }
+  return file;
+}

@@ -1,0 +1,43 @@
+{
+  "name": "salon-nanecisto",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.22.3"
+  },
+  "scripts": {
+    "test": "node --test",
+    "test:release": "node scripts/check-release.js",
+    "test:money": "node scripts/register-test/accounting.js",
+    "browsers": "PLAYWRIGHT_BROWSERS_PATH=.playwright playwright install chromium",
+    "test:browser": "PLAYWRIGHT_BROWSERS_PATH=.playwright playwright test",
+    "start": "node scripts/serve.js",
+    "test:eet": "node reporting/check.js",
+    "start:eet": "node reporting/server.js",
+    "test:eet:browser": "PLAYWRIGHT_BROWSERS_PATH=.playwright node scripts/check-eet-phone.js",
+    "help:read": "node reporting/read-help.js",
+    "journal:copy": "node reporting/copy-journal.js",
+    "journal:status": "node reporting/journal-status.js",
+    "test:install": "PLAYWRIGHT_BROWSERS_PATH=.playwright node scripts/check-install.js"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@expo-google-fonts/figtree": "0.4.1",
+    "@fontsource-variable/figtree": "5.3.1",
+    "@peculiar/asn1-schema": "3.1.1",
+    "@peculiar/asn1-x509": "3.1.1",
+    "@playwright/test": "1.66.1",
+    "@xmldom/xmldom": "0.8.15",
+    "esbuild": "0.28.2",
+    "fake-indexeddb": "6.2.9",
+    "fflate": "0.8.4",
+    "fontkit": "3.1.1",
+    "ibantools": "4.5.4",
+    "jsqr": "1.4.0",
+    "pdfmake": "0.3.16",
+    "pngjs": "7.0.0",
+    "qrcode": "1.5.4",
+    "write-excel-file": "4.1.20",
+    "xml-crypto": "6.4.0"
+  }
+}

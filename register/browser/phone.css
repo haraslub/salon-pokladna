@@ -1,0 +1,42 @@
+body.live .mode { color: var(--leaf); }
+body.register .intro {
+  justify-items: stretch;
+  gap: clamp(14px, 2.8svh, 26px);
+  padding-block: clamp(0px, 5svh, 48px) 1rem;
+}
+.intro h1 { text-align: center; }
+.flower {
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  background: #f7e4ea;
+  color: var(--plum);
+  width: 4.65rem;
+  height: 4.65rem;
+  border-radius: 50%;
+}
+.flower .icon { width: 2.9rem; height: 2.9rem; }
+.intro .sheet { padding: clamp(16px, 5vw, 26px); gap: 1rem; }
+.intro-line { display: flex; align-items: center; gap: 0.65rem; font-weight: 630; }
+.intro-line .icon { color: var(--plum); width: 1.55rem; height: 1.55rem; }
+body.register .tiles > :only-child { grid-column: 1 / -1; }
+body.register .payments > :only-child { grid-column: 1 / -1; }
+body.register .seller { display: grid; gap: .2rem; }
+body.register .payment-code { width: min(100%, 290px, max(220px, 37svh)); }
+body.register #qr-content { gap: .45rem; }
+@container (width < 13rem) {
+  .intro-line .icon, .intro .flower { display: none; }
+  .intro .sheet { padding: .4rem; gap: .55rem; }
+}
+@media print {
+  .guide.register-guide { font-size: 17pt; line-height: 1.23; gap: .55rem; }
+  .register-guide section { padding: .55rem .85rem; gap: .36rem; }
+  .register-guide .notice { font-size: 17pt; line-height: 1.23; break-inside: avoid; }
+}
+
+body.register .result-icon { padding: .65rem; }
+body.register:has(.intro) > header { display: none; }
+body.register:has(.intro) main { padding-top: clamp(12px, 5svh, 42px); }
+@container (width < 11rem) {
+  body.register .result-icon { display: none; }
+}
