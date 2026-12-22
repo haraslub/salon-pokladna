@@ -1,81 +1,72 @@
-# Salon na telefonu
+# Using Salon on a phone
 
-Tento návod platí pro verzi s tlačítkem **Nastavení**. Ve starší verzi klepněte pro nastavení na název režimu nahoře. Účtenky najdete v části **Přehled**.
+Check the label below **Salon** before you begin. **Nanečisto** (practice) keeps sales on the phone. **Zkouška EET** (EET trial) sends fictional sales to the Czech Financial Administration’s developer Playground. Use made-up amounts in both versions. Leave customer names out and keep real sales in your existing register.
 
-Nahoře pod názvem Salon najdete režim.
+These instructions use **Nastavení** (settings). In older versions, tap the mode name at the top for settings and look under **Přehled** (overview) for receipts.
 
-- **Nanečisto** je trénink. Prodeje zůstanou v telefonu.
-- **Zkouška EET** posílá vymyšlené prodeje do testu Finanční správy.
+[Print the practice card](jak-na-prodej.pdf) · [Print the trial card](zkouska-eet.pdf) · [Set up Android](telefon.md)
 
-V obou verzích zkoušejte jen smyšlené částky. Nezadávejte jména zákaznic. Na skutečný prodej tyto verze nepoužívejte.
+## If the sign-in screen appears
 
-## Když se objeví přihlášení
+Tap **Přihlásit znovu** (sign in again) and choose your usual Google account. If you see **Zkusit znovu** (try again), reconnect to the internet and tap it. If you already confirmed a sale, check **Účtenky** (receipts) before doing anything else. Never enter the same sale twice.
 
-Na soukromé stránce s účtem Google klepněte na **Přihlásit znovu**. Vyberte svůj obvyklý účet. Pokud jste už prodej potvrdila, podívejte se do části **Účtenky**. Prodej nezadávejte znovu.
+## Make your first sale
 
-Vidíte **Zkusit znovu**? Připojte telefon k internetu a klepněte na tlačítko.
+1. Tap **Ošetření** (treatment).
+2. Tap **Hotově** (cash).
+3. Check **800 Kč** and tap **Potvrdit prodej** (confirm sale) once.
 
-## První prodej
+**Uloženo nanečisto** means the phone saved the practice sale. In the trial, **Test EET potvrzen** means the test service accepted it. For the next customer, tap **Nový prodej** (new sale).
 
-1. Klepněte na **Ošetření**.
-2. Vyberte **Hotově**.
-3. Sedí **800 Kč**? Klepněte na **Potvrdit prodej**.
+## Change a price
 
-**Uloženo nanečisto** znamená, že prodej zůstal v telefonu. Ve verzi **Zkouška EET** se navíc objeví **Test EET potvrzen**.
+- **One sale only.** Choose **Jiná částka** (other amount). Enter a price and, optionally, a description. Tap **Přidat k prodeji** (add to sale) or press Enter in the price field. The price list stays the same.
+- **Discount.** Add the item, tap **Upravit nebo dát slevu → Sleva** (edit or discount → discount) and select the item if necessary. Enter the amount to deduct in crowns per unit. Two creams at 250 Kč each with 20 Kč off each cost 460 Kč.
+- **Permanent change.** Open **Nastavení → Ceník** (settings → price list). Choose **Upravit** (edit), change the price and tap **Uložit** (save). For a similar service, choose **Vytvořit kopii** (make a copy) first. Give it a new name and price.
 
-Pro další zákaznici klepněte na **Nový prodej**.
+## Add two creams to a treatment
 
-## Když se cena liší
+After choosing the treatment, tap **Přidat položku → Krém** (add item → cream). Choose **Upravit nebo dát slevu** and tap **Více** (more) next to the cream. Check that the total is **1 300 Kč**.
 
-**Jednou za jinou cenu** · Zvolte **Jiná částka**. Napište, co jste dělala, a kolik to stálo. Stačí i samotná cena. Klepněte na **Přidat k prodeji**. Ceník zůstane stejný.
+Choose **QR platba** (QR payment). In practice mode you can confirm a simulated payment without a code.
 
-**Sleva** · Přidejte položku jako obvykle. Klepněte na **Upravit nebo dát slevu → Sleva**. Napište, kolik korun chcete odečíst za jeden kus. Zkontrolujte cenu po slevě.
+## Try a QR payment
 
-**Trvalá změna** · V části **Nastavení → Ceník** klepněte u služby na **Upravit**. Změňte cenu a klepněte na **Uložit**. Pro podobnou službu nejdřív zvolte **Vytvořit kopii**.
+1. In **Zkouška EET**, tap **QR platba**. The code appears immediately. Without a verified account, the sample code may be rejected by the bank. After a reload, check whether payment has already started before tapping **Ukázat QR kód** (show QR code).
+2. Scan with a second phone. Check the amount and **cancel in the banking app**. A code using your own account can initiate a real payment.
+3. Tap **Zpět ke kontrole** (back to review). Displaying the code leaves the sale unsaved. To finish the fictional sale, tap **Potvrdit prodej** once.
 
-## Když si zákaznice vezme i krém
+**Přijetí neověřeno** means you still need to check the bank. An EET acknowledgement tells you nothing about whether the funds arrived.
 
-Po výběru ošetření klepněte na **Přidat položku → Krém**. Chce dva? Zvolte **Upravit nebo dát slevu**. U krému klepněte na **Více**. Celkem je to **1 300 Kč**.
+Open **Účtenky → Převody ke kontrole** (receipts → transfers to check). This list includes earlier days. Select a transfer to practise confirming receipt or choose **Nechat na později** (leave for later). Use **Bez převodu** (no transfer) when no funds moved. This keeps the sale. To change the decision, open the receipt and tap **Opravit kontrolu** (correct the check).
 
-Zvolte **QR platba** a zkontrolujte částku. V **Nanečisto** se žádný kód nevytváří.
+## Correct a mistake
 
-## Jak zkusit QR platbu
+Before confirming, tap **Upravit prodej** (edit sale). After confirmation, open **Účtenky**, select the receipt and choose **Opravit nebo zrušit** (correct or cancel).
 
-1. Ve **Zkoušce EET** zvolte **QR platba**. Kód se zobrazí hned. Po obnovení stránky nejprve ověřte, zda zákaznice už nezaplatila. Pro další zobrazení zvolte **Ukázat QR kód**. Bez vašeho účtu se zobrazí ukázka, kterou může banka odmítnout.
-2. Na druhém telefonu zkontrolujte částku. **Platbu v bance zrušte.** Kód s vaším účtem by šel opravdu zaplatit.
-3. V Salonu klepněte na **Zpět ke kontrole**. Kód prodej neuložil. Pokud chcete dokončit cvičný prodej, zvolte **Potvrdit prodej**.
+- For an incorrect price, choose **Opravit cenu** (correct price). Enter the correct unit price, tap **Zkontrolovat opravu** (review correction) and check the amounts. Tap **Potvrdit opravu** (confirm correction). Changing 900 Kč to 800 Kč leaves three linked records. The original 900 Kč, a reversal of −900 Kč and the corrected 800 Kč add up to **800 Kč**.
+- For a partial return or refund, choose **Vrátit část** (return part). Apply each adjustment once. Salon records the change. You handle any refund separately.
 
-**Přijetí neověřeno** znamená, že ještě chybí kontrola v bance. Potvrzení testu EET neříká, jestli peníze přišly.
+To share or print one receipt, [open the saved receipt and check the recipient](register.md#share-or-print-a-receipt). Keep the practice or trial marking visible.
 
-V části **Účtenky → Převody ke kontrole** najdete i starší převody. Vyberte jeden. Můžete si zkusit potvrdit přijetí nebo vybrat **Nechat na později**. Volba **Bez převodu** je pro případy, kdy se peníze vůbec nepřeváděly. Prodej tím nezrušíte. Pokud se spletete, na účtence klepněte na **Opravit kontrolu**.
+## Review the day and download a spreadsheet
 
-## Když se spletete
+Open **Účtenky** for today’s total, cash, QR payments and recent sales. Tap **Starší účtenky** (older receipts) for earlier days. Open a receipt to see its reporting status.
 
-- Před potvrzením klepněte na **Upravit prodej**.
-- Při omylu po potvrzení otevřete **Účtenky** a klepněte na prodej. Vyberte **Opravit nebo zrušit → Opravit cenu**. Napište správnou cenu za kus. Zvolte **Zkontrolovat opravu**. Pokud vše sedí, klepněte na **Potvrdit opravu**.
-- Místo 900 Kč mělo být 800 Kč? Uvidíte tři záznamy. Původních 900 Kč, storno −900 Kč a správných 800 Kč. Celkem je to **800 Kč**.
-- Když vracíte jen část zboží nebo peněz, použijte **Opravit nebo zrušit → Vrátit část**. Stejnou věc už neopravujte podruhé. Aplikace sama peníze nevrátí.
+Use **Nastavení → Správa → Kontrola dne** (settings → administration → daily review) for a detailed check. The trial attempts to send each sale as soon as you confirm it. There is no evening submission step.
 
-## Na konci dne
+1. Choose **Nastavení → Správa → Export pro účetní** (export for the accountant).
+2. Keep the default for all records or tap **Změnit období** (change period) for a year or date range.
+3. Tap **Stáhnout Excel** or **Stáhnout CSV**. Stay on the page until the file is ready. Look in Downloads for the records, including refunds and reversals.
 
-Klepněte na **Účtenky**. Nahoře je dnešní součet, hotovost a platby QR. Pod ním najdete poslední prodeje. Pro dřívější prodeje klepněte na **Starší účtenky**. Stav odeslání uvidíte po otevření účtenky.
+These [exports](payments.md) cover training records on this phone only. Never use them for a tax return. To move to another phone, use [backup and recovery](recovery.md).
 
-Podrobnou kontrolu najdete pod **Nastavení → Správa → Kontrola dne**. Každý prodej se do testu posílá hned. Večer už nic neposíláte.
+## If something goes wrong
 
-## Jak uložit tabulku
+| Message or problem | What to do |
+| --- | --- |
+| **Test EET čeká** (test pending) | Reconnect, open Salon and check **Účtenky**. Do not enter the sale again. |
+| **Neuloženo** (unsaved) | Keep the page open and retry saving. Leave the phone’s data intact. |
+| You need help | In the trial tap **Pomoc → Zavolat podpoře** (help → call support). If the number is missing, [set it up](telefon.md#support-number) with your helper. |
 
-1. Klepněte na **Nastavení → Správa → Export pro účetní**.
-2. Pro všechny záznamy nechte výběr beze změny. Pro jeden rok nebo několik dní zvolte **Změnit období**.
-3. Klepněte na **Stáhnout Excel**. Počkejte na této stránce, až se tabulka připraví. Najdete ji ve stažených souborech telefonu. Obsahuje i vrácení a storna.
-
-Pokud účetní chce soubor CSV, zvolte **Stáhnout CSV**. Tabulky obsahují pouze cvičné záznamy z tohoto telefonu. K daňovému přiznání je nepoužívejte. Pro přechod na jiný telefon zvolte **Nastavení → Správa → Záloha a obnova**.
-
-## Když něco nejde
-
-**Test EET čeká** · Prodej nezadávejte znovu. Jakmile budete mít připojení, otevřete Salon a podívejte se do části **Účtenky**.
-
-**Neuloženo** · Nezavírejte stránku. Zkuste uložení znovu.
-
-**Potřebujete pomoc?** Dole klepněte na **Pomoc → Zavolat podpoře**. Pokud číslo chybí, doplňte ho s člověkem, který vám pomáhá. Nemažte data telefonu.
-
-Přes **Sdílet hlášení** nejprve uvidíte, co chcete předat. Klepněte na **Vybrat příjemce** a vyberte správného příjemce. Pokud to telefon nenabízí, zkopírujte údaje do zprávy. Pokud má podpora vlastní účet, klepněte na **Odeslat hlášení** a přečtěte jí šest číslic.
+**Sdílet hlášení** (share report) shows a preview. Use **Vybrat příjemce** (choose recipient) or copy the preview into a private message. If your helper has a separate account, tap **Odeslat hlášení** (send report) and read the six digits to them. [What support can see](support.md)

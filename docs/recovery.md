@@ -1,11 +1,13 @@
 # Backup and recovery
 
-## Na telefonu
+These instructions cover practice and developer trial data. For an encrypted `.salon` backup or a paired register, use the [dedicated register recovery procedure](register.md#backup-and-recovery).
 
-1. Klepněte na **Nastavení → Správa**. Vyberte **Záloha a obnova → Stáhnout zálohu**. V testu vyčkejte, až bude vše potvrzené.
-2. Zkontrolujte soubor ve stažených souborech. Obsahuje i ceník, rozdělaný prodej a historii. Uložte jej na bezpečné místo mimo telefon. Soubor není zašifrovaný. Nikomu ho neposílejte kvůli hlášení chyby.
-3. Na novém telefonu otevřete stejnou verzi na stejné adrese. V prázdném Salonu zvolte **Nastavení → Správa → Záloha a obnova → Vybrat zálohu**. Zkontrolujte datum a počty. Potvrďte **Obnovit ze zálohy**.
-4. Zkontrolujte ceník, přehled a rozdělaný prodej. Používejte jen nový telefon. Starou kopii nechte zavřenou. Pokud něco nesedí, požádejte o pomoc. Nezadávejte prodeje znovu.
+## Move to another phone
+
+1. In the trial, wait for confirmation of all pending sales. Open **Nastavení → Správa → Záloha a obnova → Stáhnout zálohu** (settings → administration → backup and restore → download backup).
+2. Check Downloads. The file includes the price list, any draft and the sales history. **It is unencrypted.** Keep it in a safe place off the phone. Never attach it to a support request.
+3. On the new phone, open the same version at the same address. Start with an empty store. Go to **Nastavení → Správa → Záloha a obnova → Vybrat zálohu** (choose backup). Check the date and counts, then tap **Obnovit ze zálohy** (restore from backup).
+4. Compare the price list, totals and draft. Use only the new phone and leave the old copy closed. If anything differs, ask for help and keep both copies. Do not re-enter sales.
 
 ## Limits
 

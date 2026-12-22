@@ -1,6 +1,6 @@
 # QR payments and accountant export
 
-The [Czech phone instructions](telefon.md#jak-s-majitelkou-ověřit-účet) cover the first scan. The [operator guide](zkouska.md#jak-zkusit-qr-platbu) covers checkout and checking the transfer. No client connects to a bank. All receipts, reports and exports in this repository are practice or developer test records.
+The [Android instructions](telefon.md#verify-the-qr-account) cover the first scan. The [operator guide](zkouska.md#try-a-qr-payment) covers checkout and checking the transfer. No client connects to a bank. This guide covers practice and the developer trial. Use fictional sales for both.
 
 ## Test a receiving account privately
 
@@ -43,4 +43,4 @@ All files are marked **NANEČISTO** or **ZKOUŠKA EET**. Keep downloads private.
 
 The local encoder implements [QR Platba](https://qr-platba.cz/pro-vyvojare/specifikace-formatu/) with one Czech IBAN, CZK, exactly two fractional digits and no free text. It uses integer haléře up to 9 999 999,99 Kč, a four-module quiet zone and error correction M. The [domestic checks](https://www.cnb.cz/export/sites/cnb/cs/legislativa/.galleries/vyhlasky/vyhlaska_169_2011.pdf#page=3) and [IBAN validation](https://www.cnb.cz/cs/platebni-styk/iban/iban-mezinarodni-format-cisla-uctu/index.html) verify structure only. They cannot establish account existence, ownership or bank support.
 
-Run the [focused checks](../README.md). The tests use artificial accounts. An independent decoder reads actual browser pixels. Tests cover failure and retry, role separation, omitted account data, signed corrections, cross-year dates, offline export and the relationship between payment checks, backup history and the test API. A physical phone and bank-app scan remain a separate owner check.
+Run the [local tests](../README.md#run-the-tests). The tests use artificial accounts. An independent decoder reads actual browser pixels. Tests cover failure and retry, role separation, omitted account data, signed corrections, cross-year dates, offline export and the relationship between payment checks, backup history and the test API. A physical phone and bank-app scan remain a separate owner check.

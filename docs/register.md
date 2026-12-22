@@ -1,66 +1,63 @@
-# Pokladna Salon
+# Salon register · operator and administrator guide
 
-**Stav k 22. 12. 2026**
+**Status on 22 December 2026.** This dedicated register is ready for local testing. The [private developer trial](cloudflare.md) has its own address and uses fictional sales. Set up the owner’s identity, credentials and reporting only with the owner present and with approval. Keep MOJE eet in use until you verify the switch. Enter each real sale in one register only.
 
-Pro vývojářskou zkoušku použijte vlastní adresu. Pokladna popsaná níže je oddělené vydání. Je připravené k místnímu testování. Přístup vlastnice, její údaje a zasílání úřadu se připravují až s ní. Do ověřeného přechodu ponechte v provozu MOJE eet. Každou skutečnou tržbu evidujte jen v jedné pokladně.
+[Operator card (A4)](salon-pokladna.pdf) · [Handover tests](testing.md) · [Administrator setup](#administrator-setup) · [Troubleshooting](#daily-use-and-troubleshooting) · [Recovery](#backup-and-recovery)
 
-## Co ukázat obsluze
+## Show the operator
 
-Ukázka z místní zkoušky v prohlížeči při šířce 360 pixelů. Ceny jsou vymyšlené.
+These screens show fictional prices in a local browser at 360 pixels wide. The interface is in Czech. The instructions below quote the buttons exactly.
 
-| Výběr | Platba | Nastavení |
+| Choose a service | Take payment | Open settings |
 | --- | --- | --- |
-| ![Čtyři velká tlačítka na úvodní obrazovce](obrazovky/prodej.png) | ![Ošetření za 800 Kč a volba platby](obrazovky/platba.png) | ![Změna cen, přehled dne, návod a větší písmo](obrazovky/nastaveni.png) |
+| ![Four large tiles on the home screen](obrazovky/prodej.png) | ![An 800 Kč treatment and payment choices](obrazovky/platba.png) | ![Price list, larger text, guide and administration](obrazovky/nastaveni.png) |
 
-1. Na odemčeném telefonu otevřete odkaz v Chromu. Vyberte svůj účet Google a klepněte na **Otevřít pokladnu**. V nabídce **Nastavení → Správa** zvolte **Přidat na plochu**. Pokud se tlačítko instalace nezobrazí, zkuste nabídku se třemi tečkami v Chromu.
-2. Po spuštění pokladny stačí **služba → Hotově → Peníze jsem převzala**. Potvrďte až po převzetí peněz. Pro další výrobek ve stejném nákupu použijte **Přidat položku**. Pro výjimku zvolte **Jiná částka**, vyplňte název a cenu. Před platbou můžete zvolit **Upravit nebo dát slevu → Sleva**.
-3. Při **QR platbě** ukažte kód. Až zákaznice zadá příkaz ve své bance, klepněte na **Platba zadána**. Příjem peněz ověřte ve své bance a označte v **Kontrola převodu**. Pokladna se do banky nepřihlašuje.
-4. **EET potvrzeno** znamená, že úřad prodej přijal. Při čekání prodej neopakujte. Zapněte internet a otevřete znovu Salon. Při potížích jděte do **Pomoc** a zavolejte podpoře.
+1. On the intended phone, open the link in Chrome, select the operator’s Google account and tap **Otevřít pokladnu** (open register). Under **Nastavení → Správa**, choose **Přidat na plochu** (add to home screen). If installation is missing, try Chrome’s three-dot menu.
+2. Select a service. Add a product with **Přidat položku**. For a one-off service, choose **Jiná částka** and enter its name and price. To discount an item, use **Upravit nebo dát slevu → Sleva** before payment.
+3. For cash, choose **Hotově**. Check the total and collect the money. Only then tap **Peníze jsem převzala** (cash received).
+4. For **QR platba**, show the code. Once the customer enters the payment order in their bank, tap **Platba zadána** (payment ordered). Check your own bank for incoming funds and record the result in **Kontrola převodu** (transfer check). Salon has no bank login.
+5. **EET potvrzeno** means the authority accepted the report. If the result is pending, leave the original sale in place, reconnect and reopen Salon. Use **Pomoc** (help) to call support if needed.
 
-Na úvodní obrazovce jsou oblíbené položky a **Jiná částka**. Ostatní najdete pod **Další služby a produkty**. Pro větší text klepněte na **Nastavení → Větší písmo**. Pro trvalou změnu cen zvolte **Nastavení → Ceník**.
+The home screen shows favourites and **Jiná částka**. Use **Další služby a produkty** for other services and products. Open **Nastavení** (settings) for **Větší písmo** (larger text), **Ceník** (price list) or **Návod** (in-app instructions adapted to your payment options).
 
-[Vytisknout tahák na jednu A4](salon-pokladna.pdf) · V telefonu ho najdete pod **Nastavení → Návod**. Návod v telefonu se přizpůsobí tomu, zda přijímáte QR platby.
+## Share or print a receipt
 
-[Společná zkouška na jejím telefonu a podmínky přechodu](testing.md) obsahuje osm úkolů pro obsluhu a kontrolní součty pro správce.
+1. Tap **Účtenka č. …** (receipt number) after checkout or open a saved sale under **Účtenky** (receipts). Check the items and total.
+2. For a PDF, tap **Sdílet účtenku** (share receipt) and choose an app such as WhatsApp or Gmail.
+3. Check both the recipient and attachment in that app before sending. For paper, use **Vytisknout** (print).
 
-## Jak předat účtenku
+If the phone offers **Uložit účtenku jako PDF** (save as PDF), save the file, open it in Downloads and choose **Sdílet** (share). If file preparation fails, try **Tisk nebo uložit PDF** (print or save PDF) and check the preview.
 
-1. Po prodeji klepněte na **Účtenka č. …**. Starší doklad otevřete v části **Účtenky**. Zkontrolujte položky a celkovou částku.
-2. Pokud zákaznice chce PDF, klepněte na **Sdílet účtenku**. V nabídce telefonu vyberte třeba WhatsApp nebo Gmail.
-3. Zkontrolujte příjemce a přílohu. Zprávu odešlete až ve vybrané aplikaci. Pro papírovou účtenku zvolte **Vytisknout**.
+Salon prepares only the selected receipt on the phone and keeps no recipient details. Downloads or the chosen app may retain a copy. Cancelling leaves the sale intact. If delivery is uncertain, check the message in the chosen app. **Never enter the sale again.**
 
-Když se místo sdílení nabízí **Uložit účtenku jako PDF**, klepněte na něj. Ve stažených souborech otevřete uloženou účtenku a zvolte **Sdílet**. Když se soubor nepodaří připravit, zkuste **Tisk nebo uložit PDF**. Zkontrolujte náhled.
+## Amount due
 
-Salon připraví na telefonu jen tuto účtenku. Příjemce si neukládá. Kopie může zůstat ve stažených souborech nebo v aplikaci, kterou jste vybrala. Po zrušení sdílení zůstane prodej uložený. Pokud si nejste jistá odesláním, zkontrolujte zprávy. **Prodej nezadávejte znovu.**
+For cash, collect **Celkem** (total) on the **Hotově** screen. Salon rounds the discounted basket once to the nearest crown, rounding up from 50 haléře (half a crown). One item at 99,50 Kč costs 100 Kč in cash. Two together cost 199 Kč. QR payments keep the exact fractional amount. The register prevents a cash sale under half a crown from becoming a zero-value transaction.
 
-## Částka k zaplacení
+You can see the difference during checkout and on the receipt. Excel and CSV include it in the total and show it under **Zaokrouhlení Kč** (rounding). It also has its own row in the **Položky** (items) sheet. Receipts, day totals and EET use the same amount. See [Czech National Bank guidance](https://www.cnb.cz/cs/casto-kladene-dotazy/Jak-postupovat-pri-zaokrouhlovani-po-ukonceni-platnosti-50halerovych-minci) and the [Financial Administration examples on page 11](https://eet.gov.cz/assets/cs/cmsmedia/pro-vyvojare/EET_popis_polozek_datove_zpravy.pdf#page=11).
 
-U hotovosti vybírejte částku **Celkem** na obrazovce **Hotově**. Pokladna zaokrouhlí až celý nákup po slevách na nejbližší korunu, od 50 haléřů nahoru. Jedna položka za 99,50 Kč znamená 100 Kč v hotovosti. Dvě takové položky dohromady stojí 199 Kč. QR zachová částku na haléře. U hotovosti pod 50 haléřů nevznikne nulový prodej.
+For successive cash refunds, Salon rounds the cumulative value of returned items and subtracts what you have already returned. For the 199 Kč purchase, refund 100 Kč for the first item and 99 Kč for the remainder. Compare the preview with the actual refund. If they differ, go back before confirming. Choose **Jiná částka** or call support. Review corrections and partial refunds with the accountant during setup.
 
-Rozdíl je vidět u platby i na účtence. V Excelu a CSV je ve sloupci **Zaokrouhlení Kč** a už je zahrnutý v celkové částce. V listu **Položky** má vlastní řádek. Doklad, denní součet i zpráva pro EET pracují se stejnou částkou. Vycházíme z [vysvětlení ČNB](https://www.cnb.cz/cs/casto-kladene-dotazy/Jak-postupovat-pri-zaokrouhlovani-po-ukonceni-platnosti-50halerovych-minci) a [příkladů Finanční správy na straně 11](https://eet.gov.cz/assets/cs/cmsmedia/pro-vyvojare/EET_popis_polozek_datove_zpravy.pdf#page=11).
+## Before installation
 
-Při vrácení vždy porovnejte náhled s tím, co skutečně vracíte. U více hotovostních vrácení pokladna počítá rozdíl mezi zaokrouhleným součtem vrácených položek a tím, co jste už vrátila. Z původních 199 Kč tak za první kus vrátíte 100 Kč a při stornu zbytku 99 Kč. Pokud částka nesedí, vraťte se před potvrzením zpět. Zvolte **Jiná částka** nebo zavolejte podpoře. Při přípravě ověřte s účetní i příklady oprav a dílčích vrácení.
+- **Owner.** Check the salon and its unit number in **DIS+ → Evidence tržeb → Správa evidenčních jednotek** (sales reporting → manage reporting units). Record the EIČ identifier with its CZ prefix privately. Avoid creating a duplicate unit. [Official registration instructions](https://eet.gov.cz/cs/zacinam-s-eet/jak-zacit-evidovat)
+- **Together.** Verify the seller’s name, business identification number (IČO), registered address, actual prices, up to four favourites and optional Czech bank account. This release covers one non-VAT payer in the standard regime selling their own services and goods in Czech crowns, with cash and in-person QR transfers. Discuss vouchers, deposits, tips, third-party sales, remote payments and other regimes with the accountant first. [Scope and exceptions](https://eet.gov.cz/cs/koho-se-eet-tyka/kdo-musi-evidovat-trzby)
+- **Owner.** After approval, obtain a dedicated [register certificate](https://podpora.mojedane.gov.cz/cs/seznam-okruhu/elektronicka-evidence-trzeb-2-0/jak-vygeneruji-pokladni-certifikat-4766) in PKCS#12 format. Keep [MOJE eet](https://eet.gov.cz/cs/zacinam-s-eet/webova-aplikace-moje-eet) and its own certificate intact. Store the file and password in separate protected locations. Keep both out of chat.
+- **Administrator.** Prepare a phone with a screen lock, automatic time, current Chrome, mobile data and the operator’s Google account. After approval, allow only that exact address. Check the Google Auth Platform audience and test user list if applicable. Set up [Google sign-in through Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/google/). The phone needs no Cloudflare administrator permissions.
 
-## Před instalací
+## Choose a release
 
-- **Vlastnice** zkontroluje v **DIS+ → Evidence tržeb → Správa evidenčních jednotek** správný salon a jeho číslo. Poznamenejte si soukromě EIČ s předponou CZ. Nezakládejte druhou jednotku pro stejný salon bez důvodu. [Postup Finanční správy](https://eet.gov.cz/cs/zacinam-s-eet/jak-zacit-evidovat)
-- **Společně** ověřte jméno nebo název podnikatele, IČO, sídlo, skutečný ceník, nejvýše čtyři oblíbené položky a případný český účet. Aktuální rozsah je jeden neplátce DPH ve standardním režimu, vlastní služby a produkty, koruny, hotovost a osobní QR platby. Předem vyřešte případné poukazy, zálohy, spropitné, cizí tržby, platby na dálku nebo jiný režim s účetní. [Pravidla a výjimky](https://eet.gov.cz/cs/koho-se-eet-tyka/kdo-musi-evidovat-trzby)
-- **Vlastnice** po souhlasu pořídí pro tuto aplikaci samostatný [pokladní certifikát](https://podpora.mojedane.gov.cz/cs/seznam-okruhu/elektronicka-evidence-trzeb-2-0/jak-vygeneruji-pokladni-certifikat-4766) v souboru PKCS#12. [MOJE eet](https://eet.gov.cz/cs/zacinam-s-eet/webova-aplikace-moje-eet) ponechte vlastní certifikát. Soubor a heslo uložte odděleně na chráněném místě. Nic z toho neposílejte do chatu.
-- **Správce** připraví telefon se zámkem obrazovky, automatickým časem, aktuálním Chromem, dostupnými daty a jejím Google účtem. Po schválení nastavte jako jedinou obsluhu její přesnou adresu. Ověřte v Google Auth Platform publikum a případně seznam testovacích uživatelů. Využijte [přihlášení Google v Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/google/). Na telefonu není potřeba správcovský přístup do Cloudflare.
-
-## Rozhodněte, co připravujete
-
-| Vydání | Oddělená adresa a data | Kdy a co smí odejít |
+| Release | Separate hostname | Permitted use in this release |
 | --- | --- | --- |
-| Vývojářská zkouška | Vlastní testovací adresa | Jen fiktivní příklady do Playgroundu |
-| `rehearsal` | `zkouska-salon.` na vlastní doméně | Od 18. do 31. prosince 2026, pouze po schválení vlastnicí. Zkušební údaje s jejím certifikátem do skutečného systému |
-| `live` | `pokladna-salon.` na vlastní doméně | Od 1. ledna 2027 po samostatném zapnutí. Pouze skutečné tržby |
+| Developer trial | Your private test hostname | Fictional examples sent only to the Playground |
+| `rehearsal` | `zkouska-salon.` followed by your domain | 18–31 December 2026 only. Owner-approved test data signed with the owner’s certificate goes to the real system. |
+| `live` | `pokladna-salon.` followed by your domain | From 1 January 2027, after separate activation. Real sales only. |
 
-Podle [oznámení Finanční správy](https://eet.gov.cz/cs/eet-2-0-je-ve-zkusebnim-provozu-dostupna-verejnost-1568) se ke zkušebním tržbám roku 2026 při řádném provozu nepřihlíží. Rozhoduje čas v Praze. Každé vydání má vlastní identitu, číslování, úložiště, frontu a obnovovací soubor. Ani po půlnoci se zkouška nepřepne. Staré zprávy nepřepisujte ani znovu neposílejte. Pokud se prosincová zkouška nestihne, po Novém roce nevytvářejte fiktivní tržby. Nechte MOJE eet v provozu do domluveného ověření a přechodu.
+The [Financial Administration announcement](https://eet.gov.cz/cs/eet-2-0-je-ve-zkusebnim-provozu-dostupna-verejnost-1568) describes how the 2026 rehearsal records are excluded from normal operation. Salon uses Prague time. Each release has its own identity, numbering, storage, queue and recovery file. Midnight never converts a rehearsal into a live register. Preserve the old messages without resending them. If you miss the December window, keep MOJE eet in use until an agreed verification and switch. Never enter fictional sales in the live register.
 
-## Příprava na soukromém počítači správce
+## Administrator setup
 
-Použijte čistou ověřenou kopii této větve, chráněný disk, vlastní interaktivní terminál bez záznamu, Node 22.22.3 nebo novější a Python 3 s balíčkem `cryptography` dostupným v izolovaném režimu. Při použití virtuálního prostředí ho nejdřív aktivujte. Nepracujte v adresáři se soubory `.env` nebo `.dev.vars`. Soukromé soubory ukládejte mimo repozitář a sdílené složky. Pro soubor certifikátu nastavte práva 0600. Před zadáváním skutečných údajů dokončete místní testy s umělými daty.
+Use a verified clean checkout, protected disk, private interactive terminal without recording, Node.js 22.22.3 or later and Python 3 with `cryptography` available in isolated mode. Activate your virtual environment first if needed. Avoid directories containing `.env` or `.dev.vars`. Store private files outside Git and shared folders. Set certificate file permissions to `0600`. Finish local tests with artificial data before entering real details.
 
 ```sh
 python3 -I -c "import cryptography"
@@ -73,91 +70,119 @@ npm run test:register:phone
 npm run register -- --help
 ```
 
-Dál pracujte v adresáři `cloudflare`. Každý krok spouštějte jednotlivě. V příkazech níže je prosincová zkouška. Pro leden použijte místo `rehearsal` slovo `live` a vlastní nastavení. Pro přerušení před souhlasem stiskněte Ctrl+C. Citlivé údaje patří jen do skrytých výzev na vašem počítači.
+Stay in `cloudflare/`. Run each step separately. The examples below use `rehearsal`. For the separate live installation, use `live` and its own settings. Press Ctrl+C before confirmation to cancel. Enter sensitive data only at the hidden prompts on your own computer. The tool expects the exact Czech confirmation phrases shown below.
 
-### 1. Připravit nastavení a ověřit certifikát
+### 1. Prepare settings and check the certificate
 
-`npm run register -- rehearsal prepare` funguje bez připojení. Ze stávajícího `~/.config/eet-salon/trial.json` převezme jen doménu a tým. Pokud soubor není, vyžádá si je. Dvakrát zadáte jedinou adresu Google a číslo jednotky, doplníte EIČ, údaje na účtence a případně účet. Bez účtu bude v nabídce jen hotovost. Program vytvoří nové označení pokladny. Nepřepisuje starší soubor.
+`npm run register -- rehearsal prepare` works offline. It reuses only the domain and team from `$HOME/.config/eet-salon/trial.json` or asks for them. Enter the sole Google address and unit number twice, the EIČ, seller details for receipts and an optional account. Leaving the account blank enables cash only. The tool generates a new register identifier and preserves existing files.
 
-Ceník je nepovinný. Můžete zadat celou cestu k soukromému souboru v UTF-8 bez záhlaví. Jeden řádek znamená jednu položku. Sloupce oddělte středníkem. Ukázka používá smyšlené ceny.
+To import prices, enter the full path to a private UTF-8 file with no header. Use one semicolon-separated item per line. Keep the Czech type and favourite values exactly as shown in this fictional example.
 
 ```text
 služba;Masáž obličeje;350;ano
 produkt;Krém;249,50;ne
 ```
 
-Poslední sloupec vybírá oblíbené položky. Krátký seznam musí po převodu do JSON zabrat nejvýše 5 000 bajtů. Další položky doplňte v telefonu přes **Ceník**. Bez souboru začne ostrá pokladna s prázdným ceníkem a prosincová zkouška s ukázkovým. V prázdné pokladně stačí při přípravě zvolit **Přidat první službu**. Volba **Mezi oblíbené** je u první položky předem zaškrtnutá. Pro podobnou službu později klepněte na původní položku v ceníku a vyberte **Vytvořit kopii**.
+`služba` means service and `produkt` means product. The last column marks a favourite with `ano` (yes) or `ne` (no). Keep the JSON representation within 5,000 bytes. Add more items later under **Ceník**. Without a file, rehearsal starts with samples and live starts empty. Choose **Přidat první službu** (add first service). **Mezi oblíbené** (favourite) is preselected for the first item. Use **Vytvořit kopii** (make a copy) for similar services.
 
-Zvolte samostatné dlouhé heslo, nejméně 16 znaků. Potvrďte `ULOZIT`. Zkopírujte vzniklý šifrovaný `~/.config/eet-salon/rehearsal.owner` nebo `live.owner` na druhé chráněné místo. Heslo uschovejte zvlášť. Soubor nese obnovovací klíč, identitu, případný účet a počáteční ceník. Heslo ani soukromý klíč pokladního certifikátu neobsahuje. Bez správného souboru a hesla nejdou otevřít samostatné zálohy.
+Choose a separate passphrase of at least 16 characters. Confirm with `ULOZIT`. Copy the encrypted `$HOME/.config/eet-salon/rehearsal.owner` or `live.owner` file to a second protected location. Keep the passphrase separately. The file holds the recovery key, identity, optional account and initial prices. It excludes the passphrase and certificate private key. You need both the correct file and its passphrase to read independent backups.
 
-`npm run register -- rehearsal check` načte soubor `.p12` nebo `.pfx` a heslo v paměti. Ověří EIČ, klíč, vydavatele, platnost a aktuální veřejné seznamy zneplatnění. Stahuje veřejná data certifikačních autorit. Nehlásí tržbu a nemění Cloudflare. Pokud cokoli nesouhlasí, zkontrolujte původní údaje s vlastnicí. Neobcházejte ověření.
+`npm run register -- rehearsal check` reads the `.p12` or `.pfx` file and its password into memory. It checks the EIČ, key, issuer, validity and current public revocation lists. It downloads public certificate authority data without reporting a sale or changing Cloudflare. Resolve any mismatch with the owner before continuing.
 
-### 2. Nainstalovat se zastaveným odesíláním
+### 2. Install with reporting paused
 
-Tento krok je až pro schválenou instalaci. Předem zkontrolujte [limity zvoleného tarifu](https://developers.cloudflare.com/workers/platform/limits/), používání SQLite Durable Objects, dostupnost adresy a správnou zónu. Přidání placených služeb řešte samostatně. Místní testy neměří skutečnou latenci ani limity Cloudflare.
+Proceed only with approval. Verify [plan limits](https://developers.cloudflare.com/workers/platform/limits/), SQLite Durable Objects, hostname availability and the correct zone. Approve any paid services separately. Local tests cannot measure actual Cloudflare limits or latency.
 
-`npm run register -- rehearsal install` zopakuje místní kontrolu. Použijte krátkodobý token omezený na správný účet a zónu. Podle nabídnuté šablony ověřte práva pro správu Access Apps and Policies a Workers Scripts a čtení nastavení týmu, zóny, DNS a Workers Routes. Po dokončení práce token zrušte. Nezadávejte heslo ke Googlu ani OAuth tajemství. Po potvrzení `INSTALOVAT` se vytvoří samostatný přístup, Worker a chráněná adresa. První verze nemá použitelný podpisový klíč.
+`npm run register -- rehearsal install` repeats local checks. Use a short-lived token scoped to the correct account and zone. Review the template for Access Apps and Policies and Workers Scripts management, plus read access to team settings, zone, DNS and Workers Routes. Revoke the token after use. Never supply a Google password or OAuth secret here. Confirming `INSTALOVAT` creates separate access controls, a Worker and a protected address. The initial version has no usable signing key.
 
-`npm run register -- rehearsal status` čte nastavení a kontroluje anonymní přesměrování na Access. Ověří adresu, jediný povolený Google účet, jméno služby a vazbu na soubor správce. Samotné názvy nastavení nedokazují, že funguje odesílání. Při přerušení instalace ověřte na panelu Cloudflare, které části už vznikly. Nepřidávejte ručně veřejnou cestu ani nemažte úložiště.
+`npm run register -- rehearsal status` reads the settings and checks anonymous redirection to Access, the hostname, sole allowed Google account, service name and owner file association. Configuration alone cannot prove successful reporting. After an interrupted install, inspect the Cloudflare dashboard for completed steps. Preserve storage and avoid adding a public route.
 
-### 3. Zkontrolovat vše společně na jejím telefonu
+### 3. Check the operator’s phone together
 
-- První **Otevřít pokladnu** proveďte v běžném Chromu na jejím telefonu. Tím se spáruje tento profil prohlížeče. Nepoužívejte k prvnímu otevření jiný přístroj ani anonymní okno. Ověřte zamítnutí jiného účtu, nové otevření přes Google a návrat po odhlášení. Odhlášení může ukončit další relace stejného týmu. Google zůstává přihlášený.
-- V **Příprava pokladny** společně ověřte ceník a **Údaje na účtence**. U QR zvolte **Zkontrolovat QR kód**, porovnejte v bankovní aplikaci na druhém zařízení účet a 1 Kč a platbu zrušte. Zobrazení kódu nic neposílá do EET. Uložte správnou ikonu na plochu a zkontrolujte, že vede do stejného profilu.
-- Zkuste zvětšení písma, TalkBack, návrat z bankovní aplikace a tisk nebo uložení PDF na jejím telefonu. Ověřte zálohu postupem níže. Zkontrolujte, že v dosavadní aplikaci nic nečeká. Nechte ji vlastními slovy vysvětlit, kdy má potvrdit hotovost a kdy QR. Trénujte pouze ve zkoušce.
+- The first **Otevřít pokladnu** pairs the browser profile. Use regular Chrome on the intended phone. Avoid private tabs and other devices for this step. Verify denial for an unapproved account and sign back in through Google after signing out. Sign-out can end other sessions on the same team. Google stays signed in.
+- Under **Příprava pokladny** (register setup), verify prices and **Údaje na účtence** (receipt details). For QR, select **Zkontrolovat QR kód**, compare the account and 1 Kč in a second device’s banking app and cancel the transfer. Displaying the code sends nothing to EET. Add the correct home-screen icon and check that it opens the paired profile.
+- Try large text, TalkBack, returning from a banking app, printing or saving a PDF and [backup recovery](#backup-and-recovery). Check the previous register for pending records. Ask the operator to explain when to confirm cash and QR payments. Practise only in a test environment.
 
-### 4. Ověřit formát, teprve poté samostatně povolit provoz
+### 4. Check the format and approve activation separately
 
-Tento krok vyžaduje přítomnost a výslovný souhlas vlastnice. Předem ověřte zdroj nasazené verze a [aktuální pravidla a certifikáty](https://eet.gov.cz/cs/pro-vyvojare/dokumenty-ke-stazeni). Kdo smí upravovat Worker, může ovlivnit i použití jeho klíče. Přístup správce zabezpečte vícefaktorovým přihlášením.
+The owner must be present and explicitly agree. Verify the deployed source and the [current rules and certificates](https://eet.gov.cz/cs/pro-vyvojare/dokumenty-ke-stazeni). Anyone with Worker editing rights can affect how the key is used. Protect administrator access with multi-factor authentication.
 
-1. `npm run register -- rehearsal enable` nejprve ověří instalaci a certifikát. Souhlas `OVERIT FORMAT` odešle **z počítače správce** podepsanou zprávu na 1 Kč s příznakem `overeni=true` do skutečného rozhraní. Úspěch má kód 0. Tím se žádná tržba nezaregistruje. Zde můžete skončit. [Popis rozhraní](https://eet.gov.cz/assets/cs/cmsmedia/pro-vyvojare/EET_popis_rozhrani_v1.2b_EN.pdf)
-2. Až po další výzvě a kontrole všech údajů povolí `SPUSTIT ZKOUSKU` prosincový provoz. V lednovém vydání je samostatná volba `SPUSTIT EET`. Zpřístupní soukromý klíč kódu Workeru přes [Cloudflare Secrets](https://developers.cloudflare.com/workers/configuration/secrets/). Čekající záznamy se po obnovení mohou odeslat. V telefonu otevřete pokladnu znovu.
-3. V prosincové zkoušce zadejte se souhlasem vlastnice jednu rozpoznatelnou fiktivní tržbu. Ověřte potvrzení úřadem, kód POK v exportu a **DIS+ → Evidence tržeb → Součty** do půl dne. Ověřte i opravu a součty. Při rozdílu zastavte přechod a vyjasněte příčinu. Před koncem prosince vyřešte frontu, stáhněte zálohu a zkoušku pozastavte.
-4. Samostatnou ostrou verzi po schválení kontrolujte na první skutečné tržbě. Potvrzení formátu na počítači neověřuje spojení Workeru, platbu ani výsledek tržby. Nezadávejte znovu tutéž platbu do MOJE eet. Ověřte přijetí u úřadu i výsledek v součtech. Ponechte domluvenou záložní cestu pro další nové prodeje.
+1. `npm run register -- rehearsal enable` checks the installation and certificate. Confirming `OVERIT FORMAT` sends a signed 1 Kč format check with `overeni=true` **from the administrator’s computer to the real interface**. Code 0 means success. No sale is registered. You can stop here. [Interface specification](https://eet.gov.cz/assets/cs/cmsmedia/pro-vyvojare/EET_popis_rozhrani_v1.2b_EN.pdf)
+2. At the separate prompt, recheck all details. `SPUSTIT ZKOUSKU` activates the December rehearsal. The live release requires `SPUSTIT EET`. Activation makes the private key available to Worker code through [Cloudflare Secrets](https://developers.cloudflare.com/workers/configuration/secrets/). Pending entries may be sent on resumption. Reopen Salon on the phone.
+3. In the approved December window only, enter one recognisable fictional sale with the owner’s consent. Check the acknowledgement, POK confirmation code in the export and **DIS+ → Evidence tržeb → Součty** (totals) within half a day. Verify a correction and the resulting totals. Resolve discrepancies before switching. Clear pending work, download a backup and pause rehearsal before December ends.
+4. Verify the separately approved live register on its first genuine sale. The computer’s format check cannot verify Worker connectivity, payment or acceptance of a sale. Never repeat the same payment in MOJE eet. Check acceptance and totals with the authority. Keep an agreed fallback available for subsequent new sales.
 
-## Každodenní provoz a pomoc
+## Daily use and troubleshooting
 
-Při převzetí peněz nebo dřívějším zadání platebního příkazu potvrďte hned. Večerní přehled slouží ke kontrole. Při skutečném překročení odezvy obnovte přenos bez zbytečného odkladu, nejpozději do 48 hodin od tržby. [Zákon č. 180/2026 Sb., § 16 až 20](https://eet.gov.cz/assets/cs/cmsmedia/pro-vyvojare/Uplne_zneni_Zakon_o_EET.pdf#page=8) a [praktické informace](https://eet.gov.cz/cs/zacinam-s-eet/prakticke-informace)
+Confirm promptly when you receive money or when the customer places the payment order, whichever happens first. Use the evening review for reconciliation. If the response limit is genuinely exceeded, resume transmission without delay and within 48 hours of the sale. See [Act 180/2026 Sb., sections 16–20](https://eet.gov.cz/assets/cs/cmsmedia/pro-vyvojare/Uplne_zneni_Zakon_o_EET.pdf#page=8) and [practical guidance](https://eet.gov.cz/cs/zacinam-s-eet/prakticke-informace).
 
-| Co se stalo | Co udělat |
+| Situation | What to do |
 | --- | --- |
-| Chybná cena před potvrzením | **Upravit prodej**. Rozdělaný nákup lze změnit nebo zrušit. |
-| Neuloženo před platbou | Peníze zatím nevybírejte. Klepněte na **Zkusit uložit** a počkejte na obrazovku s pokyny k platbě. |
-| Prodej nebo oprava se neuložily po potvrzení | **Nezavírejte Salon.** Klepněte na **Zkusit uložit**. Peníze znovu nevybírejte ani nevracejte. Pokud se telefon vypnul a po otevření se vrátí stejná výzva se správnou částkou, použijte **Zkusit uložit**. Při potížích zavolejte podpoře. |
-| Po otevření vidíte **Rozdělaný prodej** a otázku na platbu | Zkontrolujte, co se stalo před přerušením. Otázka se vrátí i po návštěvě části **Účtenky** nebo nápovědy. Pokračujte jen tehdy, když zákaznice určitě nezaplatila ani nezadala příkaz. Jinak zavolejte podpoře a společně ověřte poslední doklad i platbu. |
-| Chybná cena po potvrzení | **Účtenky → účtenka → Opravit nebo zrušit → Opravit cenu**. Vznikne záporné storno a správná tržba. Při skutečném částečném vrácení použijte jen **Vrátit část**. Peníze se nevracejí automaticky. [Pravidla oprav](https://eet.gov.cz/cs/zacinam-s-eet/chyby-a-jejich-reseni) |
-| EET čeká | Připojte stejný telefon, otevřete Salon a počkejte na výsledek. Zvolte **Pomoc → Zkusit spojení znovu**, pokud je k dispozici. Bez spojení s Workerem je prodej pouze v telefonu. Nezavírejte ho, nemažte data ani jej nezadávejte pod novým číslem. |
-| Pokladna je pozastavená nebo potřebuje obnovu | Peníze nevybírejte ani nevracejte. Pokud už k platbě došlo, nic neopakujte. Zavolejte podpoře a ověřte, co se uložilo. |
-| **Pokladna potřebuje kontrolu.** | Prodej neopakujte, nic nemažte a zavolejte podpoře. Přečtěte zprávu. Zachovejte telefon i kopie dokladů. Před dalším použitím musí správce ověřit, že historie, částky, ceník, kontroly převodů a stav odeslání souhlasí. |
-| Odmítnutí nebo varování | Hned zavolejte podpoře. Sdělte číslo, stav a kód v části **Pomoc**. Odmítnuté záznamy jsou nahoře, další zobrazíte volbou **Ukázat další záznamy**. U odmítnutí ověřte příčinu s úřadem. Po nápravě lze obnovit stejný odmítnutý záznam. Přijatou tržbu s varováním neposílejte znovu. |
-| Zákaznice chce doklad | Zkontrolujte prodejce, IČO, sídlo, datum, položky a cenu. [Předejte PDF nebo výtisk](#jak-předat-účtenku). [ČOI o dokladu](https://coi.gov.cz/faq/d-musi-mi-podnikatel-vystavit-doklad-o-poskytnuti-sluzby-2/) |
-| Účetní chce výpis | **Nastavení → Správa → Export pro účetní**. Vyberte období. Excel obsahuje položky, platby, součty, kontroly převodů a stav EET. CSV obsahuje řádky plateb. Jde o podklady pro účetní. Samotné stažení nepodává přiznání. |
+| Wrong price before confirmation | Choose **Upravit prodej** (edit sale) and change or cancel the draft. |
+| Save failed before payment | Wait before collecting money. Tap **Zkusit uložit** (retry save) and wait for payment instructions. |
+| Save failed after confirming a sale or correction | **Keep Salon open.** Tap **Zkusit uložit**. Never repeat the payment or refund. If the phone shut down and the same prompt and amount return, retry saving. Call support if needed. |
+| **Rozdělaný prodej** (unfinished sale) asks about payment | Check what happened before the interruption. The question returns even after opening receipts or help. Continue only if you are certain the customer has neither paid nor placed an order. Otherwise call support and verify the last receipt and payment together. |
+| Wrong price after confirmation | In **Účtenky**, select the receipt and choose **Opravit nebo zrušit → Opravit cenu**. This creates a negative reversal and a corrected sale. For an actual partial refund use only **Vrátit část**. Move the money separately. [Correction rules](https://eet.gov.cz/cs/zacinam-s-eet/chyby-a-jejich-reseni) |
+| **EET čeká** (pending) | Reconnect the same phone, open Salon and wait. If available, use **Pomoc → Zkusit spojení znovu** (retry connection). Until the Worker receives it, the sale exists only on the phone. Keep Salon open, preserve its data and never assign a new number to this sale. |
+| Register paused or recovery required | Stop taking or refunding money. If a transaction happened, leave it alone. Call support to verify what was saved. |
+| **Pokladna potřebuje kontrolu.** (register needs checking) | Call support and read the message. Preserve the phone and copies. Before continuing, the administrator must reconcile history, amounts, prices, transfer checks and reporting status. Never repeat the sale or delete records. |
+| Rejection or warning | Contact support immediately with the number, status and code under **Pomoc**. Rejections appear first. Tap **Ukázat další záznamy** for more. Check rejections with the authority. After resolving the cause, resume the same rejected entry. Never resend an accepted sale with a warning. |
+| Customer requests a receipt | Check seller, IČO, registered address, date, items and price. [Share the PDF or print it](#share-or-print-a-receipt). See [consumer receipt guidance](https://coi.gov.cz/faq/d-musi-mi-podnikatel-vystavit-doklad-o-poskytnuti-sluzby-2/). |
+| Accountant requests records | Choose **Nastavení → Správa → Export pro účetní** and a period. Excel includes items, payments, totals, transfer checks and EET status. CSV contains payment rows. Downloading a file does not file a tax return. |
 
-Bez internetu lze znovu otevřít jen dříve připojenou pokladnu s dosud platnou relací. Přesný konec vidíte v **Nastavení → Správa**. Délku relace určuje nastavení Access. Po vypršení nebo odhlášení je třeba internet. Záznam přijatý Workerem opakuje server samostatně i po zavření telefonu. Záznam pouze v telefonu vyžaduje jeho opětovné otevření. Nečekejte na varování po 24 hodinách. Při nejasnostech hned porovnejte přehled, stav na pokladně a DIS+.
+A previously connected register can reopen offline while its Access session remains valid. Check the exact expiry under **Nastavení → Správa**. Sign-out or expiry requires an internet connection. Once the Worker has the record, the server can retry with the phone closed. A record still on the phone requires reopening Salon. If uncertain, compare the register, summary and DIS+ immediately, before the 24-hour warning.
 
-### Co lze sdílet s podporou
+### Share a report with support
 
-Otevřete **Pomoc → Sdílet hlášení**. Náhled obsahuje verzi aplikace, stav spojení, kódy chyb a nejvýše dvacet posledních kroků z poslední hodiny v otevřené aplikaci. Pokud telefon nabízí **Vybrat příjemce**, zvolte aplikaci a ověřte, že píšete podpoře. **Kopírovat údaje** vloží do schránky jen tento náhled. Předání je na vás. Částky, účtenky, název služby, osobní údaje, daňové kódy ani účet v něm nejsou. Při zavření stránky se seznam kroků ztratí. Nesdílejte snímky celé obrazovky s tržbami.
+Choose **Pomoc → Sdílet hlášení** to preview the app version, connection status, error codes and up to 20 recent steps from the past hour in this open session. **Vybrat příjemce** opens the share sheet. Check the recipient. **Kopírovat údaje** copies only the preview. The operator decides whether to share it.
 
-Kód s písmenem E označuje chybu. U E4 zkontrolujte s vlastníkem certifikát a podpis. E3 vyžaduje kontrolu formátu zprávy. E-1 je pokyn k pozdějšímu opakování, o které se pokladna postará. W označuje upozornění. Při W4 nebo W5 ověřte hodiny a čas prodeje, při W6 ověřte jednotku. Už přijatou tržbu neopakujte. [Číselník Finanční správy, oddíly 3.4.4 a 3.5.4](https://eet.gov.cz/assets/cs/cmsmedia/pro-vyvojare/EET_popis_rozhrani_v1.2b_EN.pdf#page=30)
+The preview excludes amounts, receipts, service names, personal data, tax identifiers and the bank account. Closing the page clears the steps. Avoid screenshots containing sales.
 
-## Záloha, výměna a nouzové zastavení
+| Code | Check |
+| --- | --- |
+| E4 | Certificate and signature with the owner |
+| E3 | Message format |
+| E-1 | The register retries later |
+| W4 or W5 | Clock and sale time |
+| W6 | Reporting unit |
 
-- **Kopie mimo službu**. Po práci se připojte a v **Nastavení → Správa → Záloha dat** stáhněte soubor `.salon`. Uložte ho mimo telefon a Cloudflare na chráněné místo. Zálohujte pravidelně a před každou změnou. Soubor nese záznamy, výsledky EET v době stažení, ceník a ruční kontroly. Rozpracovaný prodej zůstává na telefonu. Prodeje čekající jen v telefonu brání stažení. Stav neuzavřených hlášení znovu zkontrolujte po spojení.
-- **Ověření čitelnosti**. Na soukromém počítači spusťte `npm run register -- live recover` pro odpovídající verzi. Potřebujete soubor `.owner`, jeho heslo a staženou kopii. Výstupem je nový čitelný Excel ve složce `~/.config/eet-salon/recovery/` s přístupem jen pro vlastníka. Porovnejte počet tržeb, poslední číslo, POK, součet a ceník. Chraňte Excel před zveřejněním. Obnova z kopie nikdy neodesílá tržby, nepřepisuje server ani nezakládá novou číselnou řadu.
-- **Pozastavení**. `npm run register -- live pause` s potvrzením `POZASTAVIT` uzavře odesílání a odstraní podpisový klíč z nové aktivní verze. Ověřte pozastavení na připojeném telefonu. Rozpracovaná žádost může ještě doběhnout. Ověřte její stav. Předchozí verze mohou stále obsahovat původní nastavení. Při podezření na zneužití bezodkladně řešte s vlastnicí oznámení správci daně a zneplatnění certifikátu podle [§ 14](https://eet.gov.cz/assets/cs/cmsmedia/pro-vyvojare/Uplne_zneni_Zakon_o_EET.pdf#page=8).
-- **Ztráta nebo výměna telefonu**. Ztracený telefon nejdřív zablokujte a odvolejte relace Google i Access. Zastavte prodeje v této aplikaci. Offline kopii nelze na dálku spolehlivě vymazat. U plánované výměny dořešte předem vše čekající a ověřte kopii. Projděte s vlastnicí i případné tržby, které nedorazily na server. `npm run register -- live replace` po `NOVY TELEFON` uloží do souboru správce informaci o zahájené výměně. Pokladnu pozastaví a po potvrzení změny zapíše nové číslo zařízení. Při přerušení spusťte `status`. Pokud hlásí nedokončenou výměnu, použijte `replace` se stejným souborem. Tím zopakujete změnu se stejným číslem. Do dokončení nelze použít `enable`. Po dokončení už `replace` neopakujte. Aktualizujte chráněnou kopii souboru `.owner`. Na novém telefonu otevřete stejnou adresu týmž účtem. Historie, ceník a kontroly se načtou ze serveru bez opakování tržeb. Porovnejte je s kopiemi a ověřte odmítnutí starého zařízení. Teprve poté obnovte provoz přes `enable`.
-- **Obnova certifikátu**. Platnost sleduje správce. Telefon upozorní v posledních 30 dnech. S předstihem obstarejte nový samostatný certifikát pro stejné EIČ. Použijte původní soubor `.owner`, příkazy `check`, `status` a řízený `enable`. Ověřte novou platnost v části **Pomoc**. Identita, historie a číslování zůstávají. Při změně účtu, podnikatele nebo jednotky postup nejprve projděte s vlastníkem, nepřepisujte údaje ručně v nasazené službě.
-- **Porucha serveru nebo návrat na předchozí verzi**. Pozastavte odesílání a oddělte nejisté transakce. Zajistěte data před změnou. [Možnost obnovy SQLite v Cloudflare](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/) řešte s přístupem správce, se zastavenou frontou a zachovanou identitou objektu. Nepřepínejte slepě starou verzi ani neobnovujte starou databázi do běžící pokladny. Mohla by znovu odeslat tržby nebo vrátit odvolaný přístup. Před povolením ověřte úplnost a pořadí proti telefonu, nezávislé kopii a DIS+. Nejasné případy řešte s úřadem.
+E indicates an error. W indicates a warning. Never repeat an accepted sale. See the [official code list, sections 3.4.4 and 3.5.4](https://eet.gov.cz/assets/cs/cmsmedia/pro-vyvojare/EET_popis_rozhrani_v1.2b_EN.pdf#page=30).
 
-## Co ověřuje místní test
+## Backup and recovery
 
-V [postupu pro ověření](testing.md) najdete příkazy a očekávané částky. Při čtení potvrzení telefon kontroluje i obsah účtenky. Před odesláním a každým opakováním server porovná údaje ve frontě s původním dokladem. Neshodný záznam neodešle. Jiné nezávislé záznamy, které již přijal, může dokončit. Dokud se rozdíl neobjasní, nezkoušejte měnit číslování ani zakládat novou pokladnu.
+### Keep an independent copy
 
-Pokud se potvrzený prodej nebo oprava neuloží do IndexedDB, pokladna se pokusí v místním úložišti ponechat údaje k opakování. Patří k nim číslo, čas, verze dat a u opravy i nezbytné částky. Při otevření porovná původní doklad s pokynem. Tlačítko **Zkusit uložit** zachová původní čas i částku. Samotné otevření nezaloží žádný nový prodej. Když selžou obě úložiště, může být pokyn pouze v otevřené stránce. Proto ji nezavírejte, dokud není výsledek jasný.
+After work, reconnect and download a `.salon` file from **Nastavení → Správa → Záloha dat**. Store it securely outside the phone and Cloudflare. Repeat regularly and before changes. The copy includes records, EET results at download time, the catalogue and manual checks. Drafts remain on the phone. Phone-only pending sales block download. Recheck unresolved reports when connected.
 
-Testy sestaví obě verze, spustí je pouze lokálně, vytvoří vlastní krátkodobé zkušební certifikáty, simulují Google, síť, hodiny a úřad a kontrolují podepsané odpovědi. Ověřují výpadek, zamítnutí, opravu ceny, oddělení telefonu, stažení a kontrolu zálohy i výměnu přístroje. Nikdo tím nezapíná skutečnou pokladnu.
+On a private computer, run `npm run register -- live recover` for live data, or substitute `rehearsal` for that release. Supply the matching `.owner` file, passphrase and downloaded backup. Confirm `EXCEL` to create a readable, owner-only workbook under `$HOME/.config/eet-salon/recovery/`. Protect it. Compare the count, final sequence number, POK, total and price list. This read-only recovery cannot send sales, overwrite the server or start a new number sequence.
 
-Zařízení používá IndexedDB a místní nastavení v chráněném profilu Chromu. Přístup k odemčenému telefonu může zpřístupnit jeho data. Chraňte ho. Na serveru jsou řádky účtenek a ceník navíc šifrované. Částka, čas, vazby oprav a výsledek hlášení musí být dostupné serverové frontě. Prodeje a citlivé údaje nepatří do diagnostických výpisů, chatu ani do Gitu. Server nevyžaduje údaje zákaznic. V této verzi není vzdálený účet podpory. Náhled technických údajů zůstává na zařízení, dokud ho obsluha sama nepředá.
+### Pause reporting
 
-Před skutečným použitím zbývá ověřit účty, oprávnění, aktuální certifikáty a veřejné seznamy, přístup Workeru k úřadu, délku odezvy, skutečné součty v DIS+, chování při vypršení přihlášení a použitelnost na jejím zařízení. [Technická a právní východiska](eet.md) · [Kroky pro místní testování](testing.md#jak-správce-zopakuje-místní-testy)
+`npm run register -- live pause` with `POZASTAVIT` stops sending and removes the signing key from the new active version. Verify the pause on a connected phone. An in-flight request may still finish. Check its result. Previous versions may retain the prior settings. If misuse is suspected, immediately discuss notifying the tax authority and revoking the certificate with the owner under [section 14](https://eet.gov.cz/assets/cs/cmsmedia/pro-vyvojare/Uplne_zneni_Zakon_o_EET.pdf#page=8).
+
+### Replace a phone
+
+1. If lost, lock the device and revoke Google and Access sessions first. Stop using Salon for sales. Remote deletion of offline data is unreliable. For a planned replacement, resolve pending records and verify a backup first. Review any sales that may never have reached the server with the owner.
+2. Run `npm run register -- live replace`. After `NOVY TELEFON`, the owner file records the replacement in progress. The tool pauses the register and records the new device number after confirmation.
+3. If interrupted, run `status`. Only if it reports an unfinished replacement, run `replace` with the same owner file to reuse the same number. Activation stays blocked until completion. Never repeat a completed replacement.
+4. Refresh the protected copy of the `.owner` file. Open the same address on the new phone with the same account. The server restores history, prices and checks without replaying sales. Compare against backups and verify rejection of the old phone. Only then resume with `enable`.
+
+### Renew the certificate
+
+The administrator tracks expiry. The phone warns during the last 30 days. Obtain a new dedicated certificate for the same EIČ in advance. Use the original `.owner` file, `check`, `status` and a controlled `enable`. Verify the new validity under **Pomoc**. Identity, numbering and history stay intact. Review any change of account, seller or unit with the owner before acting. Avoid manual edits to the deployed service.
+
+### Recover from a server failure or rollback
+
+Pause transmission, separate uncertain transactions and preserve the data before changes. Plan [Cloudflare SQLite recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/) with administrator access, a stopped queue and the original object identity. Reverting code without review or restoring an old database into an active register risks repeated sales or restored access for a revoked device. Before enabling, verify completeness and ordering against the phone, independent backup and DIS+. Resolve uncertainty with the authority.
+
+## What local tests cover
+
+The [test checklist](testing.md#run-local-tests) lists commands and expected amounts. The phone verifies receipt contents when reading an acknowledgement. Before every send or retry, the server compares queued data with the original receipt. It blocks mismatches while allowing other independent accepted entries to finish. Preserve numbering and the register identity until any discrepancy is explained.
+
+If an IndexedDB write fails after confirmation, Salon tries to keep retry details in local storage, including the sequence, time, data version and necessary correction amounts. On reopening, it compares the instruction with the original record. **Zkusit uložit** preserves the amount and time. Opening the app alone creates no sale. If both stores fail, the page may hold the only retry information. Keep it open until the outcome is clear.
+
+Local tests build both releases, generate temporary certificates, simulate Google, network changes, time and the authority, and check signed replies. They cover outages, rejection, price correction, device isolation, downloading and checking backups, and phone replacement. No live register is activated.
+
+The phone stores IndexedDB data and settings in its Chrome profile. Protect the unlocked device. The server encrypts receipt lines and the price list. The queue needs access to amounts, times, correction links and reporting outcomes. Keep sales and sensitive details out of diagnostics, chat and Git. No customer data is required. The dedicated register has no remote support account. The preview stays on the phone until the operator shares it.
+
+Before real use, verify accounts, permissions, current certificates and revocation lists, the Worker’s connection to the authority, response time, actual DIS+ totals, session expiry and usability on the operator’s device. [Reporting background](eet.md) · [Handover tests](testing.md)

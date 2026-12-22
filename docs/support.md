@@ -32,7 +32,7 @@ Ask when the problem occurred and which screen the operator sees. Match the buil
 
 ## If a sale is missing
 
-The operator can ask an authorised agent on the server to check the help code, reporting queue and time of the incident. For example, “V Salonu se kolem 14. hodiny nepovedlo potvrdit prodej. Kód hlášení mám. Zkontroluj prosím záznamy a zjisti, co se stalo. Prodej znovu neposílej.”
+The operator can ask an authorised agent on the server to check the help code, reporting queue and time of the incident. For example, “I couldn’t confirm a sale in Salon around 2 pm. I have the report code. Please check the logs and find out what happened. Do not send the sale again.”
 
 Use the reviewed checkout with the installed data directory selected. Run `npm run journal:status` for aggregate totals, overdue count, oldest unresolved time and the last 20 attempt times, states and technical codes in UTC. This command is read-only. An exit code of 2 flags overdue data, a rejection or an accepted warning. A queue can contain records that are still inside the retry window. A phone-only draft or unsent record will not appear here.
 
