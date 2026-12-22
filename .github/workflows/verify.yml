@@ -1,0 +1,53 @@
+name: Salon release checks
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: salon-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Salon ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [finance, mobile, chromium, webkit]
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
+      WRANGLER_SEND_METRICS: 'false'
+      WRANGLER_WRITE_LOGS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.22.3'
+          package-manager-cache: false
+      - name: Install local test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-cryptography poppler-utils
+          mkdir -p .cache/bin
+          ln -s /usr/bin/python3 .cache/bin/python3
+          echo "$PWD/.cache/bin" >> "$GITHUB_PATH"
+          /usr/bin/python3 -I -c 'import cryptography, zoneinfo'
+          command -v pdftotext
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix cloudflare --ignore-scripts --no-audit --no-fund
+      - name: Install Chromium
+        if: matrix.suite == 'mobile' || matrix.suite == 'chromium'
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Install WebKit
+        if: matrix.suite == 'webkit'
+        run: npx --no-install playwright install --with-deps webkit
+      - name: Run local checks with fictional records
+        run: npm run test:release -- --suite=${{ matrix.suite }}
