@@ -84,6 +84,7 @@ export function simulator(data) {
     const identifier = JSON.stringify(sale);
     if (!check && !plan.code && !results.has(identifier)) results.set(identifier, randomUUID() + '-01');
     if (plan.lost) throw new Error('Simulated loss');
+    if (plan.hold) await plan.hold;
     const body = responseFor(data, header, { ...(check ? { code: 0 } : { pok: results.get(identifier) }), ...plan });
     return new Response(plan.alter ? plan.alter(body) : body, { status: 200,
       headers: { 'content-type': 'text/xml', 'x-global-transaction-id': 'local-only' } });

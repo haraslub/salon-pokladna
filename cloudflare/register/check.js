@@ -161,8 +161,29 @@ try {
   assert.equal(waiting.hold, 'connection');
   assert.equal(waiting.attempts, 0);
   assert.equal(service.requests.length, sent);
+  // The retry alarm and a returning phone can race after the list outage.
+  // Hold the single signed response while another request checks the same
+  // receipt. An in-flight result may be observed but must never resubmit.
+  const gate = Promise.withResolvers();
+  service.plans.push({ hold: gate.promise });
   delete service.lists.cashIssuer;
-  assert.equal((await call('report', sixth, 200, second)).status, 'accepted');
+  const recovery = call('report', sixth, 200, second);
+  try {
+    for (let i = 0; service.requests.length === sent && i < 80; i++) await wait(50);
+    assert.equal(service.requests.length, sent + 1);
+    const simultaneous = await call('report', sixth, 200, second);
+    assert.equal(simultaneous.status, 'sending');
+    assert.equal(simultaneous.attempts, 1);
+  } finally { gate.resolve(); }
+  let final = await recovery;
+  for (let i = 0; final.status === 'sending' && i < 80; i++) {
+    await wait(50);
+    [final] = (await call('history', { register, after: 5 }, 200, second)).results;
+  }
+  assert.equal(final.status, 'accepted');
+  assert.equal(final.sequence, 6);
+  assert.equal(final.attempts, 1);
+  assert.equal(final.pok, service.results.get(JSON.stringify(service.requests.at(-1).sale)));
   assert.equal(service.requests.at(-1).header.prvni_zaslani, 'true');
   assert.equal(service.requests.length, sent + 1);
   const checks = Array.from({ length: 12000 }, (_, i) =>
