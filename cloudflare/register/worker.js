@@ -11,8 +11,8 @@ import { Revoked } from '../../register/lists.js';
 // binding can repurpose a compiled rehearsal release.
 const stage = SALON_RELEASE;
 const endpoints = new Map([
-  ['/api/open', 64], ['/api/history', 128], ['/api/report', 128 * 1024],
-  ['/api/book', 512 * 1024], ['/api/resume', 256], ['/api/archive', 256]
+  ['/api/open', 64], ['/api/history', 128], ['/api/confirmations', 128], ['/api/report', 128 * 1024],
+  ['/api/book', 512 * 1024], ['/api/resume', 256], ['/api/archive', 256], ['/api/readiness', 64]
 ]);
 const offline = status => ({ status, body: { error: 'Unavailable' } });
 const ok = body => ({ status: 200, body });
@@ -98,8 +98,16 @@ export class SalonRegister extends DurableObject {
         return ok(await this.inspect());
       }
       if (input?.register !== config.register) throw new Conflict();
+      if (path === '/api/readiness' && exact(input, ['register'])) {
+        // A foreground payment screen needs no catalogue or transfer history.
+        return ok({ register: config.register, generation: config.generation, condition: await this.condition(),
+          expires: this.store.channel?.expires ?? 0, now: Date.now() });
+      }
       if (path === '/api/history' && exact(input, ['register', 'after'])) {
         return ok(this.store.history(input.after));
+      }
+      if (path === '/api/confirmations' && exact(input, ['register', 'after', 'through'])) {
+        return ok(this.store.confirmations(input.after, input.through));
       }
       if (path === '/api/archive' && exact(input, ['register', 'after', 'nonce', 'revision', 'count'])) {
         return ok(this.store.archive(input));

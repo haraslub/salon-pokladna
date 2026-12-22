@@ -1,4 +1,4 @@
-import { KINDS, MAX_FAVOURITES, MAX_QTY, METHODS, OUTCOMES, VERSION } from './model.js';
+import { KINDS, MAX_FAVOURITES, MAX_QTY, METHODS, OUTCOMES, VERSION, refundQuote } from './model.js';
 import { adjustment, MAX_PRICE, MAX_RECEIPT, total } from './money.js';
 import { validChecks } from './transfers.js';
 
@@ -71,6 +71,13 @@ export function validSnapshot(state) {
       source.paid -= amount;
       if (entry.type === 'reverse' && left.some(Boolean)) return false;
     }
+  }
+  if (state.cashRefund !== undefined) {
+    const intent = state.cashRefund;
+    if (!state.cashRounding || intent?.type !== 'refund' || !positive(intent.id) ||
+        !Array.isArray(intent.amounts) || entries[intent.id - 1]?.method !== 'cash' ||
+        !time(intent.startedAt) || intent.startedAt < entries[intent.id - 1].createdAt) return false;
+    try { refundQuote(state, intent); } catch { return false; }
   }
   return (draft.corrects === null || canCorrect(draft.corrects)) && validChecks(state);
 }

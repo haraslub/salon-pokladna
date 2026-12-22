@@ -10,7 +10,7 @@ import { registerReport, excelFile } from '../../app/books.js';
 import { vault } from '../../register/journal.js';
 import { validCatalogue, record } from '../../register/records.js';
 import { validPeriod } from '../../register/period.js';
-import { validResult } from '../../register/evidence.js';
+import { MAX_ARCHIVE_BYTES, validResult } from '../../register/evidence.js';
 import { uuid4 } from '../../reporting/soap.js';
 import { SetupError } from '../access.js';
 import { ownerPath, privateFile, validateKit } from './kit.js';
@@ -35,6 +35,9 @@ export function readArchive(content, config) {
       const page = box.read('archive/' + nonce + '/' + entries.length, sealed);
       ensure(!first || (entries.length < first.count && !page.book));
       first ??= page;
+      // Older backups have no result revision on any page.
+      ensure(page.resultRevision === first.resultRevision &&
+        (page.resultRevision === undefined || (Number.isSafeInteger(page.resultRevision) && page.resultRevision >= 0)));
       ensure(page.register === config.register && page.after === entries.length && page.count === first.count &&
         page.revision === first.book.revision && Number.isSafeInteger(page.at) && page.at > 0 &&
         Array.isArray(page.entries) && Array.isArray(page.results) && page.entries.length === page.results.length &&
@@ -66,7 +69,7 @@ export function readArchive(content, config) {
 }
 
 export async function recover(data, path, dir = join(dirname(ownerPath(data.stage)), 'recovery')) {
-  const input = await privateFile(path, 96 * 1024 * 1024);
+  const input = await privateFile(path, MAX_ARCHIVE_BYTES);
   const report = readArchive(input, validateKit(data, data.stage));
   try {
     const bytes = new Uint8Array(await (await excelFile(write, report)).arrayBuffer());

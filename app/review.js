@@ -5,7 +5,7 @@ import { cashAmount, clock, day, InputError, money, priceFrom, total } from './m
 import { icon } from './icons.js';
 import { receiptActions } from './share.js';
 import { isTransfer, transferLabel } from './transfers.js';
-import { back, box, button, form, h, heading, itemDetail, itemLines, itemRow, priceClass, priceField, reviewed, roundingRow, row, span, text, title } from './ui.js';
+import { back, box, button, form, h, heading, itemDetail, itemLines, itemRow, lineLabel, priceClass, priceField, reviewed, roundingRow, row, span, text, title } from './ui.js';
 
 const labels = { sale: 'Prodej', reverse: 'Storno', refund: 'Vrácení' };
 const signs = { pending: 'wait', failed: 'warning', saved: 'check' };
@@ -260,6 +260,9 @@ function chooseRefund(ctx, index, amount) {
   const amounts = entryById(state, route.id).lines.map((_, i) => index === i ? amount : 0);
   const action = { type: 'refund', id: route.id, amounts };
   refundLines(state, action);
+  if (trial?.live && entryById(state, route.id).method === 'cash' && !trial.unavailable()) {
+    return ctx.save({ type: 'beginCashRefund', refund: action }, 'returnReview', { action });
+  }
   go('returnReview', { action });
 }
 
@@ -271,7 +274,8 @@ function refund(ctx) {
   return [
     back(() => go('receipt', { id }), 'Zpět na účtenku'),
     title('Co vrátit?'), text('Z prodeje č. ' + id, 'hint'),
-    entryById(state, id).lines.map(({ name, price }, index) => {
+    entryById(state, id).lines.map(({ price }, index, lines) => {
+      const name = lineLabel(lines, index);
       const amount = Math.min(price, left[index]);
       if (!amount) return null;
       const available = cash ? cashAmount(left[index], returned) : left[index];
@@ -320,18 +324,33 @@ function returnReview({ state, go, route, save }) {
   const reverse = action.type === 'reverse';
   const cash = state.cashRounding && entryById(state, id).method === 'cash';
   const payout = total(lines) - rounding;
+  const cancel = () => state.cashRefund ?
+    save({ type: 'cancelCashRefund' }, 'receipt', { id }) : go('receipt', { id });
+  const started = state.cashRefund?.startedAt;
+  const priorDay = state.cashRefund && day(started) !== day(Date.now());
+  const confirm = () => save(priorDay ? { ...action, paidAt: started } : action,
+    'result', { id: state.entries.length + 1 });
+  if (state.cashRefund && route.resumed) return [
+    title('Už jste vrátila peníze?'),
+    text('Z prodeje č. ' + id),
+    box('sheet', itemLines(lines, -1), roundingRow(rounding), row('Hotově', payout, 'sum')),
+    text('Peníze znovu nevracejte. Pokud si nejste jistá, zavolejte podpoře.'),
+    priorDay && text('Den se změnil. Potvrďte jen tehdy, pokud souhlasí i datum a čas.'),
+    correctionReview(reviewed(priorDay ? 'Vrátila jsem ' + day(started) + ' v ' + clock(started) :
+      'Peníze jsem už vrátila', confirm)),
+    reviewed('Peníze jsem nevrátila', cancel, '')
+  ];
   return [
     title(reverse ? 'Potvrdit storno?' : 'Potvrdit vrácení?'),
     text('Z prodeje č. ' + id),
     box('sheet', itemLines(lines, -1), roundingRow(rounding), row('Celkem', -payout, 'sum')),
     text('Původní účtenka zůstane. Vznikne nový záznam.', 'hint'),
     correctionReview(
-      trial?.live && cash && !reverse && text('V hotovosti vraťte ' + money(payout) + '.', 'bold'),
+      trial?.live && cash && !reverse && state.cashRefund && text('V hotovosti vraťte ' + money(payout) + '.', 'bold'),
       trial && text(trial.salon ? (trial.live ? 'Oprava se odešle do EET. Peníze se samy nevrátí.' :
         'Zkouška s úřadem. Peníze nevracejte.') : 'Opravu odešleme do testu EET. Peníze se nevrátí.', 'hint'),
-      reviewed(reverse ? 'Potvrdit storno' : 'Potvrdit vrácení', () =>
-        save(action, 'result', { id: state.entries.length + 1 }), 'danger solid')),
-    button('Nechat beze změny', () => go('receipt', { id }))
+      reviewed(reverse ? 'Potvrdit storno' : 'Potvrdit vrácení', confirm, 'danger solid')),
+    state.cashRefund ? reviewed('Peníze jsem nevrátila', cancel, '') : button('Nechat beze změny', cancel)
   ];
 }
 

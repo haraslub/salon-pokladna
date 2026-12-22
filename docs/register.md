@@ -38,6 +38,16 @@ You can see the difference during checkout and on the receipt. Excel and CSV inc
 
 For successive cash refunds, Salon rounds the cumulative value of returned items and subtracts what you have already returned. For the 199 Kč purchase, refund 100 Kč for the first item and 99 Kč for the remainder. Compare the preview with the actual refund. If they differ, go back before confirming. Choose **Jiná částka** or call support. Review corrections and partial refunds with the accountant during setup.
 
+### If a cash refund is interrupted
+
+The live register saves the proposed partial cash refund on the phone before showing a payout instruction. This reserves the amount without posting a refund. Keep using the same phone and browser. If Salon reopens with **Už jste vrátila peníze?** (have you already returned the money?), check the original receipt and amount.
+
+- If you have handed over the cash, tap **Peníze jsem už vrátila** to record it once. Keep the cash drawer closed.
+- If you have definitely given nothing back, tap **Peníze jsem nevrátila** to cancel the pending step. Then start again if necessary.
+- If uncertain, leave the question open and call support through **Pomoc**. Resolve this step before switching phones. The independent backup contains committed receipts only.
+
+The same question appears after switching apps. If the date has changed, check the date and time printed on the confirmation button. This is when you started the refund. Confirm it only if it matches the actual payout. If it differs, leave the question open and call support.
+
 ## Before installation
 
 - **Owner.** Check the salon and its unit number in **DIS+ → Evidence tržeb → Správa evidenčních jednotek** (sales reporting → manage reporting units). Record the EIČ identifier with its CZ prefix privately. Avoid creating a duplicate unit. [Official registration instructions](https://eet.gov.cz/cs/zacinam-s-eet/jak-zacit-evidovat)
@@ -152,15 +162,21 @@ E indicates an error. W indicates a warning. Never repeat an accepted sale. See 
 
 ### Keep an independent copy
 
+The phone checks each page against the reporting revision at the start of the download. If a reply arrives during a multi-page download, wait for the results to settle and download again. The recovery tool also rejects a mixture of revisions. Older copies without revision information remain readable. The phone and offline reader share a 96 MiB file limit. If a copy exceeds it, preserve the phone, server journal and previous backups and contact support.
+
 After work, reconnect and download a `.salon` file from **Nastavení → Správa → Záloha dat**. Store it securely outside the phone and Cloudflare. Repeat regularly and before changes. The copy includes records, EET results at download time, the catalogue and manual checks. Drafts remain on the phone. Phone-only pending sales block download. Recheck unresolved reports when connected.
 
 On a private computer, run `npm run register -- live recover` for live data, or substitute `rehearsal` for that release. Supply the matching `.owner` file, passphrase and downloaded backup. Confirm `EXCEL` to create a readable, owner-only workbook under `$HOME/.config/eet-salon/recovery/`. Protect it. Compare the count, final sequence number, POK, total and price list. This read-only recovery cannot send sales, overwrite the server or start a new number sequence.
 
 ### Pause reporting
 
+Contact the operator directly before pausing and verify the stop on the phone. While a payment or correction is open, the phone checks readiness before revealing the instructions and checks again about every five seconds while visible. A pause can take time to reach a connected phone. A disconnected phone cannot learn of a new pause until it reconnects. **Bez spojení** means the last verified offline session is in use. When in doubt, stop collecting and refunding money until the administrator confirms the current state.
+
 `npm run register -- live pause` with `POZASTAVIT` stops sending and removes the signing key from the new active version. Verify the pause on a connected phone. An in-flight request may still finish. Check its result. Previous versions may retain the prior settings. If misuse is suspected, immediately discuss notifying the tax authority and revoking the certificate with the owner under [section 14](https://eet.gov.cz/assets/cs/cmsmedia/pro-vyvojare/Uplne_zneni_Zakon_o_EET.pdf#page=8).
 
 ### Replace a phone
+
+Use the latest owner file. New installations keep a numbered binding for each phone generation. If the file is outdated, a marker is missing or a deployment predates these markers, activation and replacement stop. Emergency pause remains available with a matching register identity. Preserve the journal and all owner files. Verify the current generation with the administrator before migration. Never guess a generation, create a second register or remove a marker to resolve a mismatch.
 
 1. If lost, lock the device and revoke Google and Access sessions first. Stop using Salon for sales. Remote deletion of offline data is unreliable. For a planned replacement, resolve pending records and verify a backup first. Review any sales that may never have reached the server with the owner.
 2. Run `npm run register -- live replace`. After `NOVY TELEFON`, the owner file records the replacement in progress. The tool pauses the register and records the new device number after confirmation.

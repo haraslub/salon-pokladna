@@ -31,7 +31,8 @@ try {
   assert.equal(release.observability.enabled, false);
   assert.ok(!release.routes && !release.route);
   const get = (path, headers) => mf.dispatchFetch(origin + path, { headers, redirect: 'manual' });
-  for (const path of ['/', '/phone.js', '/api/report', '/api/history', '/api/archive', '/session', '/sw.js', '/signin']) {
+  for (const path of ['/', '/phone.js', '/api/report', '/api/history', '/api/archive', '/api/confirmations',
+    '/api/readiness', '/session', '/sw.js', '/signin']) {
     assert.equal((await get(path)).status, 403);
   }
   for (const change of [{ email: 'unknown@example.invalid' }, { audience: 'another' }, { expiry: -5 }]) {
@@ -113,6 +114,11 @@ try {
   assert.deepEqual(history.entries[0], original);
   assert.ok(history.results.every(result => result.status === 'accepted'));
   assert.equal(history.results[1].attempts, 2);
+  const accepted = await call('confirmations', { register, after: 0, through: 5 });
+  assert.deepEqual(accepted.map(row => row.pok), history.results.map(row => row.pok));
+  assert.deepEqual(accepted.map(row => row.sequence), [1, 2, 3, 4, 5]);
+  await call('confirmations', { register, after: 0, through: 501 }, 422);
+  await call('confirmations', { register, after: 0, through: 1 }, 423, second);
   const nonce = randomUUID();
   const query = { nonce, count: 5, revision: 3, register, after: 0 };
   await call('archive', query, 423, second);

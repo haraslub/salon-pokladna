@@ -344,13 +344,51 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await tap('Účtenka č. 9');
   await tap('Opravit nebo zrušit');
   await tap('Vrátit část');
+  // A second window can be parked on the amount picker, before it
+  // subscribes to an active review. Do not rely on tab notifications.
+  const stale = live && await secondTab();
+  if (stale) {
+    const choose = name => stale.getByRole('button', { name }).tap();
+    await choose('Účtenky');
+    await choose(/Prodej č. 9/);
+    await choose('Opravit nebo zrušit');
+    await choose('Vrátit část');
+    await stale.getByRole('button', { name: /Vrátit 100 Kč/ }).waitFor();
+    await getPage().bringToFront();
+  }
   await tap('Vrátit 100 Kč · Maska');
   await visible('−100 Kč');
   if (live) await visible('V hotovosti vraťte 100 Kč.');
   else await visible('Zkouška s úřadem. Peníze nevracejte.');
   await inspect('cash-partial');
+  if (live) {
+    await stale.getByRole('button', { name: /Vrátit 100 Kč/ }).tap();
+    await stale.locator('main h1, #storage [role=alert]').filter({ hasText: /Potvrdit vrácení|jiném okně/ }).first().waitFor();
+    assert.equal(await stale.getByText('V hotovosti vraťte 100 Kč.').count(), 0, 'stale cash refund');
+    await stale.close();
+    // Simulate a phone call with the original document still in memory.
+    await getPage().evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await visible('Už jste vrátila peníze?');
+    assert.equal(await getPage().getByText('V hotovosti vraťte 100 Kč.').count(), 0);
+    await reopen();
+    await visible('Už jste vrátila peníze?');
+    assert.equal(await getPage().getByText('V hotovosti vraťte 100 Kč.').count(), 0);
+    checkThrough(9);
+    await tap('Peníze jsem nevrátila');
+    await tap('Opravit nebo zrušit');
+    await tap('Vrátit část');
+    await tap('Vrátit 100 Kč · Maska');
+    await visible('V hotovosti vraťte 100 Kč.');
+    await reopen();
+    await visible('Už jste vrátila peníze?');
+  }
   await refuseNextWrite(getPage());
-  await tap('Potvrdit vrácení');
+  await tap(live ? 'Peníze jsem už vrátila' : 'Potvrdit vrácení');
   await visible('Oprava se neuložila. Peníze znovu nevracejte.');
   await reopen();
   await visible('Oprava se neuložila. Peníze znovu nevracejte.');
@@ -399,6 +437,7 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
     const { answers } = await import('./connection.js');
     const { register } = answers.get(1);
     answers.set(1, { register, sequence: 1, status: 'retry', warnings: [], attempts: 1 });
+    answers.set(2, { register, sequence: 2, status: 'retry', warnings: [], attempts: 1 });
     const send = window.fetch;
     window.order = [];
     window.fetch = (url, opts) => {
@@ -414,6 +453,9 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await getPage().waitForFunction(() => window.order.length >= 1);
   assert.equal(await getPage().evaluate(() => window.order[0]), 12);
   await visible(confirmed);
+  await getPage().waitForFunction(() => window.order.includes(1));
+  await getPage().evaluate(async () => (await import('./report.js')).flush());
+  await getPage().waitForFunction(async () => (await import('./connection.js')).answers.get(2).status === 'accepted');
   assert.equal(service.requests.length, 12);
   await reopen();
   await visible(confirmed);

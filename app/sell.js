@@ -2,7 +2,7 @@ import { trial } from './mode.js';
 import { itemById, KINDS, MAX_QTY, METHODS, quote, recentEntries, signedAmount } from './model.js';
 import { money, priceFrom, priceInput, total } from './money.js';
 import { icon } from './icons.js';
-import { back, box, button, form, h, heading, itemLines, nameField, notice, priceClass, priceField, reduction, reviewed, roundingRow, row, span, text, title } from './ui.js';
+import { back, box, button, form, h, heading, itemLines, lineLabel, nameField, notice, priceClass, priceField, reduction, reviewed, roundingRow, row, span, text, title } from './ui.js';
 import { entryButton } from './review.js';
 
 function tile({ name, price, icon: drawing, kind }, onclick) {
@@ -98,7 +98,7 @@ function discount({ state, route, go, save }) {
   ];
 }
 
-function basketLine({ save }, line, index) {
+function basketLine({ save, state }, line, index) {
   const { name, price, qty } = line;
   const less = qty === 1 ? 'Odebrat' : 'Méně';
   const adjust = (delta, label) => {
@@ -107,7 +107,7 @@ function basketLine({ save }, line, index) {
     const keepFocus = delta > 0 ? next < MAX_QTY : next > 1;
     const control = button([icon(delta > 0 ? 'plus' : 'minus'), label],
       () => save({ type: 'quantity', index, qty: next }, 'sale', { editing: true }, keepFocus ? id : null),
-      'quantity', { 'aria-label': label + ' · ' + name, id, 'aria-describedby': 'qty-' + index,
+      'quantity', { 'aria-label': label + ' · ' + lineLabel(state.draft.lines, index), id, 'aria-describedby': 'qty-' + index,
         disabled: delta > 0 && qty === MAX_QTY });
     // At one unit this control deletes a line. A second tap in the same
     // spot must not remove another item as the basket reflows.

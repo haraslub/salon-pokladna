@@ -174,6 +174,33 @@ test('bounded transfer updates preserve the whole history beyond the old 512 KiB
   assert.throws(() => reopened.book(), Conflict);
 });
 
+test('a report changing between backup pages invalidates the mixed copy', t => {
+  const db = sqlite(':memory:');
+  t.after(() => db.close());
+  const config = settings('live', setup());
+  const book = new Cashbook(db, config, {}, () => newYear + 500);
+  const state = [{ type: 'add', id: 1 }, { type: 'method', method: 'cash' }, { type: 'confirm' }]
+    .reduce((state, action) => change(state, action, newYear + 5), samples());
+  for (let id = 1; id <= 40; id++) book.append([{ ...state.entries[0], id }]);
+  const reversal = change(state, { type: 'reverse', id: 1 }, newYear + 10).entries[1];
+  book.append([{ ...reversal, id: 41, refunds: 40 }]);
+  const options = { nonce: randomUUID(), count: 41, revision: 0 };
+  const first = book.archive({ ...options, after: 0 });
+  for (const id of [40, 41]) {
+    book.ledger.finish(book.ledger.claim(config.register, id), {
+      status: 'accepted', pok: randomUUID() + '-00', received: new Date(newYear + 500).toISOString()
+    });
+  }
+  const last = book.archive({ ...options, after: 40 });
+  const read = page => readArchive(JSON.stringify({ format: 'salon-journal-1', nonce: options.nonce,
+    pages: [page.sealed, last.sealed] }), config);
+  assert.throws(() => read(first));
+  const fresh = book.archive({ ...options, after: 0 });
+  assert.notEqual(first.resultRevision, last.resultRevision);
+  assert.equal(fresh.resultRevision, last.resultRevision);
+  assert.equal(read(fresh).rows[39].report, 'EET potvrzeno');
+});
+
 test('encrypted multi-page backup is read only, complete and tied to the same recovery key', async t => {
   const db = sqlite(':memory:');
   const dir = await mkdtemp(join(tmpdir(), 'salon-test-'));

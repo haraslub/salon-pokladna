@@ -1,3 +1,6 @@
+// The phone must only offer files the offline owner tool can open.
+export const MAX_ARCHIVE_BYTES = 96 * 1024 * 1024;
+
 // The phone, journal and offline backup reader apply the same checks to
 // stored results. Only the reporting channel verifies a signed reply.
 export function validResult(register, sequence, result) {

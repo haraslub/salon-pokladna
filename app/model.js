@@ -260,7 +260,25 @@ function correctPrice(state, action, now) {
 
 export function change(state, action, now = Date.now()) {
   const { id, index, type } = action;
+  // Reserve a live cash payout in the same revisioned store as receipts.
+  // A retry or restart must resolve exactly this return before other edits.
+  if (state.cashRefund) {
+    const { cashRefund, ...base } = state;
+    if (type === 'cancelCashRefund') return base;
+    requireInput(type === 'refund' && id === cashRefund.id &&
+      JSON.stringify(action.amounts) === JSON.stringify(cashRefund.amounts));
+    // Never silently move a payout to a different accounting day.
+    const original = action.paidAt === cashRefund.startedAt;
+    requireInput(original || (action.paidAt === undefined && day(now) === day(cashRefund.startedAt)),
+      'Změnil se den. Otevřete Salon znovu a zkontrolujte datum vrácení.');
+    return refund(base, cashRefund, original ? cashRefund.startedAt : now);
+  }
   switch (type) {
+    case 'beginCashRefund':
+      requireInput(state.cashRounding && action.refund?.type === 'refund' &&
+        entryById(state, action.refund.id)?.method === 'cash');
+      refundQuote(state, action.refund);
+      return { ...state, cashRefund: { ...action.refund, startedAt: now } };
     case 'saveItem': return saveItem(state, action);
     case 'reorder': return reorder(state, action);
     case 'deleteItem':

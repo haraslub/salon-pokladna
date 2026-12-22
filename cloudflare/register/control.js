@@ -26,10 +26,20 @@ export function checkConfig(stage, config) {
   'Ověřte soubor nastavení před nasazením pokladny.');
 }
 
-async function verifyBinding(data, account, secrets) {
+// The provider lists binding names without exposing secret values. Keep a
+// monotonic record of completed phone replacements in the same bulk write.
+// The identity marker remains stable so an older kit can still pause a site.
+const phoneMarker = generation => 'SALON_PHONE_' + generation;
+async function verifyBinding(data, account, secrets, pause = false) {
   const names = await secrets(account);
   const expected = [...settingNames, marker(data)];
-  ensure(names.length === expected.length && expected.every(name => names.includes(name)), mismatch);
+  const phones = new Set(names.filter(name => /^SALON_PHONE_[1-9]\d{0,8}$/.test(name)));
+  ensure(names.length === expected.length + phones.size && expected.every(name => names.includes(name)), mismatch);
+  if (pause) return;
+  const generation = phones.size;
+  const outdated = 'Nesouhlasí verze telefonu. Použijte poslední soubor správce a ověřte výměnu.';
+  ensure(generation === data.generation || (data.replacing && generation === data.generation + 1), outdated);
+  for (let i = 1; i <= generation; i++) ensure(phones.has(phoneMarker(i)), outdated);
 }
 
 function releasePlan(data) {
@@ -38,7 +48,7 @@ function releasePlan(data) {
     async install(account, bindings, secrets) {
       const values = initialValues(data, bindings);
       ensure(!settings(stage, values).armed, mismatch);
-      await secrets(account, { ...values, [marker(data)]: 'installed' });
+      await secrets(account, { ...values, [marker(data)]: 'installed', [phoneMarker(1)]: 'installed' });
       await verifyBinding(data, account, secrets);
     }
   };
@@ -62,6 +72,7 @@ export async function operate(action, data, { token, ask, info, save, request = 
   const inspect = hostingAccount(site, data.operator, token, request, releasePlan(data));
   const destination = await inspect();
   if (action === 'install') {
+    ensure(data.generation === 1, mismatch);
     ensure(!destination.connected, 'Pokladna už má adresu. Ověřte ji příkazem status.');
     info('Vytvořím oddělenou pokladnu s přihlášením přes Google. Odesílání zůstane vypnuté.');
     await permission(ask, 'INSTALOVAT');
@@ -71,15 +82,16 @@ export async function operate(action, data, { token, ask, info, save, request = 
   }
   ensure(destination.connected, mismatch);
   const { account, bindings } = destination;
-  await verifyBinding(data, account, deploy.secrets);
-  async function change(values) {
+  const pauseOnly = action === 'pause';
+  await verifyBinding(data, account, deploy.secrets, pauseOnly);
+  async function change(values, expected = data) {
     // Recheck identity, scope, audience and settings after interactive prompts.
     const current = await inspect();
     ensure(current.connected && current.account === account &&
       current.bindings.ACCESS_AUD === bindings.ACCESS_AUD && Object.values(values).every(validSize), mismatch);
-    await verifyBinding(data, account, deploy.secrets);
+    await verifyBinding(data, account, deploy.secrets, pauseOnly);
     await deploy.secrets(account, values);
-    await verifyBinding(data, account, deploy.secrets);
+    await verifyBinding(expected, account, deploy.secrets, pauseOnly);
   }
   if (action === 'pause' || action === 'replace') {
     info('Odesílání se pozastaví. Existující účtenky zůstanou v evidenci.');
@@ -94,7 +106,8 @@ export async function operate(action, data, { token, ask, info, save, request = 
       validateKit(next, stage);
       if (!replacing) await save({ ...original, replacing: true });
       pause.PHONE_GENERATION = String(next.generation);
-      await change(pause);
+      pause[phoneMarker(next.generation)] = 'replaced';
+      await change(pause, next);
       await save(next);
     } else {
       await permission(ask, 'POZASTAVIT');

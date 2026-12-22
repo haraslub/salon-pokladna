@@ -72,7 +72,9 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   const gate = suite.env.SALON_GATE;
   const refresh = () => page.evaluate(async () => (await import('./mode.js')).trial.refresh(true));
   await suite.change({ SALON_GATE: 'closed' });
-  await refresh();
+  // No visibility change, navigation or test-only refresh. An active
+  // payment screen must withdraw its instructions on its own.
+  await button(confirmation).waitFor({ state: 'hidden', timeout: 12500 }).catch(() => {});
   check(!await button(confirmation).isVisible() && !await page.getByText('Potvrďte po převzetí peněz.').isVisible(),
     'paused cash collection');
   await tap('Upravit prodej');
@@ -126,6 +128,28 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   assert.equal(suite.service.requests.length, 1);
   // Restore the synthetic phone, independently of the read-only server.
   await changeSyntheticPrice(80000);
+  await reopen();
+  await visible(confirmed);
+
+  // The phone's local copy and its cached acceptance still agree with
+  // each other. A server restored to the same count can still disagree.
+  const context = getPage().context();
+  await context.addInitScript(() => {
+    if (!localStorage.getItem('simulate-different-journal')) return;
+    const original = window.fetch;
+    window.fetch = async (url, opts) => {
+      const reply = await original(url, opts);
+      if (url !== './api/confirmations') return reply;
+      const rows = await reply.json();
+      rows[0].cents++;
+      return Response.json(rows);
+    };
+  });
+  await getPage().evaluate(() => localStorage.setItem('simulate-different-journal', 'yes'));
+  await reopen();
+  await visible('Pokladna potřebuje kontrolu.');
+  assert.equal(suite.service.requests.length, 1);
+  await getPage().evaluate(() => localStorage.removeItem('simulate-different-journal'));
   await reopen();
   await visible(confirmed);
 

@@ -29,6 +29,13 @@ export function reviewed(label, onclick, style = 'primary') {
 }
 export const back = (onclick, label = 'Zpět') => button([icon('back'), label], onclick, 'plain back');
 export const priceClass = amount => money(amount).length >= 10 ? 'long-price' : '';
+// A discounted item and another copy at full price remain separate lines.
+// TalkBack's controls list must identify which one will change.
+export function lineLabel(lines, index) {
+  const { name, price } = lines[index];
+  if (!lines.some((line, i) => i !== index && line.name === name)) return name;
+  return name + ' · ' + money(price) + ' za kus · položka ' + (index + 1);
+}
 export const row = (label, amount, style = '') =>
   box('row ' + style, span('', label), h('strong', { class: priceClass(amount) }, money(amount)));
 export const roundingRow = amount => amount ? row('Zaokrouhlení', amount, 'hint') : null;

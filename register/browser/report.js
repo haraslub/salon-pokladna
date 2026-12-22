@@ -1,7 +1,8 @@
 import { helpOptions } from './assistance.js';
 import { stage } from './release.js';
+import { MAX_ARCHIVE_BYTES } from './evidence.js';
 import { trial } from './mode.js';
-import { answers, catalogue, live, post, profile, remember, rememberBook } from './connection.js';
+import { adoptAcceptance, answers, catalogue, live, post, profile, readiness, remember, rememberBook } from './connection.js';
 import { InputError, MAX_RECEIPT, day, money, total } from './money.js';
 import { signedAmount } from './model.js';
 import { download } from './download.js';
@@ -12,6 +13,7 @@ import { back, box, button, h, heading, notice, reviewed, span, text, title } fr
 let current;
 let running = false;
 let polling = false;
+let pollAfter = 0;
 let again = false;
 let wake;
 let loaded = false;
@@ -42,6 +44,7 @@ function checkPayment(node) {
   const issue = unavailable();
   if (!issue) return;
   delete node.dataset.paymentReview;
+  node.style.visibility = '';
   node.setAttribute('role', 'alert');
   node.replaceChildren(notice(issue, 'danger'), text('Peníze nevybírejte ani nevracejte. Pokud už k platbě došlo, neopakujte ji.'));
 }
@@ -49,7 +52,36 @@ function checkPayment(node) {
 export function paymentReview(...contents) {
   const node = box('stack', contents);
   node.dataset.paymentReview = '';
+  // Keep the layout for overlapping-tap protection, but withhold the
+  // instructions and controls until the paired register has been checked.
+  node.style.visibility = 'hidden';
+  const progress = h('span', { role: 'status' }, 'Ověřuji pokladnu…');
+  progress.style.position = 'absolute';
+  progress.style.visibility = 'visible';
+  node.prepend(progress);
+  const warning = notice('Bez spojení. Stav pokladny nelze ověřit.', 'attention');
+  warning.hidden = true;
+  node.prepend(warning);
+  const active = () => node.isConnected && node.hasAttribute('data-payment-review') && !trial.session.locked();
+  async function check() {
+    if (!active()) return;
+    if (document.hidden && progress.isConnected) {
+      document.addEventListener('visibilitychange', check, { once: true });
+      return;
+    }
+    if (!document.hidden) {
+      const connected = await readiness();
+      if (!active()) return;
+      checkPayment(node);
+      if (!active()) return;
+      progress.remove();
+      warning.hidden = connected;
+      node.style.visibility = '';
+    }
+    setTimeout(check, 5000);
+  }
   checkPayment(node);
+  queueMicrotask(check);
   return node;
 }
 
@@ -118,6 +150,9 @@ export function summary(home = false, date) {
 export function paint() {
   if (!current) return;
   document.querySelectorAll('[data-report-id]').forEach(updateStatus);
+  document.querySelectorAll('[data-resume-id]').forEach(node => {
+    node.hidden = answers.get(Number(node.dataset.resumeId))?.status !== 'rejected';
+  });
   document.querySelectorAll('[data-report-summary]').forEach(updateSummary);
   document.querySelectorAll('[data-reconnect]').forEach(node => {
     node.hidden = !current.entries.some(entry => ['retry', 'waiting'].includes(answers.get(entry.id)?.status));
@@ -177,6 +212,7 @@ async function send(entry) {
     if (result.status !== previous?.status) trace(result.warnings?.length ? 'warning' : result.status);
     return true;
   } catch {
+    if (answers.get(entry.id)?.status === 'accepted') return true;
     if (previous?.status !== 'retry') trace('retry');
     answers.set(entry.id, { ...previous, status: 'retry' });
     return false;
@@ -211,8 +247,15 @@ async function poll(entries) {
   if (polling) return;
   polling = true;
   try {
-    for (const entry of entries) {
-      if (trial.session.locked() || unavailable() || !await send(entry)) break;
+    // Keep retries bounded during an outage. Start after a failed poll
+    // next time so one missing response cannot starve the rest.
+    const start = Math.max(0, entries.findIndex(entry => entry.id > pollAfter));
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[(start + i) % entries.length];
+      if (trial.session.locked() || unavailable()) break;
+      if (!pending(entry)) continue;
+      pollAfter = entry.id;
+      if (!await send(entry)) break;
     }
   } finally {
     polling = false;
@@ -260,6 +303,12 @@ export function sync(state) {
   current = state;
   if (!loaded) {
     loaded = true;
+    addEventListener('storage', async event => {
+      if (trial.session.locked() || !event.newValue) return;
+      try {
+        if (await adoptAcceptance(current, event.key)) paint();
+      } catch { trial.session.lock('register'); }
+    });
     addEventListener('online', flush);
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) { paint(); flush(); }
@@ -285,6 +334,7 @@ function checkClock(state, parent, at) {
 }
 
 export function guard(state, action) {
+  if (action.type === 'beginCashRefund') checkClock(state, action.refund.id, Date.now());
   if (['recover', 'simulate', 'reset', 'restore'].includes(action.type)) throw new InputError('To zde nelze provést.');
   if (action.type === 'custom' && !action.name?.trim()) throw new InputError('Doplňte název na účtenku.', 'name');
   if (['saveItem', 'custom'].includes(action.type) && /\p{C}/u.test(action.name)) {
@@ -405,17 +455,29 @@ export function backup({ state, go, current: unchanged }) {
       const nonce = crypto.randomUUID();
       const pages = [];
       let after = 0;
+      let version;
       do {
         const reply = await post('./api/archive', { count, revision, register, after, nonce });
         if (!reply.ok) throw new Error();
-        const { sealed, next } = await reply.json();
+        const { sealed, next, resultRevision } = await reply.json();
+        if (!Number.isSafeInteger(resultRevision) || resultRevision < 0) throw new Error();
+        version ??= resultRevision;
+        if (version !== resultRevision) {
+          message.replaceChildren(notice('Stav EET se změnil. Stáhněte zálohu znovu.', 'attention'));
+          return;
+        }
         if (!sealed || !Number.isSafeInteger(next) || next > count || (next <= after && count)) throw new Error();
         pages.push(sealed);
         after = next;
       } while (after < count);
       if (!save.isConnected || !await unchanged()) throw new Error();
-      const bytes = JSON.stringify({ format: 'salon-journal-1', nonce, pages });
-      download(new Blob([bytes], { type: 'application/octet-stream' }),
+      const file = new Blob([JSON.stringify({ format: 'salon-journal-1', nonce, pages })],
+        { type: 'application/octet-stream' });
+      if (file.size > MAX_ARCHIVE_BYTES) {
+        message.replaceChildren(notice('Záloha je příliš velká. Zavolejte podpoře.', 'danger'));
+        return;
+      }
+      download(file,
         (live ? 'salon-' : 'zkouska-') + new Date().toISOString().slice(0, 10) + '.salon');
       message.replaceChildren(notice('Záloha je připravená. Najdete ji ve stažených souborech.'));
     } catch { message.replaceChildren(notice('Zálohu se nepodařilo stáhnout. Ověřte připojení.', 'attention')); }
@@ -442,6 +504,10 @@ export function resume({ route, go }) {
       go('help', { technical: true });
     } catch { message.replaceChildren(notice('Zkontrolujte spojení a otevřete Salon znovu.', 'attention')); }
   });
-  return [title('Záznam č. ' + id), text('Pokračujte až po domluvě s podporou. Částka se nezmění.'),
-    button('Zpět', () => go('help')), approve, message];
+  const retry = box('stack', text('Pokračujte až po domluvě s podporou. Částka se nezmění.'), approve, message);
+  retry.dataset.resumeId = id;
+  retry.hidden = answers.get(id)?.status !== 'rejected';
+  const result = status(id);
+  result.setAttribute('role', 'status');
+  return [title('Záznam č. ' + id), result, button('Zpět', () => go('help')), retry];
 }

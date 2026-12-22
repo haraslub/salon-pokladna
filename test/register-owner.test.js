@@ -188,6 +188,33 @@ for (const timing of ['before', 'after']) {
   });
 }
 
+test('a missing generation marker stops activation and replacement but preserves emergency pause', async t => {
+  const { run, saved, server } = control(t);
+  await run('install', 'INSTALOVAT');
+  delete saved.values.SALON_PHONE_1;
+  await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU'), SetupError);
+  await assert.rejects(run('replace', 'NOVY TELEFON'), SetupError);
+  assert.equal(server.requests.length, 0);
+  await run('pause', 'POZASTAVIT');
+  assert.equal(saved.values.SALON_GATE, 'closed');
+  assert.equal(saved.values.PHONE_GENERATION, '1');
+});
+
+test('an older owner backup cannot activate or reuse an earlier phone generation', async t => {
+  const { run, saved, opts, replacement, server } = control(t);
+  await run('install', 'INSTALOVAT');
+  await run('replace', 'NOVY TELEFON');
+  const second = replacement();
+  await assert.rejects(run('replace', 'NOVY TELEFON'), SetupError);
+  await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU'), SetupError);
+  assert.equal(server.requests.length, 0);
+  assert.equal(saved.values.PHONE_GENERATION, '2');
+  await operate('replace', second, { ...opts, ask: answers('NOVY TELEFON') });
+  assert.equal(saved.values.PHONE_GENERATION, '3');
+  await assert.rejects(operate('status', second, opts), SetupError);
+  await operate('status', replacement(), opts);
+});
+
 test('owner control refuses a different encrypted kit, unverified login and the wrong calendar', async t => {
   const { owner, run, saved, server, opts } = control(t);
   await run('install', 'INSTALOVAT');
