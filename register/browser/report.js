@@ -232,7 +232,8 @@ async function backupNotice(failed = false) {
     if (failed) localStorage.setItem(key, '1');
     if (!failed && !localStorage.getItem(key)) return;
   } catch { if (!failed) return; }
-  if (sendingNotice || trial.session.locked() || !navigator.onLine) return;
+  // The network hint can be false even while this server is reachable.
+  if (sendingNotice || trial.session.locked()) return;
   sendingNotice = true;
   try {
     const reply = await post('./api/backup-failed', { register: profile.register }, 5000);
@@ -339,6 +340,7 @@ export function sync(state) {
     });
     function tick() {
       paint();
+      if (!document.hidden) void backupNotice();
       const until = Math.min(profile.expires, live ? Infinity : newYear) - Date.now();
       setTimeout(tick, until > 0 ? Math.min(60000, until) : 60000);
     }

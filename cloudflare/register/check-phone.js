@@ -25,11 +25,13 @@ const engine = process.argv.includes('--webkit') ? 'webkit' : 'chromium';
 const live = stage === 'live';
 const journeys = new Map([
   ['--volume', volumeJourney], ['--interruption', interruptionJourney], ['--walkthrough', walkthroughJourney],
+  ['--tiles', walkthroughJourney],
   ['--money', moneyJourney], ['--limits', limitJourney], ['--cash-only', null]
 ]);
 const flags = process.argv.slice(2).filter(flag => !['--rehearsal', '--webkit', '--screens'].includes(flag));
 if (flags.length > 1 || (flags.length && !journeys.has(flags[0]))) throw new Error('Choose one known journey');
 const run = journeys.get(flags[0]);
+const tiles = flags[0] === '--tiles';
 const volume = run === volumeJourney;
 const interruption = run === interruptionJourney;
 if (!live && (interruption || volume)) throw new Error('This journey requires the January build.');
@@ -44,6 +46,8 @@ const errors = [];
 let loggedIn = true;
 let loseReply = false;
 let failOpen = false;
+let failBackup = false;
+const backupFailures = [];
 const server = createServer(async (req, res) => {
   try {
     if (!address || req.headers.host !== new URL(address).host || !req.url.startsWith('/') ||
@@ -54,6 +58,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.url === '/signin') loggedIn = true;
     if (!online || (failOpen && req.url === '/api/open')) return res.writeHead(503).end();
+    if (failBackup && req.url === '/api/archive') return res.writeHead(503).end();
     const headers = loggedIn ? { ...login } : {};
     for (const name of ['x-salon', 'x-salon-profile', 'x-salon-device', 'content-type']) {
       if (req.headers[name]) headers[name] = req.headers[name];
@@ -69,6 +74,9 @@ const server = createServer(async (req, res) => {
       output.location = '/';
     }
     const bytes = Buffer.from(await reply.arrayBuffer());
+    if (tiles && req.url === '/api/backup-failed') {
+      backupFailures.push({ body: JSON.parse(Buffer.concat(chunks)), status: reply.status, reply: JSON.parse(bytes) });
+    }
     // Break only the final hop, after the real local Worker has committed
     // and read the authority reply. The phone cannot know the outcome.
     if (loseReply && req.url === '/api/report' && reply.status === 200) {
@@ -515,9 +523,14 @@ async function journey() {
 try {
   browser = await (engine === 'webkit' ? webkit : chromium).launch(options);
   if (run) {
+    if (tiles) {
+      const active = { ...suite.env, REGISTER: JSON.stringify({ ...JSON.parse(suite.env.REGISTER), iban: null }) };
+      await suite.change({ REGISTER: active.REGISTER, SALON_GATE: activation(active) });
+    }
     await newPhone();
     await run({
       suite, stage, tap, visible, confirmed, confirmation, downloaded, inspect, printReceipt,
+      tiles, backupFailures, interruptBackup(value) { failBackup = value; },
       getPage: () => page,
       async reopen() {
         const context = page.context();
