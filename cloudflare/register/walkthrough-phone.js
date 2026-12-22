@@ -1,14 +1,16 @@
 // The same six records as docs/rehearsal.md, on an isolated local Worker.
-// Use one-off cash items so no seller price list or bank app is needed.
+// Either one-off items or the sample tiles. No bank app is needed.
 import assert from 'node:assert/strict';
 import { DOMParser } from '@xmldom/xmldom';
 import { strFromU8, unzipSync } from 'fflate';
 import { settings } from '../../register/settings.js';
 import { readArchive } from './recovery.js';
+import { audit } from './audit.js';
 
 const amounts = [800, 250, 150, 199, -150, -50];
 
-export async function walkthroughJourney({ suite, stage, tap, visible, confirmed, confirmation, downloaded, getPage, reopen }) {
+export async function walkthroughJourney({ suite, stage, tap, visible, confirmed, confirmation,
+  downloaded, getPage, reopen, tiles, backupFailures, interruptBackup }) {
   assert.equal(stage, 'rehearsal');
   const { service } = suite;
   const price = value => getPage().locator('#price').fill(String(value));
@@ -24,10 +26,14 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
   await getPage().waitForFunction(() => !!navigator.serviceWorker.controller);
   for (const [i, name] of ['Ošetření', 'Krém', 'Obočí', 'Maska'].entries()) {
     if (i) await tap('Nový prodej');
-    await tap('Jiná částka');
-    await getPage().locator('#name').fill(name);
-    await price(i === 3 ? 249 : amounts[i]);
-    await tap('Přidat k prodeji');
+    if (tiles && i < 3) await tap(new RegExp(name));
+    else {
+      await tap('Jiná částka');
+      await getPage().locator('#name').fill(name);
+      await price(i === 3 ? 249 : amounts[i]);
+      await tap('Přidat k prodeji');
+    }
+    if (tiles) assert.equal(await getPage().getByText('QR platba').count(), 0);
     if (i === 3) {
       await tap('Upravit nebo dát slevu');
       await tap('Sleva');
@@ -91,12 +97,38 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
   await tap('Nastavení');
   await tap('Správa');
   await tap('Záloha dat');
+  if (tiles) {
+    // Break only the local archive endpoint. A telephone can report
+    // the failure without forwarding the exception or touching sales.
+    interruptBackup(true);
+    await getPage().evaluate(() => {
+      Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    });
+    await tap('Stáhnout zálohu');
+    await visible('Zálohu se nepodařilo stáhnout. Ověřte připojení.');
+    // Observe the actual Worker exchange. WebKit may hide service worker
+    // traffic from page events. Also check the browser cleared its retry flag.
+    const { register } = JSON.parse(suite.env.REGISTER);
+    await getPage().waitForFunction(key => localStorage.getItem(key) === null,
+      'salon:' + stage + ':' + register + ':backup-failed');
+    assert.deepEqual(backupFailures, [{ body: { register }, status: 200, reply: { recorded: true } }]);
+    await getPage().evaluate(() => { delete navigator.onLine; });
+    interruptBackup(false);
+  }
   const archive = await downloaded('Stáhnout zálohu');
-  const restored = readArchive(archive, settings(stage, suite.env));
+  const config = settings(stage, suite.env);
+  const restored = readArchive(archive, config);
   assert.deepEqual(restored.rows.map(row => row.cents), amounts.map(n => n * 100));
   assert.deepEqual(restored.rows.map(row => row.evidence.pok), codes);
   assert.deepEqual(restored.rows.map(row => row.entry.refunds ?? null), [null, null, null, null, 3, 2]);
   assert.deepEqual(restored.all, { count: 6, sales: 139900, refund: -5000, reverse: -15000, net: 119900, waiting: 0 });
   assert.equal(service.requests.length, 6);
-  console.log('Six rehearsal receipts matched local acknowledgements, cash total, CSV, Excel and restored backup at 1 199 Kč.');
+  // Build an independent, normalised CSV from the authority double.
+  const records = service.requests.map(({ sale }, i) => [sale.id_pokl, sale.porad_cis, sale.dat_trzby,
+    sale.celk_trzba, codes[i], sale.id_jednotky, sale.eic_popl].join(';'));
+  const csvCopy = Buffer.from(['id_pokl;porad_cis;dat_trzby;celk_trzba;pok;id_jednotky;eic_popl', ...records].join('\n'));
+  const comparison = audit(restored, config, restored.rows[0].day, csvCopy).comparison;
+  assert.ok(comparison.matches);
+  assert.equal(comparison.external, 119900);
+  console.log('Six rehearsal receipts matched acknowledgements, cash, CSV, Excel, backup and simulated DIS+ at 1 199 Kč.');
 }

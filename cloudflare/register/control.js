@@ -1,8 +1,12 @@
-import { SetupError } from '../access.js';
+import { management, SetupError } from '../access.js';
 import { hostingAccount, checkLogin } from '../trial.js';
 import { siteSettings } from '../site.js';
 import { registerDeployment } from '../worker-settings.js';
-import { settings, settingNames, targets, validSize } from '../../register/settings.js';
+import { activation, settings, settingNames, targets, validSize } from '../../register/settings.js';
+import { closedSigner, signerNames, signerValues } from '../../register/signing.js';
+import { alertDestination } from '../../register/alerts.js';
+import { checkAdministrators, checkServices } from './safeguards.js';
+export { checkConfig } from './safeguards.js';
 import { validPeriod } from '../../register/period.js';
 import { initialValues, marker, validateKit } from './kit.js';
 import { fromOwner } from './certificate.js';
@@ -10,22 +14,6 @@ import { fromOwner } from './certificate.js';
 const ensure = (ok, text) => { if (!ok) throw new SetupError(text); };
 const mismatch = 'Jiná pokladna nebo neúplné nastavení. Nejdříve ověřte nasazení a zálohu.';
 const cancelled = 'Zastaveno před změnou.';
-export function checkConfig(stage, config) {
-  const target = targets[stage];
-  ensure(target && config.name === target.worker && config.main === './worker.js' &&
-    config.compatibility_date === '2026-12-01' &&
-    JSON.stringify(config.compatibility_flags) === '["nodejs_compat","nodejs_compat_do_not_populate_process_env"]' &&
-    config.workers_dev === false && config.preview_urls === false && config.observability?.enabled === false &&
-    config.assets?.run_worker_first === true && config.assets.binding === 'ASSETS' && config.assets.html_handling === 'none' &&
-    config.assets.directory === '../dist/' + stage + '/assets' &&
-    Object.keys(config.define).length === 1 && config.define.SALON_RELEASE === JSON.stringify(stage) &&
-    JSON.stringify(config.durable_objects) === '{"bindings":[{"name":"REGISTER_DB","class_name":"SalonRegister"}]}' &&
-    JSON.stringify(config.migrations) === '[{"tag":"register-v1","new_sqlite_classes":["SalonRegister"]}]' &&
-    Object.keys(config).every(field => ['$schema', 'name', 'main', 'compatibility_date', 'compatibility_flags',
-      'workers_dev', 'preview_urls', 'observability', 'assets', 'durable_objects', 'migrations', 'define'].includes(field)),
-  'Ověřte soubor nastavení před nasazením pokladny.');
-}
-
 // The provider lists binding names without exposing secret values. Keep a
 // monotonic record of completed phone replacements in the same bulk write.
 // The identity marker remains stable so an older kit can still pause a site.
@@ -42,10 +30,23 @@ async function verifyBinding(data, account, secrets, pause = false) {
   for (let i = 1; i <= generation; i++) ensure(phones.has(phoneMarker(i)), outdated);
 }
 
+async function verifySigner(data, account, secrets) {
+  const names = await secrets(account);
+  const expected = [...signerNames, marker(data)];
+  ensure(names.length === expected.length && expected.every(name => names.includes(name)), mismatch);
+}
+
 function releasePlan(data) {
   const { stage } = data;
   return { ...targets[stage], name: stage === 'live' ? 'Salon · Pokladna' : 'Salon · Zkouška s úřadem',
-    async install(account, bindings, secrets) {
+    async guard(api, account, connected) {
+      await checkAdministrators(api, account);
+      if (connected) await checkServices(api, account, stage);
+    },
+    async install(account, bindings, secrets, signerSecrets) {
+      ensure(!(await signerSecrets(account)).length, mismatch);
+      await signerSecrets(account, { ...closedSigner(), [marker(data)]: 'installed' });
+      await verifySigner(data, account, signerSecrets);
       const values = initialValues(data, bindings);
       ensure(!settings(stage, values).armed, mismatch);
       await secrets(account, { ...values, [marker(data)]: 'installed', [phoneMarker(1)]: 'installed' });
@@ -59,7 +60,8 @@ export async function permission(ask, phrase) {
 }
 
 export async function operate(action, data, { token, ask, info, save, request = fetch,
-  deploy = registerDeployment(data.stage, token), getCertificate = fromOwner, now = Date.now }) {
+  deploy = registerDeployment(data.stage, token), getCertificate = fromOwner, now = Date.now,
+  preferences = async () => ({}) }) {
   const { stage } = data;
   validateKit(data, stage);
   ensure(['install', 'status', 'enable', 'pause', 'replace'].includes(action), cancelled);
@@ -69,12 +71,19 @@ export async function operate(action, data, { token, ask, info, save, request = 
     info(unfinished);
   }
   const site = siteSettings(data.site);
-  const inspect = hostingAccount(site, data.operator, token, request, releasePlan(data));
+  const release = releasePlan(data);
+  const inspect = hostingAccount(site, data.operator, token, request, release);
+  const api = management(token, request);
+  if (['enable', 'install'].includes(action)) {
+    ensure(/^[a-f0-9]{64}$/.test(data.custody) && data.custody !== data.recovery,
+      'Chybí nezávislý klíč podpisové služby. Původní zálohu zachovejte.');
+  }
   const destination = await inspect();
   if (action === 'install') {
     ensure(data.generation === 1, mismatch);
     ensure(!destination.connected, 'Pokladna už má adresu. Ověřte ji příkazem status.');
     info('Vytvořím oddělenou pokladnu s přihlášením přes Google. Odesílání zůstane vypnuté.');
+    await release.guard(api, destination.account, false);
     await permission(ask, 'INSTALOVAT');
     await destination.connect(deploy, null, info);
     info('Po aktivaci adresy spusťte status. Na telefonu zkontrolujte ceník, účtenku a účet.');
@@ -84,18 +93,34 @@ export async function operate(action, data, { token, ask, info, save, request = 
   const { account, bindings } = destination;
   const pauseOnly = action === 'pause';
   await verifyBinding(data, account, deploy.secrets, pauseOnly);
-  async function change(values, expected = data) {
+  async function recheck() {
     // Recheck identity, scope, audience and settings after interactive prompts.
     const current = await inspect();
     ensure(current.connected && current.account === account &&
-      current.bindings.ACCESS_AUD === bindings.ACCESS_AUD && Object.values(values).every(validSize), mismatch);
+      current.bindings.ACCESS_AUD === bindings.ACCESS_AUD, mismatch);
     await verifyBinding(data, account, deploy.secrets, pauseOnly);
+  }
+  async function change(values, expected = data) {
+    await recheck();
+    ensure(Object.values(values).every(validSize) && Object.keys(values).every(key =>
+      settingNames.includes(key) || key === phoneMarker(expected.generation)), mismatch);
+    if (action === 'enable') {
+      await release.guard(api, account, true);
+      await verifySigner(data, account, deploy.signerSecrets);
+      ensure(validPeriod(stage, now()), cancelled);
+    }
     await deploy.secrets(account, values);
     await verifyBinding(expected, account, deploy.secrets, pauseOnly);
+    if (action !== 'enable') {
+      // Close the public side first. A failed second write must be reported.
+      await verifySigner(data, account, deploy.signerSecrets);
+      await deploy.signerSecrets(account, closedSigner());
+      await verifySigner(data, account, deploy.signerSecrets);
+    }
   }
   if (action === 'pause' || action === 'replace') {
     info('Odesílání se pozastaví. Existující účtenky zůstanou v evidenci.');
-    const pause = { SALON_GATE: 'closed', SIGNING_KEY: 'unconfigured', CERTIFICATE: 'unconfigured' };
+    const pause = { SALON_GATE: 'closed', SIGNER_REF: 'unconfigured' };
     if (action === 'replace') {
       info('Nejdřív dořešte neodeslané prodeje. Odpojte ztracený telefon v účtech Google i Access.');
       await permission(ask, 'NOVY TELEFON');
@@ -117,14 +142,16 @@ export async function operate(action, data, { token, ask, info, save, request = 
     return;
   }
   await checkLogin(site, request);
+  await release.guard(api, account, true);
+  await verifySigner(data, account, deploy.signerSecrets);
   if (action === 'status') {
-    info('Souhlasí Google, doména i názvy nastavení. Stav odesílání ověřte na spárovaném telefonu.');
+    info('Souhlasí Google, správce s dvoufázovým ověřením, doména a oddělení podpisové služby. Stav odesílání ověřte na spárovaném telefonu.');
     return;
   }
 
   ensure(validPeriod(stage, now()), 'Mimo období této pokladny. Zkontrolujte verzi a čas v Praze.');
   info('Připravte samostatný pokladní certifikát. Před pokračováním musí vlastnice souhlasit.');
-  const { values, channel } = await getCertificate(data, bindings, ask);
+  const { values, signer, channel } = await getCertificate(data, bindings, ask);
   const config = settings(stage, values);
   ensure(config.armed && config.scope === validateKit(data, stage).scope &&
     config.generation === data.generation && channel.usable(), mismatch);
@@ -135,12 +162,25 @@ export async function operate(action, data, { token, ask, info, save, request = 
     ensure(await channel.checkFormat(), mismatch);
   } catch { throw new SetupError('Úřad nepotvrdil bezchybný formát. Pokladnu nezapínám.'); }
   info('Potvrzeno. Zkontrolovali jste přihlášení, ceny, účtenku, QR účet, zálohu a dosud nevyřízené prodeje?');
-  info('Do šifrovaných nastavení Workeru se nyní uloží samostatný klíč. Starší čekající záznamy se mohou odeslat.');
+  const options = await preferences(stage, ask, info);
+  ensure(!options.alert || options.alert === 'off' || alertDestination(options.alert), cancelled);
+  ensure(!options.automatic || stage === 'live', cancelled);
+  const keys = signerValues(config, data.custody, signer, options);
+  values.SIGNER_REF = keys.SIGNER_GATE;
+  values.SALON_GATE = activation(values);
+  info('Klíč bude dostupný jen soukromé podpisové službě. Starší čekající záznamy se mohou odeslat.');
   info(stage === 'live' ? 'Po zapnutí půjde o skutečnou evidenci. Každý prodej zadejte jen jednou.' :
     'Zkouška používá skutečný účet u úřadu. Zapisujte pouze zkušební prodeje do konce prosince.');
   await permission(ask, stage === 'live' ? 'SPUSTIT EET' : 'SPUSTIT ZKOUSKU');
   ensure(validPeriod(stage, now()) && channel.usable(), cancelled);
   await channel.ready();
+  await recheck();
+  await release.guard(api, account, true);
+  await verifySigner(data, account, deploy.signerSecrets);
+  ensure(validPeriod(stage, now()) && channel.usable(), cancelled);
+  // Only consented, validated signer fields go to the private target.
+  // Until both releases match, the new pairing cannot submit a sale.
+  await deploy.signerSecrets(account, keys);
   await change(values);
   info('Ověřte stav v telefonu po novém otevření. Potvrzení tržby zkontrolujte i v DIS+.');
 }

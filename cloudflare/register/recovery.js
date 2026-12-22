@@ -9,6 +9,7 @@ import { validSnapshot } from '../../app/schema.js';
 import { registerReport, excelFile } from '../../app/books.js';
 import { vault } from '../../register/journal.js';
 import { validCatalogue, record } from '../../register/records.js';
+import { recount } from '../../register/recount.js';
 import { validPeriod } from '../../register/period.js';
 import { MAX_ARCHIVE_BYTES, validResult } from '../../register/evidence.js';
 import { uuid4 } from '../../reporting/soap.js';
@@ -30,6 +31,9 @@ export function readArchive(content, config) {
     let first;
     const entries = [];
     const results = [];
+    const confirmations = new Set();
+    const returned = new Map();
+    let net = 0;
     for (const sealed of pages) {
       ensure(typeof sealed === 'string' && Buffer.from(sealed, 'base64').toString('base64') === sealed);
       const page = box.read('archive/' + nonce + '/' + entries.length, sealed);
@@ -43,10 +47,22 @@ export function readArchive(content, config) {
         Array.isArray(page.entries) && Array.isArray(page.results) && page.entries.length === page.results.length &&
         (page.entries.length || page.count === 0));
       for (const [i, entry] of page.entries.entries()) {
-        const { sequence, at } = record(entry, config.register);
+        const { sequence, at, cents, parent } = record(entry, config.register);
         const result = page.results[i];
         ensure(sequence === entries.length + 1 && validPeriod(config.stage, at) &&
           validResult(config.register, sequence, result) && Object.hasOwn(labels, result.status));
+        if (result.status === 'accepted') {
+          const token = result.pok.toLowerCase();
+          ensure(!confirmations.has(token));
+          confirmations.add(token);
+        }
+        const earlier = returned.get(parent) ?? [];
+        const actual = recount(entry, parent && entries[parent - 1], earlier);
+        ensure(cents === actual && Number.isSafeInteger(net += actual));
+        if (entry.refunds) {
+          earlier.push(entry);
+          returned.set(parent, earlier);
+        }
         entries.push(entry);
         results.push(result);
       }
@@ -62,6 +78,7 @@ export function readArchive(content, config) {
         return { register, pok: pok ?? '', received: received ?? '', code: code ?? null, warnings: warnings.join(', ') };
       }
     });
+    ensure(net === report.all.net);
     report.catalogue = catalogue;
     report.range = 'Kopie od ' + new Date(first.at).toISOString();
     return report;

@@ -1,18 +1,18 @@
 import { DurableObject } from 'cloudflare:workers';
 import { allowed, bodyText, policy, response, staticAsset } from '../session.js';
-import { settings, material } from '../../register/settings.js';
+import { settings } from '../../register/settings.js';
 import { validPeriod } from '../../register/period.js';
-import { registerChannel } from '../../register/channel.js';
 import { Cashbook, DifferentPhone, NotOpen } from '../../register/journal.js';
+import { Reconciliation } from '../../register/reconciliation.js';
 import { AwaitingRecord, InvalidSale, Conflict } from '../../reporting/ledger.js';
-import { Revoked } from '../../register/lists.js';
 
 // The build injects one literal. Neither a route nor an environment
 // binding can repurpose a compiled rehearsal release.
 const stage = SALON_RELEASE;
 const endpoints = new Map([
   ['/api/open', 64], ['/api/history', 128], ['/api/confirmations', 128], ['/api/report', 128 * 1024],
-  ['/api/book', 512 * 1024], ['/api/resume', 256], ['/api/archive', 256], ['/api/readiness', 64]
+  ['/api/book', 512 * 1024], ['/api/resume', 256], ['/api/archive', 256], ['/api/readiness', 64],
+  ['/api/backup-failed', 64], ['/api/operations', 64]
 ]);
 const offline = status => ({ status, body: { error: 'Unavailable' } });
 const ok = body => ({ status: 200, body });
@@ -29,41 +29,61 @@ export class SalonRegister extends DurableObject {
     };
     // A replacement certificate must be usable by the same journal.
     // The operator retains read access during renewal.
-    let channel;
-    try { channel = registerChannel(config, material(env)); } catch { channel = null; }
+    const channel = {
+      expires: 0,
+      send: (sale, attempt) => env.FISCAL.submit(config.reference, sale, attempt)
+    };
     this.store = new Cashbook(storage, config, channel);
+    this.audit = new Reconciliation(this.store);
   }
 
-  async condition() {
+  async condition(details) {
     const { channel, config } = this.store;
     if (!config.armed) return 'closed';
     if (!validPeriod(stage, Date.now())) return 'period';
-    if (!channel?.usable()) return 'certificate';
-    try { await channel.ready(); }
-    catch (error) { return error instanceof Revoked ? 'certificate' : 'connection'; }
-    return 'ready';
+    try {
+      const { condition, expires, renewal, alerts } = await this.env.FISCAL.readiness(config.reference);
+      if (!Number.isSafeInteger(expires) || expires <= Date.now()) return 'certificate';
+      if (details) {
+        if (['review', 'manual', 'automatic', 'working'].includes(renewal)) details.renewal = renewal;
+        if (['retry', 'waiting', 'sent', 'off'].includes(alerts)) details.alerts = alerts;
+      }
+      channel.expires = expires;
+      return condition === 'ready' || condition === 'connection' ? condition : 'certificate';
+    } catch { return 'connection'; }
   }
 
   async inspect() {
     const { channel, config } = this.store;
-    const condition = await this.condition();
-    return { stage, condition, now: Date.now(), expires: channel?.expires ?? 0,
+    const details = {};
+    const condition = await this.phoneCondition(details);
+    return { stage, condition, renewal: details.renewal, now: Date.now(), expires: channel?.expires ?? 0,
       register: config.register, seller: config.seller, iban: config.iban,
       generation: config.generation, count: this.store.count(), ...this.store.book() };
   }
 
-  async arm(when) {
-    const before = await this.ctx.storage.getAlarm();
-    if (before === null || before > when) await this.ctx.storage.setAlarm(when);
+  async phoneCondition(details) {
+    const condition = await this.condition(details);
+    return this.audit.review() && ['ready', 'connection'].includes(condition) ? 'review' : condition;
   }
 
-  async schedule(condition = 'ready') {
+  async arm(when, replace = false) {
+    const before = await this.ctx.storage.getAlarm();
+    if (replace || before === null || before > when) await this.ctx.storage.setAlarm(when);
+  }
+
+  async schedule(condition = 'ready', replace = false) {
     if (!this.store.open()) return;
     const job = this.store.ledger.next();
-    if (!job) return;
-    const delay = !this.store.channel?.usable() || condition === 'certificate' ? 300000 :
+    const delay = condition === 'certificate' ? 300000 :
       condition === 'connection' ? 15000 : 1000;
-    await this.arm(Math.max(Date.now() + delay, job.due));
+    const transmission = job ? Math.max(Date.now() + delay, job.due) : Infinity;
+    await this.arm(Math.min(transmission, Math.max(Date.now() + 1000, this.audit.next())), replace);
+  }
+
+  async issue(code) {
+    this.audit.alert(code);
+    await this.schedule();
   }
 
   async deliver(sequence) {
@@ -100,8 +120,16 @@ export class SalonRegister extends DurableObject {
       if (input?.register !== config.register) throw new Conflict();
       if (path === '/api/readiness' && exact(input, ['register'])) {
         // A foreground payment screen needs no catalogue or transfer history.
-        return ok({ register: config.register, generation: config.generation, condition: await this.condition(),
+        return ok({ register: config.register, generation: config.generation, condition: await this.phoneCondition(),
           expires: this.store.channel?.expires ?? 0, now: Date.now() });
+      }
+      if (path === '/api/operations' && exact(input, ['register'])) {
+        const details = {};
+        const condition = await this.phoneCondition(details);
+        const { summary, problem } = this.audit.state();
+        const last = summary && JSON.parse(summary);
+        const checked = last && { at: last.at, through: last.through, changed: last.changed };
+        return ok({ ...details, condition, checked, review: Boolean(problem) });
       }
       if (path === '/api/history' && exact(input, ['register', 'after'])) {
         return ok(this.store.history(input.after));
@@ -115,6 +143,11 @@ export class SalonRegister extends DurableObject {
       const bookFields = ['register', 'count', 'revision', 'catalogue', 'paymentChecks'];
       if (path === '/api/book' && (exact(input, bookFields) || exact(input, [...bookFields, 'offset']))) {
         return ok(this.store.saveBook(input));
+      }
+      if (path === '/api/backup-failed' && exact(input, ['register'])) {
+        if (!this.store.open()) return ok({ recorded: false });
+        await this.issue('backup');
+        return ok({ recorded: true });
       }
       if (!this.store.open()) throw new NotOpen();
       if (path === '/api/report' && exact(input, ['register', 'entries'])) {
@@ -137,6 +170,12 @@ export class SalonRegister extends DurableObject {
     } catch (error) {
       if (error instanceof DifferentPhone) return offline(423);
       if (error instanceof NotOpen) return offline(412);
+      if (path === '/api/archive' || path === '/api/book') await this.issue('backup');
+      else if (error instanceof Conflict) {
+        // A stale tap can legitimately cause HTTP 409. Only the journal
+        // checks can determine that the stored receipts are inconsistent.
+        try { this.store.checkJournal(); } catch { await this.issue('reconciliation'); }
+      }
       if (error instanceof InvalidSale) return offline(422);
       if (error instanceof Conflict) return offline(409);
       if (error instanceof AwaitingRecord) return offline(425);
@@ -146,11 +185,20 @@ export class SalonRegister extends DurableObject {
 
   async alarm() {
     if (!this.store.open()) return;
+    const { reference } = this.store.config;
+    const { FISCAL } = this.env;
     let condition;
+    await this.arm(Date.now() + 300000);
     try {
-      condition = await this.condition();
-      if (condition === 'ready') await this.store.ledger.drain(3);
-    } finally { await this.schedule(condition); }
+      const job = this.store.ledger.next();
+      if (job && job.due <= Date.now()) {
+        condition = await this.condition();
+        if (condition === 'ready') await this.store.ledger.drain(3);
+      }
+      this.audit.urgent();
+      await this.audit.scan((rows, count) => FISCAL.compare(reference, rows, count));
+      await this.audit.forward(code => FISCAL.notify(reference, code));
+    } finally { await this.schedule(condition, true); }
   }
 }
 

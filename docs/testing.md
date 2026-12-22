@@ -26,6 +26,7 @@ Test the payment QR code and cash rounding separately in the prepared register. 
 | Receipts and prices | Verify the seller details, actual prices and favourites. Review cash rounding, corrections, partial returns and Excel totals with the accountant. |
 | Receipt sharing | On a practice receipt, tap **Sdílet účtenku** and cancel. With permission, try again and inspect the attachment in an unsent message to yourself. Check the practice label, Czech characters, date, items and total. Discard the message. Receipt count stays the same. Try printing and saving a PDF. |
 | Optional QR | Scan the account check, compare the account and 1 Kč in the bank and cancel. A scan or EET acknowledgement cannot prove settlement. |
+| Administrator controls | Verify the two separate Workers, single-admin MFA and both backup keys. Reopen the paired phone. Check the last comparison, renewal setting and opt-in test notification under **Nastavení → Správa → Diagnostika**. |
 | Independent backup | Store a protected copy off the phone and keep recovery access separately. Recover to a new workbook and compare the latest number, count, total and price list. |
 | Authority | Check premises, approved reporting unit, separate certificate and connection. Only with consent, follow the [procedure for the applicable period](register.md#choose-a-release). Compare POK, the correction and DIS+ totals. |
 
@@ -33,7 +34,7 @@ Resolve discrepancies before separate approval. Report each genuine sale once. F
 
 ## Run local tests
 
-Follow the [installation instructions](../README.md#host-a-private-trial) for both dependency sets. Stop before `trial:connect`. Use Node 22.22.3 or later and Python 3.10 or later with `cryptography` and time zone data. Install Poppler's `pdftotext` for PDF content checks. From the project root on Linux, prepare the two browser engines, list the stages and run them.
+Follow the [installation instructions](../README.md#host-a-private-trial) for both dependency sets. Stop before `trial:connect`. Use Node 22.22.3 or later and Python 3.10 or later with `cryptography` 38 or later and time zone data. Install Poppler's `pdftotext` for PDF content checks. From the project root on Linux, prepare the two browser engines, list the stages and run them.
 
 ```sh
 npm run browsers
@@ -48,6 +49,14 @@ The suite uses local servers, temporary databases, fictional records, simulated 
 
 Tests capture the attachment before the phone’s share sheet opens. They never pick a recipient. Try Android’s share sheet and the return from an email app on the actual device. Never send a real receipt during testing.
 
+### Signer and reconciliation
+
+From `cloudflare/`, `npm run test:register` builds four Workers locally. It checks both register and signer pairs, then exercises the [renewal scenario](../cloudflare/register/check-renewal.js) with a disposable signing hierarchy and a simulated CA. The private service must finish without phone traffic, survive a restart and sign the next sale with the replacement. The old sale keeps its confirmation. Activation, backup failure and rejection must each deliver a fixed message to a local receiver.
+
+The [renewal tests](../test/register-renewal.test.js) interrupt storage, initial submission, polling and acknowledgement. [Reconciliation tests](../test/register-reconciliation.test.js) exercise lost replies, duplicate confirmations, truncation, offsetting amounts and resumed scans. [Offline comparisons](../test/register-audit.test.js) include Czech numbers, missing records and the repeated autumn hour. Both rehearsal browser walkthroughs compare the downloaded backup with a separately generated CSV from the simulated authority.
+
+Real Cloudflare configuration, browser sign-in, webhook delivery, the current DIS+ export and the authority's separate certificate renewal test remain [owner checks](operations.md). Keep them outside CI.
+
 ### Pull request checks
 
 The [workflow](../.github/workflows/verify.yml) runs four independent jobs for pull requests targeting `main`. Each uses the [same test plan](../scripts/check-release.js) as the full local run. Both register jobs build their own copies with simulated credentials. Installation needs access to package and browser downloads. The tests need no account, deployment, actual certificate or taxpayer service.
@@ -56,7 +65,7 @@ The [workflow](../.github/workflows/verify.yml) runs four independent jobs for p
 | --- | --- | --- |
 | Salon finance | `npm run test:release -- --suite=finance` | Node tests, abrupt process exits, annual accounting and 100,000 randomized sales |
 | Salon mobile | `npm run test:release -- --suite=mobile` | Installation, Chromium mobile layouts, accessibility and simulated private trial |
-| Salon chromium | `npm run test:release -- --suite=chromium` | Register service checks and eleven Chromium phone scenarios |
+| Salon chromium | `npm run test:release -- --suite=chromium` | Register service checks and twelve Chromium phone scenarios |
 | Salon webkit | `npm run test:release -- --suite=webkit` | Same register scenarios in WebKit |
 
 On a fork, branch rules are separate repository settings. After the first successful pull request run, require these four exact GitHub Actions check names on `main`. If renaming a job, update required checks alongside it.
@@ -65,7 +74,7 @@ On a fork, branch rules are separate repository settings. After the first succes
 
 `npm run test:transactions` uses seed `20261222` for 200 independent batches of 500 original sales. The [generator](../scripts/register-test/transactions.js) exercises quantities, repeated discounts, mixed baskets, identical consecutive orders, lost replies, duplicate requests, over-refunds, successive partial refunds, reversals, paired corrections and manual transfer checks. Dates span changes of clock, year and leap day.
 
-An [independent Python calculation](../scripts/register-test/reconcile.py) starts with the generated orders and uses decimal arithmetic. It compares every journal entry, QR payload, outbound sale, message ID, send time, attempt result, retry count, Czech CSV amount, outstanding transfer count, daily total and remaining refundable balance. The default run produces 209,729 records including 59,612 partial refunds and 10,174 corrected sales, with 7,138 simulated retries. A separate annual check covers the Excel file.
+The register’s scheduled comparison also runs against each generated batch and checks its signed totals. An [independent Python calculation](../scripts/register-test/reconcile.py) starts with the generated orders and uses decimal arithmetic. It compares every journal entry, QR payload, outbound sale, message ID, send time, attempt result, retry count, Czech CSV amount, outstanding transfer count, daily total and remaining refundable balance. The default run produces 209,729 records including 59,612 partial refunds and 10,174 corrected sales, with 7,138 simulated retries. A separate annual check covers the Excel file.
 
 The [negative controls](../test/transaction-controls.test.js) run during `npm test`. A fixed sample of 64 sales must first reconcile. The test then changes one fact at a time in fresh copies. The calculation must reject all 24 cases, including a different QR account, a missing retry, the wrong autumn time offset, a mismatched confirmation time and two errors that cancel out in the total.
 
@@ -98,6 +107,7 @@ After checking the first eleven receipts, add a twelfth sale for 800 Kč. It mus
 - Switch apps during a cash refund and return without reloading. Expect the recovery question. Repeat across Prague midnight. Enter only the verified payout time and check that day's totals.
 - The `--interruption` scenario reopens an unfinished 800 Kč cash sale across Prague midnight and a 250 Kč QR order during an outage. Verify one report each, the actual payment time and no second collection request. The transfer still needs a bank check. Entering a time must never change a different window’s updated basket.
 - The `--rehearsal --walkthrough` scenario runs the [six-record rehearsal](rehearsal.md) against a local authority. Expect 1,199 Kč after a reversal and a partial return.
+- The `--rehearsal --tiles` scenario starts from the three sample favourites on a cash-only register. It also checks a failed backup download, the fixed failure notice and a successful second download with all six records.
 - Check a previously rejected sale in two windows. Resolve it in one. Both should show the same final confirmation without re-entering the sale. Compare a cached confirmation against a same-length journal with a different amount. The app should stop and request a review.
 - During a multi-page backup, change a reporting result between receipt 40 and receipt 41. Reject the inconsistent copy and retry. Also check that an old owner file cannot roll back a completed phone replacement.
 

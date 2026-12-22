@@ -1,0 +1,128 @@
+// Real bundled Workers and alarms. Every remote service is a local double.
+import assert from 'node:assert/strict';
+import { createHash, randomUUID, verify, X509Certificate } from 'node:crypto';
+import { setTimeout as wait } from 'node:timers/promises';
+import { synthetic } from '../../scripts/register-test/simulator.js';
+import { activation } from '../../register/settings.js';
+import { closedSigner } from '../../register/signing.js';
+import { sandbox, simulated } from './sandbox.js';
+
+const fixture = synthetic(simulated.live, { renewal: true });
+const operations = [], messages = [];
+const reqId = randomUUID();
+const original = new X509Certificate(Buffer.from(fixture.cash, 'base64'));
+const alert = 'https://messages.example.invalid/private';
+const test = await sandbox({
+  fixture, signer: { automatic: true, alert },
+  async localAuthority(request) {
+    const prefix = 'https://ca.caeet.gov.cz/api/request/';
+    const operation = request.url.split('/').at(-1);
+    operations.push(operation);
+    // Verify the exact method, endpoint, credential and protected claims.
+    const bearer = request.headers.get('authorization');
+    assert.ok(bearer?.startsWith('Bearer '));
+    const [header, claims, proof] = bearer.slice(7).split('.');
+    assert.ok(verify('RSA-SHA256', Buffer.from(header + '.' + claims), original.publicKey,
+      Buffer.from(proof, 'base64url')));
+    const digest = createHash('sha256').update(original.raw).digest('base64url');
+    const parse = token => JSON.parse(Buffer.from(token, 'base64url'));
+    assert.deepEqual(parse(header), { alg: 'RS256', typ: 'JWT', 'x5t#S256': digest });
+    const { exp, iat } = parse(claims);
+    assert.ok(exp - iat === 120 && iat <= test.now() / 1000 && exp > test.now() / 1000);
+    assert.equal(request.method, operation === 'status' ? 'GET' : 'POST');
+    assert.equal(request.url, prefix + (operation === 'renew' ? '' : reqId + '/') + operation);
+    assert.ok(!(await request.text()));
+    switch (operation) {
+      case 'renew': return Response.json({ reqId }, { status: 201 });
+      case 'status': return Response.json({ reqId, state: 'ISSUED' });
+      case 'claim-download': return Response.json(fixture.replacement);
+      case 'ack-download': return new Response(null, { status: 204 });
+      default: throw new Error('Unexpected request');
+    }
+  },
+  async webhook(request) {
+    assert.equal(request.method, 'POST');
+    assert.ok(!request.headers.has('authorization'));
+    const body = await request.json();
+    assert.deepEqual(Object.keys(body), ['text']);
+    messages.push(body.text);
+    return new Response(null, { status: 204 });
+  }
+});
+const { request, env, service, now } = test;
+async function call(path, body) {
+  const response = await request('/api/' + path, body);
+  assert.equal(response.status, 200);
+  const text = await response.text();
+  for (const secret of [alert, fixture.cashKey, fixture.renewedKey, fixture.replacement.password, reqId]) {
+    assert.ok(!text.includes(secret));
+  }
+  return JSON.parse(text);
+}
+async function until(done, seconds = 22) {
+  const end = Date.now() + seconds * 1000;
+  while (!done() && Date.now() < end) await wait(200);
+}
+try {
+  assert.ok(!env.CERTIFICATE && !env.SIGNING_KEY && !env.VAULT_KEY && !env.ALERT_URL);
+  const opened = await call('open', { join: true });
+  assert.equal(opened.condition, 'ready');
+  assert.equal(opened.renewal, 'automatic');
+  assert.equal(opened.expires, Date.parse(original.validTo));
+  const { register } = opened;
+  const sale = id => {
+    const at = now();
+    return { id, method: 'cash', type: 'sale', corrects: null, status: 'saved', createdAt: at, savedAt: at,
+      lines: [{ itemId: 1, name: 'Ošetření', qty: 1, price: 80000 }] };
+  };
+  const submit = entry => call('report', { register, entries: [entry] });
+  const first = sale(1);
+  assert.equal((await submit(first)).status, 'accepted');
+  assert.deepEqual(service.signers, ['original']);
+  // No phone traffic between the original payment and the final acknowledgement.
+  await until(() => operations.includes('ack-download') && messages.length);
+  assert.deepEqual(operations, ['renew', 'status', 'claim-download', 'ack-download']);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /^Salon · Administrator notifications are enabled/);
+  const after = await call('readiness', { register });
+  assert.ok(after.expires > opened.expires);
+  const active = { ...test.privateEnv };
+  await test.change({ SALON_GATE: 'closed' }, closedSigner());
+  assert.equal((await call('open', { join: false })).condition, 'closed');
+  await test.change({ SALON_GATE: activation(env) });
+  assert.equal((await call('open', { join: false })).condition, 'certificate');
+  await test.change({}, active);
+  const restarted = await call('open', { join: false });
+  assert.equal(restarted.expires, after.expires);
+  assert.equal((await submit(first)).status, 'accepted');
+  assert.equal((await submit(sale(2))).status, 'accepted');
+  assert.deepEqual(service.signers, ['original', 'renewed']);
+  assert.equal(service.results.size, 2);
+  assert.equal(operations.length, 4);
+  const alertAttempt = await request('/api/backup-failed', { register, text: 'forbidden' });
+  assert.equal(alertAttempt.status, 422);
+  await alertAttempt.body.cancel();
+  await call('backup-failed', { register });
+  await call('backup-failed', { register });
+  service.plans.push({ code: 4 });
+  assert.equal((await submit(sale(3))).status, 'rejected');
+  await until(() => messages.length >= 3);
+  assert.equal(messages.filter(s => s.startsWith('Salon · A backup')).length, 1);
+  assert.equal(messages.filter(s => s.startsWith('Salon · Check pending')).length, 1);
+  assert.ok(messages.every(s => !s.includes('forbidden') && !s.includes(register) && !s.includes('800')));
+  assert.equal(messages.length, 3);
+  assert.equal(operations.length, 4);
+  let health;
+  for (let i = 0; i < 36; i++) {
+    health = await call('operations', { register });
+    if (health.checked) break;
+    await wait(500);
+  }
+  assert.ok(health.checked && health.checked.through >= 1);
+  assert.equal(health.review, false);
+  assert.equal(health.renewal, 'automatic');
+  assert.equal(health.alerts, 'sent');
+  assert.ok(!Object.hasOwn(health.checked, 'net'));
+  assert.equal(messages.length, 3);
+  console.log('Isolated signer · unattended renewal, durable switch, restart, delivery and original confirmation passed.');
+} finally { await test.close(); }

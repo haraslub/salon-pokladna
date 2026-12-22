@@ -36,5 +36,12 @@
   ],
   "define": {
     "SALON_RELEASE": "\"live\""
-  }
+  },
+  "services": [
+    {
+      "binding": "FISCAL",
+      "service": "salon-sign-live",
+      "entrypoint": "FiscalService"
+    }
+  ]
 }

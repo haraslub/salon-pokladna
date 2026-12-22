@@ -2,7 +2,7 @@
 
 **Status on 22 December 2026.** This dedicated register is ready for local testing. The [private developer trial](cloudflare.md) has its own address and uses fictional sales. Set up the owner’s identity, credentials and reporting only with the owner present and with approval. Keep MOJE eet in use until you verify the switch. Enter each real sale in one register only.
 
-[Operator card (A4)](salon-pokladna.pdf) · [Handover tests](testing.md) · [Administrator setup](#administrator-setup) · [Troubleshooting](#daily-use-and-troubleshooting) · [Recovery](#backup-and-recovery)
+[Operator card (A4)](salon-pokladna.pdf) · [Handover tests](testing.md) · [Administrator setup](#administrator-setup) · [Troubleshooting](#daily-use-and-troubleshooting) · [Recovery](#backup-and-recovery) · [Certificate renewal, alerts and DIS+ comparison](operations.md)
 
 ## Show the operator
 
@@ -58,9 +58,11 @@ The same question appears after switching apps. Opening a refund screen records 
 
 ## Before installation
 
+Read the [administrator checklist](operations.md#before-entering-any-private-data). These instructions cover a new register. Older single-Worker installations and owner files without the separate wrapping key need a reviewed migration. Preserve the existing site, owner file, phone and journal. Never run a fresh install over them.
+
 - **Owner.** Check the salon and its unit number in **DIS+ → Evidence tržeb → Správa evidenčních jednotek** (sales reporting → manage reporting units). Record the EIČ identifier with its CZ prefix privately. Avoid creating a duplicate unit. [Official registration instructions](https://eet.gov.cz/cs/zacinam-s-eet/jak-zacit-evidovat)
 - **Together.** Verify the seller’s name, business identification number (IČO), registered address, actual prices, up to four favourites and optional Czech bank account. This release covers one non-VAT payer in the standard regime selling their own services and goods in Czech crowns, with cash and in-person QR transfers. Discuss vouchers, deposits, tips, third-party sales, remote payments and other regimes with the accountant first. [Scope and exceptions](https://eet.gov.cz/cs/koho-se-eet-tyka/kdo-musi-evidovat-trzby)
-- **Owner.** After approval, obtain a dedicated [register certificate](https://podpora.mojedane.gov.cz/cs/seznam-okruhu/elektronicka-evidence-trzeb-2-0/jak-vygeneruji-pokladni-certifikat-4766) in PKCS#12 format. Keep [MOJE eet](https://eet.gov.cz/cs/zacinam-s-eet/webova-aplikace-moje-eet) and its own certificate intact. Store the file and password in separate protected locations. Keep both out of chat.
+- **Owner.** After approval, obtain a dedicated [register certificate](https://podpora.mojedane.gov.cz/cs/seznam-okruhu/elektronicka-evidence-trzeb-2-0/pokladni-certifikaty/jak-vygeneruji-pokladni-certifikat_-2-4771) in PKCS#12 format. Keep [MOJE eet](https://eet.gov.cz/cs/zacinam-s-eet/webova-aplikace-moje-eet) and its own certificate intact. Store the file and password in separate protected locations. Keep both out of chat.
 - **Administrator.** Prepare a phone with a screen lock, automatic time, current Chrome, mobile data and the operator’s Google account. After approval, allow only that exact address. Check the Google Auth Platform audience and test user list if applicable. Set up [Google sign-in through Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/google/). The phone needs no Cloudflare administrator permissions.
 
 ## Choose a release
@@ -75,10 +77,10 @@ The [Financial Administration announcement](https://eet.gov.cz/cs/eet-2-0-je-ve-
 
 ## Administrator setup
 
-Use a verified clean checkout, protected disk, private interactive terminal without recording, Node.js 22.22.3 or later and Python 3 with `cryptography` available in isolated mode. Activate your virtual environment first if needed. Avoid directories containing `.env` or `.dev.vars`. Store private files outside Git and shared folders. Set certificate file permissions to `0600`. Finish local tests with artificial data before entering real details.
+Use a verified clean checkout, protected disk, private interactive terminal without recording, Node.js 22.22.3 or later and Python 3.10 or later with `cryptography` 38 or later available in isolated mode. Activate your virtual environment first if needed. Avoid directories containing `.env` or `.dev.vars`. Store private files outside Git and shared folders. Set certificate file permissions to `0600`. Finish local tests with artificial data before entering real details.
 
 ```sh
-python3 -I -c "import cryptography"
+python3 -I -c "from cryptography.hazmat.primitives.serialization.pkcs12 import PBES"
 npm ci --ignore-scripts
 npm run browsers
 cd cloudflare
@@ -103,7 +105,7 @@ produkt;Krém;249,50;ne
 
 `služba` means service and `produkt` means product. The last column marks a favourite with `ano` (yes) or `ne` (no). Keep the JSON representation within 5,000 bytes. Add more items later under **Ceník**. Without a file, rehearsal starts with samples and live starts empty. Choose **Přidat první službu** (add first service). **Mezi oblíbené** (favourite) is preselected for the first item. Use **Vytvořit kopii** (make a copy) for similar services.
 
-Choose a separate passphrase of at least 16 characters. Confirm with `ULOZIT`. Copy the encrypted `$HOME/.config/eet-salon/rehearsal.owner` or `live.owner` file to a second protected location. Keep the passphrase separately. The file holds the recovery key, identity, optional account and initial prices. It excludes the passphrase and certificate private key. You need both the correct file and its passphrase to read independent backups.
+Choose a separate passphrase of at least 16 characters. Confirm with `ULOZIT`. Copy the encrypted `$HOME/.config/eet-salon/rehearsal.owner` or `live.owner` file to a second protected location. Keep the passphrase separately. The file holds independent journal and signer keys, identity, optional account and initial prices. It excludes the passphrase and certificate private key. You need both the correct file and its passphrase to read independent backups.
 
 `npm run register -- rehearsal check` reads the `.p12` or `.pfx` file and its password into memory. It checks the EIČ, key, issuer, validity and current public revocation lists. It downloads public certificate authority data without reporting a sale or changing Cloudflare. Resolve any mismatch with the owner before continuing.
 
@@ -111,9 +113,9 @@ Choose a separate passphrase of at least 16 characters. Confirm with `ULOZIT`. C
 
 Proceed only with approval. Verify [plan limits](https://developers.cloudflare.com/workers/platform/limits/), SQLite Durable Objects, hostname availability and the correct zone. Approve any paid services separately. Local tests cannot measure actual Cloudflare limits or latency.
 
-`npm run register -- rehearsal install` repeats local checks. Use a short-lived token scoped to the correct account and zone. Review the template for Access Apps and Policies and Workers Scripts management, plus read access to team settings, zone, DNS and Workers Routes. Revoke the token after use. Never supply a Google password or OAuth secret here. Confirming `INSTALOVAT` creates separate access controls, a Worker and a protected address. The initial version has no usable signing key.
+`npm run register -- rehearsal install` repeats local checks. Use a short-lived token scoped to the correct account and zone. Review the template for Access Apps and Policies and Workers Scripts management, plus read access to team settings, zone, DNS and Workers Routes. Add **Account Settings → Read**. Confirm personal 2FA and account-wide enforcement for the sole Cloudflare administrator. Revoke the token after use. Never supply a Google password or OAuth secret here. Confirming `INSTALOVAT` creates separate access controls, a register Worker with a protected address and a private signing Worker. The initial version has no usable signing key.
 
-`npm run register -- rehearsal status` reads the settings and checks anonymous redirection to Access, the hostname, sole allowed Google account, service name and owner file association. Configuration alone cannot prove successful reporting. After an interrupted install, inspect the Cloudflare dashboard for completed steps. Preserve storage and avoid adding a public route.
+`npm run register -- rehearsal status` reads the settings and checks anonymous redirection to Access, the hostname, sole allowed Google account, administrator protection, signing service connection and owner file associations. Configuration alone cannot prove successful reporting. After an interrupted install, inspect the Cloudflare dashboard for completed steps. Preserve storage and avoid adding a public route.
 
 ### 3. Check the operator’s phone together
 
@@ -126,7 +128,7 @@ Proceed only with approval. Verify [plan limits](https://developers.cloudflare.c
 The owner must be present and explicitly agree. Verify the deployed source and the [current rules and certificates](https://eet.gov.cz/cs/pro-vyvojare/dokumenty-ke-stazeni). Anyone with Worker editing rights can affect how the key is used. Protect administrator access with multi-factor authentication.
 
 1. `npm run register -- rehearsal enable` checks the installation and certificate. Confirming `OVERIT FORMAT` sends a signed 1 Kč format check with `overeni=true` **from the administrator’s computer to the real interface**. Code 0 means success. No sale is registered. You can stop here. [Interface specification](https://eet.gov.cz/assets/cs/cmsmedia/pro-vyvojare/EET_popis_rozhrani_v1.2b_EN.pdf)
-2. At the separate prompt, recheck all details. `SPUSTIT ZKOUSKU` activates the December rehearsal. The live release requires `SPUSTIT EET`. Activation makes the private key available to Worker code through [Cloudflare Secrets](https://developers.cloudflare.com/workers/configuration/secrets/). Pending entries may be sent on resumption. Reopen Salon on the phone.
+2. Review [optional alerts](operations.md#optional-administrator-alerts) and, for live only, [automatic renewal](operations.md#certificate-renewal). Press Enter at the optional prompts to keep both off. At the separate activation prompt, recheck all details. `SPUSTIT ZKOUSKU` activates the December rehearsal. The live release requires `SPUSTIT EET`. Activation supplies the private credential only to the separate signer through [Cloudflare Secrets](https://developers.cloudflare.com/workers/configuration/secrets/). Pending entries may be sent on resumption. Reopen Salon on the paired phone to start background checks. Verify **Nastavení → Správa → Diagnostika** and receipt of the activation message if enabled.
 3. In the approved December window only, follow the [six-record rehearsal](rehearsal.md) with the owner’s consent. Compare the original sales, reversal, partial return, POK confirmation codes, backup and **DIS+ → Evidence tržeb → Součty** (totals) within half a day. Resolve discrepancies before switching. Resolve pending work, download a backup and pause rehearsal before December ends.
 4. Verify the separately approved live register on its first genuine sale. The computer’s format check cannot verify Worker connectivity, payment or acceptance of a sale. Never repeat the same payment in MOJE eet. Check acceptance and totals with the authority. Keep an agreed fallback available for subsequent new sales.
 
@@ -142,6 +144,7 @@ Confirm promptly when you receive money or when the customer places the payment 
 | **Rozdělaný prodej** (unfinished sale) asks about payment | Follow the [interrupted payment check](#if-payment-is-interrupted). The question returns even after opening receipts or help. If uncertain, call support before further action. |
 | Wrong price after confirmation | In **Účtenky**, select the receipt and choose **Opravit nebo zrušit → Opravit cenu**. This creates a negative reversal and a corrected sale. For an actual partial refund use only **Vrátit část**. Move the money separately. [Correction rules](https://eet.gov.cz/cs/zacinam-s-eet/chyby-a-jejich-reseni) |
 | **EET čeká** (pending) | Reconnect the same phone, open Salon and wait. If available, use **Pomoc → Zkusit spojení znovu** (retry connection). Until the Worker receives it, the sale exists only on the phone. Keep Salon open, preserve its data and never assign a new number to this sale. |
+| **Záznamy nesouhlasí** (records disagree) | Stop taking payments. Preserve the phone and call support. Compare the original records and [independent evidence](operations.md#compare-a-backup-with-dis). |
 | Register paused or recovery required | Stop taking or refunding money. If a transaction happened, leave it alone. Call support to verify what was saved. |
 | **Pokladna potřebuje kontrolu.** (register needs checking) | Call support and read the message. Preserve the phone and copies. Before continuing, the administrator must reconcile history, amounts, prices, transfer checks and reporting status. Never repeat the sale or delete records. |
 | Rejection or warning | Contact support immediately with the number, status and code under **Pomoc**. Rejections appear first. Tap **Ukázat další záznamy** for more. Check rejections with the authority. After resolving the cause, resume the same rejected entry. Never resend an accepted sale with a warning. |
@@ -176,11 +179,13 @@ After work, reconnect and download a `.salon` file from **Nastavení → Správa
 
 On a private computer, run `npm run register -- live recover` for live data, or substitute `rehearsal` for that release. Supply the matching `.owner` file, passphrase and downloaded backup. Confirm `EXCEL` to create a readable, owner-only workbook under `$HOME/.config/eet-salon/recovery/`. Protect it. Compare the count, final sequence number, POK, total and price list. This read-only recovery cannot send sales, overwrite the server or start a new number sequence.
 
+Run `npm run register -- live audit` to check a backup without creating an Excel file. The [offline comparison guide](operations.md#compare-a-backup-with-dis) describes the optional DIS+ CSV check.
+
 ### Pause reporting
 
 Contact the operator directly before pausing and verify the stop on the phone. While a payment or correction is open, the phone checks readiness before revealing the instructions and checks again about every five seconds while visible. A pause can take time to reach a connected phone. A disconnected phone cannot learn of a new pause until it reconnects. **Bez spojení** means the last verified offline session is in use. When in doubt, stop collecting and refunding money until the administrator confirms the current state.
 
-`npm run register -- live pause` with `POZASTAVIT` stops sending and removes the signing key from the new active version. Verify the pause on a connected phone. An in-flight request may still finish. Check its result. Previous versions may retain the prior settings. If misuse is suspected, immediately discuss notifying the tax authority and revoking the certificate with the owner under [section 14](https://eet.gov.cz/assets/cs/cmsmedia/pro-vyvojare/Uplne_zneni_Zakon_o_EET.pdf#page=8).
+`npm run register -- live pause` with `POZASTAVIT` closes the register first and then clears the active signing settings. The encrypted signer database remains intact. If either step is uncertain, check both deployments immediately. Verify the pause on a connected phone. An in-flight request may still finish. Check its result. Previous versions may retain the prior settings. If misuse is suspected, immediately discuss notifying the tax authority and revoking the certificate with the owner under [section 14](https://eet.gov.cz/assets/cs/cmsmedia/pro-vyvojare/Uplne_zneni_Zakon_o_EET.pdf#page=8).
 
 ### Replace a phone
 
@@ -193,11 +198,11 @@ Use the latest owner file. New installations keep a numbered binding for each ph
 
 ### Renew the certificate
 
-The administrator tracks expiry. The phone warns during the last 30 days. Obtain a new dedicated certificate for the same EIČ in advance. Use the original `.owner` file, `check`, `status` and a controlled `enable`. Verify the new validity under **Pomoc**. Identity, numbering and history stay intact. Review any change of account, seller or unit with the owner before acting. Avoid manual edits to the deployed service.
+The administrator tracks expiry. The phone warns during the final 30 days for manual renewal and 14 days for automatic renewal. Review [automatic renewal and recovery](operations.md#certificate-renewal) before opting in. For manual replacement, obtain a newer dedicated certificate for the same EIČ in advance. Use the original `.owner` file, `check`, `status` and a controlled `enable`. Verify the new validity under **Nastavení → Správa → Diagnostika**. Identity, numbering and history stay intact. Review any change of account, seller or unit with the owner before acting. Avoid manual edits to the deployed service.
 
 ### Recover from a server failure or rollback
 
-Pause transmission, separate uncertain transactions and preserve the data before changes. Plan [Cloudflare SQLite recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/) with administrator access, a stopped queue and the original object identity. Reverting code without review or restoring an old database into an active register risks repeated sales or restored access for a revoked device. Before enabling, verify completeness and ordering against the phone, independent backup and DIS+. Resolve uncertainty with the authority.
+Pause transmission, separate uncertain transactions and preserve the data before changes. Plan [Cloudflare SQLite recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/) with administrator access, a stopped queue and the original register and signer object identities. Reconcile both histories together. Reverting code without review or restoring an old database into an active register risks repeated sales or restored access for a revoked device. Before enabling, verify completeness and ordering against the phone, independent backup and DIS+. Resolve uncertainty with the authority.
 
 ## What local tests cover
 
@@ -207,6 +212,6 @@ If an IndexedDB write fails after confirmation, Salon tries to keep retry detail
 
 Local tests build both releases, generate temporary certificates, simulate Google, network changes, time and the authority, and check signed replies. They cover outages, rejection, price correction, device isolation, downloading and checking backups, and phone replacement. No live register is activated.
 
-The phone stores IndexedDB data and settings in its Chrome profile. Protect the unlocked device. The server encrypts receipt lines and the price list. The queue needs access to amounts, times, correction links and reporting outcomes. Keep sales and sensitive details out of diagnostics, chat and Git. No customer data is required. The dedicated register has no remote support account. The preview stays on the phone until the operator shares it.
+The phone stores IndexedDB data and settings in its Chrome profile. Protect the unlocked device. The server encrypts receipt lines and the price list. The queue needs access to amounts, times, correction links and reporting outcomes. Keep sales and sensitive details out of diagnostics, chat and Git. No customer data is required. The dedicated register has no remote support account. The preview stays on the phone until the operator shares it. Opt-in [administrator alerts](operations.md#optional-administrator-alerts) send separate fixed messages.
 
 Before real use, verify accounts, permissions, current certificates and revocation lists, the Worker’s connection to the authority, response time, actual DIS+ totals, session expiry and usability on the operator’s device. [Reporting background](eet.md) · [Handover tests](testing.md)

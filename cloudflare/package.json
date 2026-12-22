@@ -7,9 +7,11 @@
     "node": ">=22.19"
   },
   "dependencies": {
-    "jose": "6.3.1"
+    "jose": "6.3.1",
+    "node-forge": "1.4.5"
   },
   "devDependencies": {
+    "csv-parse": "7.0.3",
     "miniflare": "5.20261216.0",
     "wrangler": "4.176.0"
   },
@@ -28,9 +30,10 @@
     "test:eet:phone": "npm run check && PLAYWRIGHT_BROWSERS_PATH=../.playwright node check.js --playground --phone",
     "test:eet:qr": "npm run test:eet:phone -- --qr",
     "test:eet:recovery": "npm run check && node check.js --playground --lost-reply",
-    "build:register": "node register/build.js && wrangler deploy --dry-run --config register/live.jsonc --no-autoconfig --outdir dist/live/worker && wrangler deploy --dry-run --config register/rehearsal.jsonc --no-autoconfig --outdir dist/rehearsal/worker",
-    "test:register": "npm run build:register && node register/check.js && node register/check.js --rehearsal",
+    "build:register": "node register/build.js && npm run build:signer && wrangler deploy --dry-run --config register/live.jsonc --no-autoconfig --outdir dist/live/worker && wrangler deploy --dry-run --config register/rehearsal.jsonc --no-autoconfig --outdir dist/rehearsal/worker",
+    "test:register": "npm run build:register && node register/check.js && node register/check.js --rehearsal && node register/check-renewal.js",
     "test:register:phone": "npm run build:register && PLAYWRIGHT_BROWSERS_PATH=../.playwright node register/check-phone.js",
-    "register": "node register/owner.js"
+    "register": "node register/owner.js",
+    "build:signer": "wrangler deploy --dry-run --config register/sign-live.jsonc --no-autoconfig --outdir dist/live/signer && wrangler deploy --dry-run --config register/sign-rehearsal.jsonc --no-autoconfig --outdir dist/rehearsal/signer"
   }
 }

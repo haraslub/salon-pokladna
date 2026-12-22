@@ -40,7 +40,8 @@ function details(condition, results) {
   return [
     (stage === 'live' ? 'Pokladna' : 'Zkouška EET') + ' · SALON_BUILD_TAG',
     navigator.onLine ? phrases.online : phrases.offline,
-    ({ closed: 'pozastaveno', period: 'mimo období', certificate: 'certifikát', connection: 'spojení s úřadem' })[condition],
+    ({ closed: 'pozastaveno', period: 'mimo období', certificate: 'certifikát', connection: 'spojení s úřadem',
+      review: 'nesoulad evidence' })[condition],
     [...codes].slice(0, 10).join(' '),
     recent.filter(({ at }) => at <= now && now - at <= 3600000).map(({ event }) => event).join(' → ')
   ].filter(Boolean).join('\n');

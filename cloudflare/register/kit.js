@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { dirname, join, isAbsolute } from 'node:path';
 import { SetupError, ownerSettings, trialHost } from '../access.js';
 import { siteSettings } from '../site.js';
-import { keyNames, settings, targets, validSize } from '../../register/settings.js';
+import { settings, targets, validSize } from '../../register/settings.js';
 import { receivingAccount } from '../../payments/qr.js';
 import { samples } from '../../app/model.js';
 import { priceFrom } from '../../app/money.js';
@@ -51,7 +51,9 @@ export function kit(stage, fields) {
     stage, site: { host: trialHost(host), team: siteSettings({ host, team }).team },
     operator: ownerSettings({ host, operator }).users[0],
     register: { stage, eic, unit, seller, register, iban: number?.iban ?? null },
-    prices: catalogue, generation: 1, recovery: randomBytes(32).toString('hex')
+    prices: catalogue, generation: 1, recovery: randomBytes(32).toString('hex'),
+    // Independent of the journal key. Never sent to the web Worker.
+    custody: randomBytes(32).toString('hex')
   };
   validateKit(result, stage);
   return result;
@@ -62,7 +64,7 @@ export function initialValues(data, bindings) {
     SALON_HOST: data.site.host, ACCESS_TEAM: data.site.team, ACCESS_USERS: data.operator,
     ACCESS_AUD: bindings.ACCESS_AUD, REGISTER: JSON.stringify(data.register), PRICES: JSON.stringify(data.prices),
     RECOVERY_KEY: data.recovery, PHONE_GENERATION: String(data.generation), SALON_GATE: 'closed',
-    ...Object.fromEntries(keyNames.map(key => [key, 'unconfigured']))
+    SIGNER_REF: 'unconfigured'
   };
   ensure(['SALON_HOST', 'ACCESS_TEAM', 'ACCESS_USERS'].every(key => !bindings[key] || bindings[key] === values[key]) &&
     !bindings.SUPPORT_USER, 'Přístup Google neodpovídá nastavené pokladně.');

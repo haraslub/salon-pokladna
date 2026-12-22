@@ -41,7 +41,7 @@ export function registerChannel(config, material, now = Date.now) {
     return { ...reply, trace };
   }
   return {
-    expires, usable, ready,
+    expires, certificateExpiry: Date.parse(cert.validTo), usable, ready,
     send(sale, attempt) {
       required(attempt.check === false);
       return transmit(sale, attempt);

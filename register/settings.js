@@ -9,19 +9,12 @@ import { validCatalogue } from './records.js';
 // A Worker gets a literal release stage from its dedicated build. Nothing
 // supplied by a browser selects a taxpayer, unit, register, key or destination.
 export const targets = {
-  rehearsal: { worker: 'salon-eet-rehearsal', prefix: 'zkouska-salon.' },
-  live: { worker: 'salon-eet-live', prefix: 'pokladna-salon.' }
+  rehearsal: { worker: 'salon-eet-rehearsal', signer: 'salon-sign-rehearsal', prefix: 'zkouska-salon.' },
+  live: { worker: 'salon-eet-live', signer: 'salon-sign-live', prefix: 'pokladna-salon.' }
 };
-export const keyNames = ['SIGNING_KEY', 'CERTIFICATE', 'CASH_ROOT', 'CASH_ISSUER', 'REPLY_ROOT', 'REPLY_ISSUER'];
 export const settingNames = ['SALON_HOST', 'ACCESS_TEAM', 'ACCESS_AUD', 'ACCESS_USERS',
-  'REGISTER', 'PRICES', 'RECOVERY_KEY', 'PHONE_GENERATION', 'SALON_GATE', ...keyNames];
+  'REGISTER', 'PRICES', 'RECOVERY_KEY', 'PHONE_GENERATION', 'SALON_GATE', 'SIGNER_REF'];
 export const validSize = value => typeof value === 'string' && value.length > 0 && Buffer.byteLength(value) <= 5000;
-
-export function material(env) {
-  return { cert: env.CERTIFICATE, key: env.SIGNING_KEY,
-    cashRoot: env.CASH_ROOT, cashIssuer: env.CASH_ISSUER,
-    replyRoot: env.REPLY_ROOT, replyIssuer: env.REPLY_ISSUER };
-}
 
 export function sellerInfo(seller) {
   const clean = value => typeof value === 'string' && value === value.trim() && value.length >= 2 &&
@@ -41,6 +34,8 @@ export function activation(env) {
 export function settings(stage, env) {
   const target = targets[stage];
   required(target && settingNames.every(name => validSize(env[name])) &&
+    env.SIGNING_KEY == null && env.CERTIFICATE == null && env.VAULT_KEY == null &&
+    (env.SIGNER_REF === 'unconfigured' || /^[a-f0-9]{64}$/.test(env.SIGNER_REF)) &&
     env.SALON_HOST.startsWith(target.prefix) && /^[a-z0-9.-]+$/.test(env.SALON_HOST) &&
     /^[a-z0-9-]+$/.test(env.ACCESS_TEAM) && /^[a-f0-9]{64}$/.test(env.ACCESS_AUD) &&
     !env.SUPPORT_USER && accounts(env.ACCESS_USERS)?.operator &&
@@ -55,5 +50,6 @@ export function settings(stage, env) {
   const scope = createHmac('sha256', recoveryKey)
     .update(JSON.stringify([stage, eic, unit, register, seller.ico, env.SALON_HOST, env.ACCESS_USERS])).digest('hex');
   return { stage, eic, unit, register, seller, iban, prices, scope, recoveryKey,
-    generation: Number(env.PHONE_GENERATION), armed: env.SALON_GATE === activation(env) };
+    generation: Number(env.PHONE_GENERATION), reference: env.SIGNER_REF,
+    armed: env.SIGNER_REF !== 'unconfigured' && env.SALON_GATE === activation(env) };
 }

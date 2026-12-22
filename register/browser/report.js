@@ -3,7 +3,7 @@ import { stage } from './release.js';
 import { MAX_ARCHIVE_BYTES } from './evidence.js';
 import { trial } from './mode.js';
 import { adoptAcceptance, answers, catalogue, live, post, profile, readiness, remember, rememberBook } from './connection.js';
-import { InputError, MAX_RECEIPT, day, money, total } from './money.js';
+import { InputError, MAX_RECEIPT, day, clock, money, total } from './money.js';
 import { signedAmount } from './model.js';
 import { download } from './download.js';
 import { diagnostics, trace } from './diagnostics.js';
@@ -29,6 +29,7 @@ const attention = entry => ['rejected', 'conflict'].includes(answers.get(entry.i
 
 export function unavailable() {
   if (profile.condition === 'closed') return 'Pokladna je pozastavená. Zavolejte podpoře.';
+  if (profile.condition === 'review') return 'Záznamy nesouhlasí. Prodej neopakujte. Zavolejte podpoře.';
   if (!validPeriod(stage, Date.now()) || profile.condition === 'period') {
     return live ? 'Prodej zatím není povolený.' : 'Zkouška skončila. Tady už neprodávejte.';
   }
@@ -124,13 +125,16 @@ function updateSummary(node) {
   const urgent = entries.some(attention);
   const pendingCount = entries.filter(waiting).length;
   const noticed = entries.some(e => answers.get(e.id)?.warnings?.length);
-  const expiring = home && profile.expires - Date.now() < 30 * 24 * hour;
+  const automatic = ['automatic', 'working'].includes(profile.renewal);
+  const expiring = home && profile.expires - Date.now() < (automatic ? 14 : 30) * 24 * hour;
   const status = warning || (urgent ? 'EET potřebuje pomoc. Zavolejte podpoře.' :
     pendingCount ? 'Čeká na EET · ' + pendingCount + '. Prodeje neopakujte.' :
     noticed ? 'EET je potvrzené s upozorněním. Zavolejte podpoře.' :
     home ? '' : 'EET potvrzeno u všech záznamů.');
   const message = [status, home && bookError && 'Záloha se nezdařila. Zavolejte podpoře.',
-    expiring && !warning && 'Do ' + day(profile.expires) + ' je třeba obnovit pokladnu. Ozvěte se podpoře.']
+    !warning && home && profile.renewal === 'review' && 'Obnovu pokladny musí prověřit podpora. Zavolejte jí.',
+    expiring && !warning && profile.renewal !== 'review' &&
+      'Do ' + day(profile.expires) + ' je třeba obnovit pokladnu. Ozvěte se podpoře.']
     .filter(Boolean).join(' ');
   node.hidden = !message || (!home && !entries.length);
   if (node.textContent !== message) node.textContent = message;
@@ -219,6 +223,25 @@ async function send(entry) {
   } finally { paint(); }
 }
 
+let sendingNotice = false;
+async function backupNotice(failed = false) {
+  // Only a flag. Keep it through a network outage without recording any
+  // exception, amount, file path, item, account or customer details.
+  const key = 'salon:' + stage + ':' + profile.register + ':backup-failed';
+  try {
+    if (failed) localStorage.setItem(key, '1');
+    if (!failed && !localStorage.getItem(key)) return;
+  } catch { if (!failed) return; }
+  // The network hint can be false even while this server is reachable.
+  if (sendingNotice || trial.session.locked()) return;
+  sendingNotice = true;
+  try {
+    const reply = await post('./api/backup-failed', { register: profile.register }, 5000);
+    if (reply.ok && (await reply.json()).recorded) localStorage.removeItem(key);
+  } catch { /* Retry during a later sync. */ }
+  finally { sendingNotice = false; }
+}
+
 async function copyBook(state) {
   const { register, revision, paymentChecks = [] } = state;
   // Every manual check consumed its own revision. A large offline backlog
@@ -231,6 +254,7 @@ async function copyBook(state) {
       offset, paymentChecks: paymentChecks.slice(offset, end), count: state.entries.length });
     if ([409, 413, 422].includes(response.status)) {
       bookError = current === state;
+      if (bookError) void backupNotice(true);
       return;
     }
     if (!response.ok || (await response.json()).revision !== through) return;
@@ -269,6 +293,7 @@ export async function flush() {
   if (running) { again = true; return; }
   clearTimeout(wake);
   running = true;
+  void backupNotice();
   try {
     const refresh = [];
     if (!unavailable()) {
@@ -315,6 +340,7 @@ export function sync(state) {
     });
     function tick() {
       paint();
+      if (!document.hidden) void backupNotice();
       const until = Math.min(profile.expires, live ? Infinity : newYear) - Date.now();
       setTimeout(tick, until > 0 ? Math.min(60000, until) : 60000);
     }
@@ -372,6 +398,38 @@ export const evidence = id => {
     code: result?.code ?? null, warnings: result?.warnings?.join(', ') ?? '' };
 };
 
+// Visible only under Správa → Diagnostika. Do not copy these details
+// into the optional support message or cache a successful inspection.
+function operations() {
+  const panel = box('sheet stack', heading('Kontrola evidence'));
+  const result = h('div', { class: 'stack', role: 'status' }, text('Ověřuji stav…'));
+  panel.append(result);
+  async function check() {
+    try {
+      const reply = await post('./api/operations', { register: profile.register }, 6000);
+      if (!reply.ok) throw new Error();
+      const { renewal, alerts, checked, review } = await reply.json();
+      const certificate = {
+        manual: 'Certifikát obnovuje správce.', automatic: 'Automatická obnova je zapnutá.',
+        working: 'Probíhá obnova certifikátu.', review: 'Obnovu certifikátu musí prověřit správce.'
+      }[renewal];
+      const delivery = {
+        off: 'Zprávy správci jsou vypnuté.', waiting: 'Zpráva správci čeká na odeslání.',
+        retry: 'Odeslání zprávy se nezdařilo. Zkusíme to znovu.', sent: 'Zprávy správci jsou zapnuté.'
+      }[alerts];
+      const status = review ? 'Záznamy nesouhlasí. Zavolejte podpoře.' :
+        !checked ? 'Čeká na první kontrolu.' :
+          'Poslední kontrola ' + day(checked.at) + ' v ' + clock(checked.at) + ' · ' + checked.through +
+          (checked.through === 1 ? ' záznam.' : checked.through >= 2 && checked.through <= 4 ? ' záznamy.' : ' záznamů.') +
+          (checked.changed ? ' Změny ještě ověříme.' : '');
+      result.replaceChildren(text(status), text(certificate ?? 'Obnovu teď nelze ověřit.'),
+        text(delivery ?? 'Zprávy teď nelze ověřit.'));
+    } catch { result.replaceChildren(text('Stav nelze zjistit. Ověřte připojení.')); }
+  }
+  void check();
+  return panel;
+}
+
 export function help(ctx) {
   const { state, go, route } = ctx;
   const copy = text('', 'hint');
@@ -428,7 +486,8 @@ export function help(ctx) {
     route.technical && intro,
     unavailable() && notice(unavailable(), 'danger'),
     route.technical && done, reconnect(), list, more,
-    route.technical && [copy, profile.expires > 0 && text('Pokladna platí do ' + day(profile.expires) + '.', 'hint')]
+    route.technical && [copy, profile.expires > 0 && text('Pokladna platí do ' + day(profile.expires) + '.', 'hint'),
+      operations()]
   ];
 }
 
@@ -474,13 +533,17 @@ export function backup({ state, go, current: unchanged }) {
       const file = new Blob([JSON.stringify({ format: 'salon-journal-1', nonce, pages })],
         { type: 'application/octet-stream' });
       if (file.size > MAX_ARCHIVE_BYTES) {
+        void backupNotice(true);
         message.replaceChildren(notice('Záloha je příliš velká. Zavolejte podpoře.', 'danger'));
         return;
       }
       download(file,
         (live ? 'salon-' : 'zkouska-') + new Date().toISOString().slice(0, 10) + '.salon');
       message.replaceChildren(notice('Záloha je připravená. Najdete ji ve stažených souborech.'));
-    } catch { message.replaceChildren(notice('Zálohu se nepodařilo stáhnout. Ověřte připojení.', 'attention')); }
+    } catch {
+      if (save.isConnected) void backupNotice(true);
+      message.replaceChildren(notice('Zálohu se nepodařilo stáhnout. Ověřte připojení.', 'attention'));
+    }
     finally { save.disabled = false; }
   }, 'primary');
   return [back(() => go('tools')), title('Záloha dat'),

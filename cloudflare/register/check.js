@@ -16,7 +16,8 @@ async function call(path, body, status = 200, extra) {
     assert.match(reply.headers.get('cache-control'), /no-store/);
     const value = await reply.text();
     for (const name of ['ACCESS_USERS', 'RECOVERY_KEY', 'SIGNING_KEY', 'CERTIFICATE', 'SALON_GATE']) {
-      assert.ok(env[name] === 'closed' || !value.includes(env[name]), 'Unexpected binding in ' + path);
+      const binding = env[name] ?? test.privateEnv[name];
+      assert.ok(binding && (binding === 'closed' || !value.includes(binding)), 'Unexpected binding in ' + path);
     }
     assert.ok(!value.includes('CZ00000000'));
     return JSON.parse(value);
@@ -32,7 +33,7 @@ try {
   assert.ok(!release.routes && !release.route);
   const get = (path, headers) => mf.dispatchFetch(origin + path, { headers, redirect: 'manual' });
   for (const path of ['/', '/phone.js', '/api/report', '/api/history', '/api/archive', '/api/confirmations',
-    '/api/readiness', '/session', '/sw.js', '/signin']) {
+    '/api/readiness', '/api/operations', '/api/backup-failed', '/session', '/sw.js', '/signin']) {
     assert.equal((await get(path)).status, 403);
   }
   for (const change of [{ email: 'unknown@example.invalid' }, { audience: 'another' }, { expiry: -5 }]) {
@@ -57,6 +58,12 @@ try {
   assert.equal(opened.catalogue.favourites.length, 3);
   assert.equal(service.requests.length, 0);
   const second = { 'x-salon-device': token() };
+  await call('operations', { register }, 423, second);
+  await call('backup-failed', { register }, 423, second);
+  const health = await call('operations', { register });
+  assert.equal(health.alerts, 'off');
+  assert.equal(health.renewal, 'manual');
+  assert.equal(health.review, false);
   await call('open', { join: true }, 423, second);
   await call('history', { register, after: 0 }, 423, second);
   const original = {
@@ -154,8 +161,29 @@ try {
   assert.equal(waiting.hold, 'connection');
   assert.equal(waiting.attempts, 0);
   assert.equal(service.requests.length, sent);
+  // The retry alarm and a returning phone can race after the list outage.
+  // Hold the single signed response while another request checks the same
+  // receipt. An in-flight result may be observed but must never resubmit.
+  const gate = Promise.withResolvers();
+  service.plans.push({ hold: gate.promise });
   delete service.lists.cashIssuer;
-  assert.equal((await call('report', sixth, 200, second)).status, 'accepted');
+  const recovery = call('report', sixth, 200, second);
+  try {
+    for (let i = 0; service.requests.length === sent && i < 80; i++) await wait(50);
+    assert.equal(service.requests.length, sent + 1);
+    const simultaneous = await call('report', sixth, 200, second);
+    assert.equal(simultaneous.status, 'sending');
+    assert.equal(simultaneous.attempts, 1);
+  } finally { gate.resolve(); }
+  let final = await recovery;
+  for (let i = 0; final.status === 'sending' && i < 80; i++) {
+    await wait(50);
+    [final] = (await call('history', { register, after: 5 }, 200, second)).results;
+  }
+  assert.equal(final.status, 'accepted');
+  assert.equal(final.sequence, 6);
+  assert.equal(final.attempts, 1);
+  assert.equal(final.pok, service.results.get(JSON.stringify(service.requests.at(-1).sale)));
   assert.equal(service.requests.at(-1).header.prvni_zaslani, 'true');
   assert.equal(service.requests.length, sent + 1);
   const checks = Array.from({ length: 12000 }, (_, i) =>
