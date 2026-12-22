@@ -26,6 +26,10 @@ export class FiscalService extends WorkerEntrypoint {
     try { return await this.env.KEYSTORE.getByName('signer').submit(ref, sale, attempt); }
     catch { return { status: 'retry' }; }
   }
+  async compare(ref, rows, count) {
+    try { return await this.env.KEYSTORE.getByName('signer').compare(ref, rows, count); }
+    catch { return null; }
+  }
   async notify(ref, code) {
     if (!registerAlerts.includes(code)) return false;
     try { return await this.env.KEYSTORE.getByName('signer').notify(ref, code); }
@@ -100,8 +104,25 @@ export class SigningOffice extends DurableObject {
   async submit(ref, sale, attempt) {
     this.#allow(ref);
     required(this.store.active());
-    this.store.claim(sale, attempt, Date.now());
-    return this.#current().send(sale, attempt);
+    try {
+      const previous = this.store.claim(sale, attempt, Date.now());
+      if (previous) return previous;
+      let result;
+      try { result = await this.#current().send(sale, attempt); }
+      catch { return { status: 'retry' }; }
+      if (result.status !== 'accepted') return result;
+      return this.store.confirm(sale, result);
+    } catch {
+      await this.notify(ref, 'reconciliation');
+      return { status: 'retry' };
+    }
+  }
+
+  compare(ref, rows, count) {
+    this.#allow(ref);
+    required(this.store.active());
+    try { return this.store.compare(rows, count); }
+    catch { return false; }
   }
 
   async notify(ref, code) {

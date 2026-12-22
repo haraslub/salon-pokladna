@@ -12,6 +12,7 @@ import { checkConfig, operate, permission } from './control.js';
 import { fromOwner } from './certificate.js';
 import { kit, menu, ownerPath, privateFile, saveKit, unlockKit } from './kit.js';
 import { recover } from './recovery.js';
+import { inspectBackup } from './audit.js';
 import { alertDestination } from '../../register/alerts.js';
 
 const help = [
@@ -27,6 +28,7 @@ const help = [
   'pause     zastaví odesílání a odstraní klíč z nové aktivní verze',
   'replace   pozastaví pokladnu a povolí výměnu telefonu',
   'recover   otevře šifrovanou zálohu do Excelu bez odesílání',
+  'audit     zkontroluje zálohu a volitelně porovná záznamy s CSV z DIS+ bez připojení',
   'Hesla ani osobní údaje nepište do příkazu nebo chatu.'
 ].join('\n');
 
@@ -112,6 +114,7 @@ async function run(stage, action, ask, info) {
   const passphrase = await ask('Heslo k souboru nastavení');
   const data = unlockKit(encrypted, passphrase, stage);
   info('Vybraná adresa https://' + data.site.host + '/');
+  if (action === 'audit') return inspectBackup(data, ask, info);
   if (action === 'recover') {
     const path = await ask('Celá cesta ke stažené záloze .salon');
     info('Vytvoříte čitelný Excel s tržbami a ceníkem. Soubor chraňte jako účetní doklady.');
@@ -146,7 +149,7 @@ async function run(stage, action, ask, info) {
 if (import.meta.main) {
   const [stage, action, ...extra] = process.argv.slice(2);
   if (!['live', 'rehearsal'].includes(stage) || extra.length ||
-      !['prepare', 'check', 'install', 'status', 'enable', 'pause', 'replace', 'recover'].includes(action)) {
+      !['prepare', 'check', 'install', 'status', 'enable', 'pause', 'replace', 'recover', 'audit'].includes(action)) {
     console.log(help);
     if (stage && stage !== '--help') process.exitCode = 1;
   } else {

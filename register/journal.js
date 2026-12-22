@@ -32,6 +32,10 @@ export class Cashbook {
     this.sql("CREATE INDEX IF NOT EXISTS sale_conflict ON sale(sequence) WHERE status='conflict'");
     this.sql('CREATE TABLE IF NOT EXISTS identity (id INTEGER PRIMARY KEY CHECK(id=1), scope TEXT NOT NULL, generation INTEGER NOT NULL, phone TEXT NOT NULL)');
     this.sql('CREATE TABLE IF NOT EXISTS receipt (id INTEGER PRIMARY KEY, method TEXT NOT NULL, value TEXT NOT NULL)');
+    // Keep an independent high-water mark, including when both the final
+    // receipt and its outbox row have disappeared. Never reuse that number.
+    this.sql('CREATE TABLE IF NOT EXISTS issued (id INTEGER PRIMARY KEY CHECK(id=1), last INTEGER NOT NULL)');
+    this.sql('INSERT OR IGNORE INTO issued SELECT 1,COALESCE(MAX(id),0) FROM receipt');
     this.sql('CREATE TABLE IF NOT EXISTS book (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, value TEXT NOT NULL)');
     this.sql('CREATE TABLE IF NOT EXISTS transfer_page (id INTEGER PRIMARY KEY, value TEXT NOT NULL)');
     // Count pins new receipts and book.revision pins catalogue/transfer edits.
@@ -76,7 +80,9 @@ export class Cashbook {
   }
 
   checkJournal() {
-    if (this.sql("SELECT 1 FROM sale WHERE status='conflict' LIMIT 1").length) throw new Conflict();
+    const [{ last, highest }] = this.sql('SELECT last,(SELECT COALESCE(MAX(id),0) FROM receipt) AS highest FROM issued WHERE id=1');
+    if (last !== highest || last !== this.count() ||
+      this.sql("SELECT 1 FROM sale WHERE status='conflict' LIMIT 1").length) throw new Conflict();
   }
 
   decode(row) {
@@ -233,6 +239,7 @@ export class Cashbook {
         }
         this.ledger.insert(item);
         this.sql('INSERT INTO receipt VALUES (?,?,?)', entry.id, entry.method, this.vault.seal(entry.id, entry));
+        this.sql('UPDATE issued SET last=? WHERE id=1', entry.id);
       }
       return records[0].sequence;
     });

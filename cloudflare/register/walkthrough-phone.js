@@ -5,6 +5,7 @@ import { DOMParser } from '@xmldom/xmldom';
 import { strFromU8, unzipSync } from 'fflate';
 import { settings } from '../../register/settings.js';
 import { readArchive } from './recovery.js';
+import { audit } from './audit.js';
 
 const amounts = [800, 250, 150, 199, -150, -50];
 
@@ -92,11 +93,19 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
   await tap('Správa');
   await tap('Záloha dat');
   const archive = await downloaded('Stáhnout zálohu');
-  const restored = readArchive(archive, settings(stage, suite.env));
+  const config = settings(stage, suite.env);
+  const restored = readArchive(archive, config);
   assert.deepEqual(restored.rows.map(row => row.cents), amounts.map(n => n * 100));
   assert.deepEqual(restored.rows.map(row => row.evidence.pok), codes);
   assert.deepEqual(restored.rows.map(row => row.entry.refunds ?? null), [null, null, null, null, 3, 2]);
   assert.deepEqual(restored.all, { count: 6, sales: 139900, refund: -5000, reverse: -15000, net: 119900, waiting: 0 });
   assert.equal(service.requests.length, 6);
-  console.log('Six rehearsal receipts matched local acknowledgements, cash total, CSV, Excel and restored backup at 1 199 Kč.');
+  // Build an independent, normalised CSV from the authority double.
+  const records = service.requests.map(({ sale }, i) => [sale.id_pokl, sale.porad_cis, sale.dat_trzby,
+    sale.celk_trzba, codes[i], sale.id_jednotky, sale.eic_popl].join(';'));
+  const csvCopy = Buffer.from(['id_pokl;porad_cis;dat_trzby;celk_trzba;pok;id_jednotky;eic_popl', ...records].join('\n'));
+  const comparison = audit(restored, config, restored.rows[0].day, csvCopy).comparison;
+  assert.ok(comparison.matches);
+  assert.equal(comparison.external, 119900);
+  console.log('Six rehearsal receipts matched acknowledgements, cash, CSV, Excel, backup and simulated DIS+ at 1 199 Kč.');
 }

@@ -8,6 +8,7 @@ import { validSnapshot } from '../../app/schema.js';
 import { registerReport } from '../../app/books.js';
 import { paymentText } from '../../payments/qr.js';
 import { Cashbook } from '../../register/journal.js';
+import { Reconciliation } from '../../register/reconciliation.js';
 import { sqlite } from '../../reporting/sqlite.js';
 import { iban, localChannel, reconcile, reconciliationInput, register } from './accounting.js';
 
@@ -148,6 +149,18 @@ export async function makeBatch(seed, index, sales = salesPerBatch) {
         assert.equal(result.status, 'accepted');
         return { register, pok: result.pok, received: result.received, code: null, warnings: '' };
       } });
+    const audit = new Reconciliation(book);
+    for (let i = 0; i < Math.ceil(orders.length / 60); i++) {
+      now = audit.next();
+      await audit.scan(rows => rows.every(({ sale, pok }) => {
+        const row = report.rows[sale.sequence - 1];
+        return row.cents === sale.cents && row.evidence.pok === pok;
+      }));
+      assert.equal(audit.review(), false);
+    }
+    const checked = JSON.parse(audit.state().summary);
+    assert.equal(checked.accepted, orders.length);
+    assert.equal(checked.confirmed, report.all.net);
     return reconciliationInput(db, state, report, { orders, checks, transmissions, qr, balances, totals: report.all });
   } finally { db.close(); }
 }

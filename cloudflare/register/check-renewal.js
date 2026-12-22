@@ -98,5 +98,18 @@ try {
   assert.deepEqual(service.signers, ['original', 'renewed']);
   assert.equal(service.results.size, 2);
   assert.equal(operations.length, 4);
+  const alertAttempt = await request('/api/backup-failed', { register, text: 'forbidden' });
+  assert.equal(alertAttempt.status, 422);
+  await alertAttempt.body.cancel();
+  await call('backup-failed', { register });
+  await call('backup-failed', { register });
+  service.plans.push({ code: 4 });
+  assert.equal((await submit(sale(3))).status, 'rejected');
+  await until(() => messages.length >= 3);
+  assert.equal(messages.filter(s => s.startsWith('Salon · A backup')).length, 1);
+  assert.equal(messages.filter(s => s.startsWith('Salon · Check pending')).length, 1);
+  assert.ok(messages.every(s => !s.includes('forbidden') && !s.includes(register) && !s.includes('800')));
+  assert.equal(messages.length, 3);
+  assert.equal(operations.length, 4);
   console.log('Isolated signer · unattended renewal, durable switch, restart, delivery and original confirmation passed.');
 } finally { await test.close(); }

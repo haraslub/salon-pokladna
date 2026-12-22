@@ -29,6 +29,7 @@ const attention = entry => ['rejected', 'conflict'].includes(answers.get(entry.i
 
 export function unavailable() {
   if (profile.condition === 'closed') return 'Pokladna je pozastavená. Zavolejte podpoře.';
+  if (profile.condition === 'review') return 'Záznamy nesouhlasí. Prodej neopakujte. Zavolejte podpoře.';
   if (!validPeriod(stage, Date.now()) || profile.condition === 'period') {
     return live ? 'Prodej zatím není povolený.' : 'Zkouška skončila. Tady už neprodávejte.';
   }
@@ -219,6 +220,24 @@ async function send(entry) {
   } finally { paint(); }
 }
 
+let sendingNotice = false;
+async function backupNotice(failed = false) {
+  // Only a flag. Keep it through a network outage without recording any
+  // exception, amount, file path, item, account or customer details.
+  const key = 'salon:' + stage + ':' + profile.register + ':backup-failed';
+  try {
+    if (failed) localStorage.setItem(key, '1');
+    if (!failed && !localStorage.getItem(key)) return;
+  } catch { if (!failed) return; }
+  if (sendingNotice || trial.session.locked() || !navigator.onLine) return;
+  sendingNotice = true;
+  try {
+    const reply = await post('./api/backup-failed', { register: profile.register }, 5000);
+    if (reply.ok && (await reply.json()).recorded) localStorage.removeItem(key);
+  } catch { /* Retry during a later sync. */ }
+  finally { sendingNotice = false; }
+}
+
 async function copyBook(state) {
   const { register, revision, paymentChecks = [] } = state;
   // Every manual check consumed its own revision. A large offline backlog
@@ -231,6 +250,7 @@ async function copyBook(state) {
       offset, paymentChecks: paymentChecks.slice(offset, end), count: state.entries.length });
     if ([409, 413, 422].includes(response.status)) {
       bookError = current === state;
+      if (bookError) void backupNotice(true);
       return;
     }
     if (!response.ok || (await response.json()).revision !== through) return;
@@ -269,6 +289,7 @@ export async function flush() {
   if (running) { again = true; return; }
   clearTimeout(wake);
   running = true;
+  void backupNotice();
   try {
     const refresh = [];
     if (!unavailable()) {
@@ -474,13 +495,17 @@ export function backup({ state, go, current: unchanged }) {
       const file = new Blob([JSON.stringify({ format: 'salon-journal-1', nonce, pages })],
         { type: 'application/octet-stream' });
       if (file.size > MAX_ARCHIVE_BYTES) {
+        void backupNotice(true);
         message.replaceChildren(notice('Záloha je příliš velká. Zavolejte podpoře.', 'danger'));
         return;
       }
       download(file,
         (live ? 'salon-' : 'zkouska-') + new Date().toISOString().slice(0, 10) + '.salon');
       message.replaceChildren(notice('Záloha je připravená. Najdete ji ve stažených souborech.'));
-    } catch { message.replaceChildren(notice('Zálohu se nepodařilo stáhnout. Ověřte připojení.', 'attention')); }
+    } catch {
+      if (save.isConnected) void backupNotice(true);
+      message.replaceChildren(notice('Zálohu se nepodařilo stáhnout. Ověřte připojení.', 'attention'));
+    }
     finally { save.disabled = false; }
   }, 'primary');
   return [back(() => go('tools')), title('Záloha dat'),

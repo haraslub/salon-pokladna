@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer';
 import { createHash, createHmac } from 'node:crypto';
 import { amountText, required, uuid4 } from '../../reporting/soap.js';
 import { validPeriod } from '../../register/period.js';
+import { validResult } from '../../register/evidence.js';
 import { vault } from '../../register/vault.js';
 import { expiry, idle } from './renewal.js';
 
@@ -14,9 +15,21 @@ const fields = (data, names) => data && typeof data === 'object' &&
 export function custody(sql, owner, key) {
   const recoveryKey = Buffer.from(key, 'hex');
   const box = vault({ recoveryKey, scope: 'signer/' + owner.scope });
+  const indexKey = createHmac('sha256', recoveryKey).update('Salon/private-index/v1').digest();
+  const tag = values => createHmac('sha256', indexKey).update(JSON.stringify(values)).digest('hex');
+  const fingerprint = sale => tag(['sale', owner.scope, sale.register, sale.sequence,
+    sale.at, sale.cents, sale.kind, sale.parent]);
   sql('CREATE TABLE IF NOT EXISTS custody (id INTEGER PRIMARY KEY CHECK(id=1), sealed TEXT NOT NULL)');
   sql('CREATE TABLE IF NOT EXISTS activation (id INTEGER PRIMARY KEY CHECK(id=1), reference TEXT NOT NULL)');
   sql('CREATE TABLE IF NOT EXISTS submitted (sequence INTEGER PRIMARY KEY, digest TEXT NOT NULL)');
+  sql('CREATE TABLE IF NOT EXISTS confirmation (sequence INTEGER PRIMARY KEY, token TEXT UNIQUE NOT NULL, sealed TEXT NOT NULL)');
+  function accepted(sale) {
+    const row = sql('SELECT * FROM confirmation WHERE sequence=?', sale.sequence)[0];
+    if (!row) return null;
+    const result = box.read('confirmation/' + fingerprint(sale), row.sealed);
+    required(row.token === tag(['pok', result.pok.toLowerCase()]));
+    return result;
+  }
   const read = () => {
     const row = sql('SELECT sealed FROM custody WHERE id=1')[0];
     return row && box.read('renewal', row.sealed);
@@ -60,10 +73,41 @@ export function custody(sql, owner, key) {
           Number.isSafeInteger(sale.parent) && sale.parent > 0 && sale.parent < sale.sequence) &&
         (sale.cents > 0) === ['sale', 'corrected'].includes(sale.kind));
       amountText(sale.cents);
-      const signature = createHmac('sha256', recoveryKey)
-        .update(JSON.stringify([owner.scope, sale.sequence, sale.at, sale.cents, sale.kind, sale.parent])).digest('hex');
+      const signature = fingerprint(sale);
       sql('INSERT OR IGNORE INTO submitted VALUES(?,?)', sale.sequence, signature);
       required(sql('SELECT digest FROM submitted WHERE sequence=?', sale.sequence)[0]?.digest === signature);
+      return accepted(sale);
+    },
+    // Called only after the private channel verified the signed reply.
+    // The web Worker cannot write a confirmation or choose its contents.
+    confirm(sale, result) {
+      const { status, pok, received, warnings } = result;
+      const summary = { status, pok, received, warnings };
+      required(status === 'accepted' && validResult(owner.register, sale.sequence, {
+        ...summary, register: owner.register, sequence: sale.sequence, attempts: 1
+      }));
+      const earlier = accepted(sale);
+      if (earlier) {
+        required(earlier.pok === pok);
+        return earlier;
+      }
+      const signature = fingerprint(sale);
+      required(sql('SELECT digest FROM submitted WHERE sequence=?', sale.sequence)[0]?.digest === signature);
+      const sealed = box.seal('confirmation/' + signature, summary);
+      sql('INSERT INTO confirmation VALUES(?,?,?)', sale.sequence, tag(['pok', pok.toLowerCase()]), sealed);
+      return summary;
+    },
+    compare(rows, through) {
+      required(Array.isArray(rows) && rows.length <= 100 && Number.isSafeInteger(through) && through >= 0);
+      required((sql('SELECT MAX(sequence) AS last FROM submitted')[0].last ?? 0) <= through);
+      for (const { sale, pok, received, warnings } of rows) {
+        required(sale.register === owner.register && sale.sequence <= through &&
+          sql('SELECT digest FROM submitted WHERE sequence=?', sale.sequence)[0]?.digest === fingerprint(sale));
+        const result = accepted(sale);
+        required(result && result.pok === pok && result.received === received &&
+          JSON.stringify(result.warnings) === JSON.stringify(warnings));
+      }
+      return true;
     }
   };
 }

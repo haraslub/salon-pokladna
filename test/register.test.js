@@ -236,6 +236,10 @@ test('encrypted multi-page backup is read only, complete and tied to the same re
   const page = book.vault.read(label, first.sealed);
   const success = { ...page.results[0], status: 'accepted', attempts: 1,
     pok: randomUUID() + '-00', received: new Date(newYear + 500).toISOString() };
+  const duplicate = { ...page, results: [success, { ...success, sequence: 2, pok: success.pok.toUpperCase() },
+    ...page.results.slice(2)] };
+  assert.throws(() => readArchive(JSON.stringify({ ...archive,
+    pages: [book.vault.seal(label, duplicate), last.sealed] }), config));
   for (const edit of [{ pok: 'incomplete' }, { pok: randomUUID() + '-ff' }, { attempts: 0 },
     { received: '0' }, { warnings: [-1] }, { code: 4 }]) {
     page.results[0] = { ...success, ...edit };

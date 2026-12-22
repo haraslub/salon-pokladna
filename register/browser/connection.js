@@ -151,7 +151,7 @@ function checkProfile(next) {
     Number.isSafeInteger(next.generation) && Number.isSafeInteger(next.count) && next.count >= 0 &&
     Number.isSafeInteger(next.revision) && next.revision >= 0 &&
     Number.isSafeInteger(next.expires) &&
-    ['ready', 'closed', 'period', 'certificate', 'connection'].includes(next.condition);
+    ['ready', 'closed', 'period', 'certificate', 'connection', 'review'].includes(next.condition);
 }
 
 // A draft edit increments the phone revision even when it doesn't change
