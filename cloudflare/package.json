@@ -2,6 +2,7 @@
   "name": "salon-private-trial",
   "type": "module",
   "private": true,
+  "license": "MIT",
   "engines": {
     "node": ">=22.19"
   },

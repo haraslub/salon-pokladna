@@ -62,3 +62,7 @@ Po instalaci obou sad závislostí na Linuxu spusťte z hlavní složky `npm tes
 ## Soukromí při úpravách
 
 Pro vlastní provoz použijte soukromé nastavení mimo Git. Zkontrolujte také jméno a e-mail autora před prvním commitem. Do veřejných hlášení chyb vkládejte jen smyšlené příklady. Nepřikládejte skutečné účtenky, přístupové kódy, výpisy, diagnostiku ani snímky s osobními údaji.
+
+## Licence
+
+Zdrojový kód projektu je dostupný pod [licencí MIT](LICENSE). Použité knihovny a písma mají vlastní licence.
