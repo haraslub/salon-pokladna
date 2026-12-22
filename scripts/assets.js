@@ -55,7 +55,7 @@ export function assetsFor(playground = false, { cloud = false, register = null }
     for (const file of ['mode.js', 'support-schema.js', 'help.js', 'guide.js', 'qr.js', 'checks.js']) {
       assets.set('/' + file, readFileSync(new URL('../playground/' + file, import.meta.url)));
     }
-    assets.set('/navod.pdf', readFileSync(new URL('../docs/zkouska-eet.pdf', import.meta.url)));
+    assets.set('/navod.pdf', readFileSync(new URL('../playground/guide.pdf', import.meta.url)));
     assets.set('/index.html', assets.get('/index.html').toString().replaceAll('Salon nanečisto', 'Salon · zkouška EET'));
     if (cloud) {
       for (const file of ['phone.js', 'lookup.js']) {

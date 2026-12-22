@@ -1,68 +1,94 @@
-# Salon · pokladna do telefonu
+# Salon · Mobile checkout for Android
 
-Česká pokladna pro jednoho člověka. Velké dlaždice, nastavitelná velikost písma, vlastní ceník, účtenky v PDF a přehled tržeb v Excelu nebo CSV.
+Salon is a Czech-language checkout for one person running a small salon. Pick a service, check the amount and confirm the sale. Large buttons, adjustable text and a short list of favourites keep everyday tasks on one screen.
 
-**Začněte nanečisto.** Pro trénink nepotřebujete doménu, Cloudflare ani přihlášení. Na telefonu lze samostatně provozovat soukromou zkoušku s přihlášením přes Google. Používejte vymyšlené prodeje. Běžná instalace nezapíná skutečné hlášení tržeb.
+**Start with practice mode.** It runs in a browser without a domain, Cloudflare account or sign-in. Use fictional sales. The default installation keeps them on this device and sends nothing to the Czech Financial Administration.
 
-| Výběr | Platba | Nastavení |
+| Choose a service | Check the total | Change settings |
 | --- | --- | --- |
-| ![Velká tlačítka se službami](docs/obrazovky/prodej.png) | ![Kontrola celkové částky](docs/obrazovky/platba.png) | ![Čtyři volby nastavení](docs/obrazovky/nastaveni.png) |
+| ![Home screen with large service tiles](docs/obrazovky/prodej.png) | ![An 800 Kč treatment with payment options](docs/obrazovky/platba.png) | ![Four tiles for prices, text size, help and administration](docs/obrazovky/nastaveni.png) |
 
-Ukázky rozhraní pokladny používají smyšlený ceník. Při tréninku uvidíte nahoře **Nanečisto**, při zkoušce **Zkouška EET**.
+These examples use fictional prices. The guides quote the Czech labels you will see on the phone. **Kč** means Czech crowns.
 
-## 1. Vyzkoušejte prodej na počítači
+## Try a sale on your computer
 
-Stáhněte a rozbalte zdrojový kód. Nainstalujte [Node.js](https://nodejs.org/) 22.22.3 nebo novější s npm. V hlavní složce spusťte oba příkazy.
+Download and unpack the source. Install [Node.js](https://nodejs.org/) 22.22.3 or later with npm. From the project folder, run both commands.
 
 ```sh
 npm ci --ignore-scripts
 npm start
 ```
 
-Otevřete [Salon na tomto počítači](http://127.0.0.1:8078/). Pro první prodej vyberte **Ošetření → Hotově → Potvrdit prodej**. V části **Účtenky** uvidíte 800 Kč. Trénink pracuje jen v prohlížeči a nic neodesílá. Ukončíte ho klávesami Ctrl+C.
+Open [Salon on this computer](http://127.0.0.1:8078/). Look for **Nanečisto** (practice) at the top.
 
-[Trénink na Androidu přes USB](docs/telefon.md#jednorázová-příprava-tréninku-přes-usb) · [Návod k vytištění](docs/jak-na-prodej.pdf)
+1. Choose **Ošetření** (treatment).
+2. Choose **Hotově** (cash).
+3. Check **800 Kč** and tap **Potvrdit prodej** (confirm sale).
 
-## 2. Připravte soukromou zkoušku pro telefon
+Open **Účtenky** (receipts). You should see a single sale for 800 Kč. Press Ctrl+C in the terminal to stop the server.
 
-Tuto část stačí nastavit jednou. Potřebujete počítač s Linuxem, Node.js jako výše, systémový Python 3 v `/usr/bin/python3` s balíčkem `python3-cryptography`, vlastní doménu ve službě Cloudflare, Workers s Durable Objects, Zero Trust a účet Google pro obsluhu. Předem ověřte [limity a cenu](https://developers.cloudflare.com/workers/platform/pricing/).
+[Practise on Android over USB](docs/telefon.md#practice-over-usb) · [Print the practice card](docs/jak-na-prodej.pdf) · [Try a discount or correction](docs/zkouska.md)
 
-1. Vyberte volnou adresu přímo pod svou doménou. V Cloudflare Zero Trust založte tým nebo použijte svůj stávající tým.
-2. [Propojte Google s Cloudflare](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/google/). Použijte adresu týmu pro návrat z Googlu. Ověřte přihlášení tlačítkem **Test**. [Podrobný postup a adresy pro Google](docs/cloudflare.md#1-connect-google-to-cloudflare).
-3. Na počítači správce spusťte z hlavní složky následující příkazy. První dva nainstalují závislosti a třetí ověří sestavení místně. Poslední spustí průvodce nasazením.
+## Choose a version
+
+| Version | Where the sale goes | Start here |
+| --- | --- | --- |
+| **Nanečisto** · Practice | Stays in this browser. The QR option is a simulation. | [Android setup](docs/telefon.md#practice-over-usb) |
+| **Zkouška EET** · Private trial | Sends fictional sales to the Financial Administration’s developer Playground when you confirm. | [Cloudflare setup](#host-a-private-trial) |
+| Dedicated register | Separate installation, identity and storage. Reporting starts only after explicit setup and activation. | [Owner checklist](docs/register.md) and [handover tests](docs/testing.md) |
+
+EET is the Czech system for electronic sales reporting. **Keep using your current register for real sales** until you have checked the [current requirements](https://eet.gov.cz/), registration, certificate, access controls, recovery and the actual phone with the owner. Review the [reporting and correction notes](docs/eet.md) before considering a switch.
+
+## Host a private trial
+
+For one operator, you need a Linux computer with Node.js as above, `/usr/bin/python3` with `python3-cryptography`, a domain on Cloudflare, Workers with Durable Objects, Zero Trust and the operator’s Google account. Check [Cloudflare pricing and limits](https://developers.cloudflare.com/workers/platform/pricing/) first.
+
+1. Choose an unused subdomain directly under your domain. Create or select your Cloudflare Zero Trust team.
+2. [Connect Google to Cloudflare](docs/cloudflare.md#1-connect-google-to-cloudflare). Use the team domain for the Google callback and check sign-in with **Test**.
+3. From the project folder, install both sets of dependencies, run local checks and start the [one-operator setup wizard](docs/cloudflare.md#first-installation-with-one-operator).
+
+   ```sh
+   npm ci --ignore-scripts
+   npm --prefix cloudflare ci --ignore-scripts
+   npm --prefix cloudflare test
+   npm --prefix cloudflare run trial:connect
+   ```
+
+4. Enter the trial hostname without `https://`, the team domain, the operator’s email and a temporary Cloudflare token. Check the hostname before confirming. The wizard restricts access to one account and deploys the trial. Revoke the token even if setup fails.
+5. Run `npm --prefix cloudflare run trial:verify`. Open the address in a private window and check that it asks you to sign in.
+6. On the operator’s phone, [open the site in Chrome](docs/telefon.md#first-google-sign-in), choose the approved Google account and look for **Zkouška EET**. Use **Add to Home screen** or **Install app** if offered.
+
+**Do not send money during a trial.** A QR code can initiate a real transfer. Cancel in the bank app after checking it. Only the bank can confirm that money arrived. An EET acknowledgement confirms reporting.
+
+[Cloudflare setup, updates and rollback](docs/cloudflare.md) · [Print the trial card](docs/zkouska-eet.pdf)
+
+## Hand the phone to the operator
+
+| Task | Where to go |
+| --- | --- |
+| Set prices and favourites | **Nastavení → Ceník** (settings → price list). Use **Jiná částka** for a one-off price. |
+| Make text larger | **Nastavení → Větší písmo**. The choice survives a restart. |
+| Share, print or correct a receipt | Open **Účtenky** and select a sale. **Opravit nebo zrušit** starts a correction or reversal. Handle any money separately. |
+| Check transfers or export records | [QR payments and Excel or CSV exports](docs/payments.md). After the first sale, open **Nastavení → Správa → Export pro účetní**. |
+| Change phones | [Back up practice or trial data](docs/recovery.md) before clearing any browser data. The [dedicated register](docs/register.md#backup-and-recovery) has its own recovery procedure. |
+| Get help | In the trial, save **Telefon na podporu** under **Nastavení → Správa**. Use **Pomoc** to call or [preview a support report](docs/support.md). |
+
+## Run the tests
+
+On Linux, install both sets of dependencies as above. From the project folder, run the local tests and the mobile browser suite.
 
 ```sh
-npm ci --ignore-scripts
-npm --prefix cloudflare ci --ignore-scripts
-npm --prefix cloudflare test
-npm --prefix cloudflare run trial:connect
+npm test
+npm run browsers
+npm run test:browser
 ```
 
-4. Zadejte adresu zkoušky bez `https://`, doménu týmu, e-mail **obsluhy** a dočasný token Cloudflare podle [průvodce](docs/cloudflare.md#first-installation-with-one-operator). Průvodce nastaví přístup jednomu účtu a nasadí testovací aplikaci po potvrzení adresy. Token poté zrušte i v případě chyby. Hesla, tokeny, osobní údaje a zálohy nepatří do repozitáře.
-5. Ověřte ochranu adresy příkazem `npm --prefix cloudflare run trial:verify`. V anonymním okně musí stránka vyžádat přihlášení. Na telefonu otevřete vlastní adresu v Chromu, přihlaste se povoleným účtem Google a ověřte nápis **Zkouška EET**. V nabídce Chromu zvolte **Přidat na plochu** nebo **Nainstalovat aplikaci**.
+The [release checklist](docs/testing.md) covers interruptions, accessibility, accounting and recovery. The standard tests use simulated sales. The separate `test:eet` and `start:eet` commands use the remote developer environment.
 
-**Zkouška EET** po potvrzení odešle údaje o cvičné tržbě do vývojářského prostředí Finanční správy. Při zkoušce QR neodesílejte peníze. Zobrazení kódu ani odpověď EET nepotvrzují přijetí platby.
+## Contribute safely
 
-## 3. Předání telefonu
+Keep private configuration, credentials, backups and customer data outside Git. Check the author name and email before committing. Use fictional examples in public issues. Omit real receipts, access codes, statements, diagnostics and screenshots containing personal information.
 
-- **Nastavení → Ceník** upraví ceny a oblíbené položky. Pro jednorázovou službu stačí **Jiná částka**.
-- **Nastavení → Větší písmo** zvětší text i při dalším otevření.
-- **Účtenky** ukážou dnešní součet. Klepněte na prodej pro sdílení, tisk nebo **Opravit nebo zrušit**. Oprava sama peníze nevrátí.
-- **Nastavení → Správa** obsahuje zálohy a po prvním prodeji export pro účetní. Před výměnou telefonu [uložte zálohu](docs/recovery.md). Smazáním dat prohlížeče můžete přijít o uložené účtenky.
-- Ve zkoušce můžete uložit **Telefon na podporu** v části **Nastavení → Správa**. Obsluha pak přes **Pomoc** zavolá člověku, kterého zná. Před sdílením hlášení zkontrolujte náhled i příjemce.
+## License
 
-[Podrobná obsluha a opravy](docs/zkouska.md) · [Android](docs/telefon.md) · [QR a export](docs/payments.md) · [Přístup a aktualizace](docs/cloudflare.md)
-
-## Pro vývojáře
-
-Po instalaci obou sad závislostí na Linuxu spusťte z hlavní složky `npm test`. Pro mobilní testy použijte `npm run browsers` a `npm run test:browser`. [Kontrolní scénáře](docs/testing.md) zahrnují i výpadky a opravy. Běžné testy používají simulované prodeje. Příkazy `test:eet` a `start:eet` naopak používají vzdálené vývojářské prostředí.
-
-**Skutečný provoz vyžaduje samostatnou přípravu.** Zdrojový kód obsahuje také oddělenou pokladnu. Než ji začnete používat, ověřte aktuální podmínky u [Finanční správy](https://eet.gov.cz/), registraci, certifikát, zabezpečení, obnovu dat a funkčnost na konkrétním telefonu. [Postup pro správce pokladny](docs/register.md) a [kontrola před předáním](docs/testing.md).
-
-## Soukromí při úpravách
-
-Pro vlastní provoz použijte soukromé nastavení mimo Git. Zkontrolujte také jméno a e-mail autora před prvním commitem. Do veřejných hlášení chyb vkládejte jen smyšlené příklady. Nepřikládejte skutečné účtenky, přístupové kódy, výpisy, diagnostiku ani snímky s osobními údaji.
-
-## Licence
-
-Zdrojový kód projektu je dostupný pod [licencí MIT](LICENSE). Použité knihovny a písma mají vlastní licence.
+Salon is available under the [MIT License](LICENSE). Libraries and fonts retain their own licenses.

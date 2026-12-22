@@ -57,6 +57,7 @@ trial.json
 *.pdf
 !docs/jak-na-prodej.pdf
 !docs/zkouska-eet.pdf
+!playground/guide.pdf
 !docs/salon-pokladna.pdf
 *.jsonl
 *.local

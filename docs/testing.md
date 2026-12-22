@@ -1,78 +1,82 @@
-# Ověření pokladny před předáním
+# Verify Salon before handover
 
-**Skutečné tržby zatím patří do MOJE eet.** Na soukromé adrese běží vývojářská zkouška. Pokladnu pro salon ověřujeme zvlášť. Úspěch místních testů sám o sobě nestačí k přechodu.
+**Keep real sales in MOJE eet until the owner approves the switch.** The private developer trial and the dedicated register are separate. Passing local tests is only one part of handover.
 
-## Společná zkouška na jejím telefonu
+## Try eight tasks on the operator’s phone
 
-Správce připraví telefon a vybere s vlastnicí správnou verzi podle [návodu k předání](register.md). Pro nácvik použijte **Nanečisto**. Následující úkoly zkuste bez napovídání. Pokud se obsluha zastaví, zapište přesné místo a její vlastní slova. Není potřeba fotit účtenky.
+Prepare the phone together using the [register guide](register.md). Use **Nanečisto** for practice and the private trial for support sharing. Let the operator try each task without coaching. If they pause, note where and what they say. Leave receipts out of your notes and photos.
 
-1. **„Zákaznice chce ošetření a platí hotově.“** Dokáže sama vybrat službu, zkontrolovat částku a najít poslední účtenku?
-2. **„Přidejte dva krémy a dejte slevu.“** Dokáže upravit množství a poznat, kolik vybírá za celý nákup? Příští zákaznice má dostat původní cenu.
-3. **„Dnes jste udělala něco mimo ceník.“** Najde **Jiná částka**, vyplní název a cenu a zvládne se před zaplacením vrátit?
-4. **„Na poslední účtence je špatná cena.“** Najde původní doklad v části **Účtenky**, opraví cenu a rozpozná původní prodej, storno a opravu?
-5. **„Vypadlo připojení. Co uděláte?“** Ukažte čekající záznam v nácviku. Důležité je vědět, že peníze ani prodej se neopakují. Při chybě ukládání po platbě stránku nezavírat a zavolat podpoře.
-6. **„Písmo je malé. Jak ho zvětšíte?“** Ověřte, že sama najde **Nastavení → Větší písmo**, vrátí se k prodeji a přečte výsledek i po dalším otevření.
-7. **„Jak byste zavolala podpoře?“** V soukromé zkoušce ověřte číslo v telefonu a vraťte se bez volání. Zkuste i náhled hlášení. Zrušte výběr příjemce a ověřte, že se nic neodeslalo.
-8. **„Kde najdete včerejší účtenku?“** Zkuste najít prodej podle času a částky přes **Starší účtenky**. Otevřete jej, najděte **Opravit nebo zrušit** a vraťte se beze změny.
+1. **A customer wants a treatment and pays cash.** Can the operator choose the service, check the amount and find the latest receipt?
+2. **Add two creams and give a discount.** Can they change quantity and identify the final total? Check the next customer gets the original price.
+3. **Today’s service is missing from the price list.** Can they find **Jiná částka**, enter a name and price, then go back before payment?
+4. **The last receipt has the wrong price.** Can they find it in **Účtenky**, correct it and identify the original, reversal and corrected sale?
+5. **The connection dropped. What would you do?** Show a pending practice record. Check they know to avoid repeating the sale or payment. If saving fails after payment, they should keep the page open and call support.
+6. **The text is too small. How would you enlarge it?** Check they can find **Nastavení → Větší písmo**, return to checkout and read the result after reopening.
+7. **How would you call support?** In the private trial, check the number and return without calling. Preview a report, cancel recipient selection and confirm nothing was sent.
+8. **Where is yesterday’s receipt?** Find it by time and amount under **Starší účtenky**. Locate **Opravit nebo zrušit** and return without changing it.
 
-V nácviku jsou částky cvičné. Kód pro banku a hotovostní zaokrouhlení kontrolujte zvlášť v připravené pokladně. Na ostré adrese nezadávejte zkušební prodeje.
+Test the payment QR code and cash rounding separately in the prepared register. Never enter test sales on the live site.
 
-## Podmínky přechodu
+## Conditions for switching
 
-| Ověřit s vlastnicí | Co musí sedět |
+| Check with the owner | Expected result |
 | --- | --- |
-| Telefon | Čitelné písmo, ovládání jednou rukou, TalkBack, návrat z jiné aplikace, zamknutí telefonu a spuštění z plochy. Při přerušení se nesmí ztratit už uložený prodej. |
-| Přístup | Její Google účet projde. Nepovolený účet se dovnitř nedostane. Odhlášení, vypršení přihlášení a návrat zachovají uložené doklady. |
-| Účtenka a ceník | Správný prodávající, údaje, skutečné ceny a oblíbené položky. S účetní projít hotovostní zaokrouhlení, opravu, dílčí vrácení a součty v Excelu. |
-| Sdílení účtenky | U cvičné účtenky zvolit **Sdílet účtenku** a nabídku zavřít. Otevřít znovu a se souhlasem obsluhy ověřit přílohu v rozepsané zprávě pro sebe. Zkontrolovat označení zkoušky, češtinu, datum, položky a celkovou cenu. Zprávu zahodit. V části **Účtenky** musí zůstat stejný počet dokladů. Vyzkoušet i tisk a uložení PDF. |
-| QR, pokud ho chce | Při kontrole účtu načíst kód, v bance porovnat účet a 1 Kč a platbu zrušit. Načtení kódu ani potvrzení EET nedokládá přijetí peněz. |
-| Vlastní záloha | Mimo telefon uchovat zamčenou kopii a odděleně přístup k obnově. Zkusit obnovu do nového Excelu a porovnat poslední číslo, počet dokladů, součet i ceník. |
-| Úřad | Ověřit provozovnu, schválenou jednotku, samostatný certifikát a připojení. Pouze se souhlasem vlastnice provést oddělenou zkoušku podle [postupu pro příslušné období](register.md#rozhodněte-co-připravujete). Porovnat POK, opravu a součty v DIS+. |
+| Phone | Text is readable. Try one-handed use, TalkBack, switching apps, locking the phone and opening from the home screen. An interruption preserves saved sales. |
+| Access | The operator’s Google account works. An unapproved account is denied. Receipts survive sign-out, expiry and signing back in. |
+| Receipts and prices | Verify the seller details, actual prices and favourites. Review cash rounding, corrections, partial returns and Excel totals with the accountant. |
+| Receipt sharing | On a practice receipt, tap **Sdílet účtenku** and cancel. With permission, try again and inspect the attachment in an unsent message to yourself. Check the practice label, Czech characters, date, items and total. Discard the message. Receipt count stays the same. Try printing and saving a PDF. |
+| Optional QR | Scan the account check, compare the account and 1 Kč in the bank and cancel. A scan or EET acknowledgement cannot prove settlement. |
+| Independent backup | Store a protected copy off the phone and keep recovery access separately. Recover to a new workbook and compare the latest number, count, total and price list. |
+| Authority | Check premises, approved reporting unit, separate certificate and connection. Only with consent, follow the [procedure for the applicable period](register.md#choose-a-release). Compare POK, the correction and DIS+ totals. |
 
-Přechod schvalte samostatně až po vyřešení rozdílů. Každou skutečnou tržbu zaevidujte jen jednou. Při nejasném výsledku nejprve porovnejte telefon, poslední kopii a údaje v DIS+. Zachovejte původní data.
+Resolve discrepancies before separate approval. Report each genuine sale once. For an uncertain result, preserve the original data and compare the phone, latest backup and DIS+ before acting.
 
-## Jak správce zopakuje místní testy
+## Run local tests
 
-Po [instalaci závislostí](../README.md) v hlavní složce i v `cloudflare/` a přípravě prohlížečů spusťte z hlavní složky následující příkazy. První vypíše plán, druhý provede kontroly v Chromiu i WebKitu.
+Follow the [installation instructions](../README.md#host-a-private-trial) for both dependency sets. Stop before `trial:connect`. From the project root on Linux, prepare the two browser engines, list the stages and run them.
 
 ```sh
+npm run browsers
+PLAYWRIGHT_BROWSERS_PATH=.playwright npx --no-install playwright install webkit
 npm run test:release -- --list --webkit
 npm run test:release -- --webkit
 ```
 
-Bez `--webkit` se mobilní scénáře spustí jen v Chromiu. S volbou `--site` se ověří místně uložená adresa v simulovaném Workeru. Kroky se zastaví při první chybě. Po opravě zopakujte dotčený scénář a celou sadu. Poznamenejte si revizi Gitu, zařízení, prohlížeč, výsledek a zbývající kontroly.
+Without `--webkit`, mobile checks use Chromium only. Adding `--site` tests a locally configured hostname in a simulated Worker. The suite stops on the first failure. Fix it, rerun the affected scenario and repeat the suite. Record the Git revision, device, browser, outcome and outstanding checks.
 
-Sada používá jen místní servery, dočasné databáze, fiktivní údaje, náhradní přihlášení a simulátor úřadu. Zahrnuje výpočty a úložiště, obnovu ze zálohy, instalovatelnost, mobilní zobrazení, přístupnost, oddělení obou období a chování při výpadcích. Příprava Workerů používá `--dry-run`. Příkazy pro skutečné nasazení a volání vývojářského Playgroundu jsou mimo tuto sadu.
+The suite uses local servers, temporary databases, fictional records, simulated sign-in and a mock authority. It checks calculations, storage, backup recovery, installation, mobile layouts, accessibility, separation of release periods and failure handling. Worker builds use `--dry-run`. Deployment and remote Playground calls remain separate.
 
-Automatické testy zachytí přílohu ještě před nabídkou telefonu. Příjemce nevybírají. Vlastní nabídku Androidu a návrat z poštovní aplikace je potřeba ověřit na jejím zařízení. Při zkoušce nikomu neposílejte skutečný doklad.
+Tests capture the attachment before the phone’s share sheet opens. They never pick a recipient. Try Android’s share sheet and the return from an email app on the actual device. Never send a real receipt during testing.
 
-### Kontrolní nákup a opravy
+### Purchases and corrections
 
-Scénář `--money` začíná prázdnou pokladnou. Dvojí klepnutí, ztracená odpověď, obnova spojení ani opakování neúspěšného uložení nesmí přidat řádek navíc. Po přerušení při vybírání peněz se v ostré verzi nejdřív ověřuje, zda už zákaznice zaplatila. Po chybě zápisu se má po otevření vrátit nabídka uložit stejný prodej, opravu nebo vrácení bez další výzvy k zaplacení.
+The `--money` scenario starts empty. Double taps, lost replies, reconnection and retrying a failed save must leave no extra records. After an interrupted payment, the live build must first ask whether the customer paid. After a failed write, reopening should offer to save the same sale, correction or refund without asking for payment again.
 
-| Doklady | Událost | Změny v Kč |
+Amounts below use the Czech decimal comma shown on the phone.
+
+| Receipts | Event | Change in Kč |
 | --- | --- | ---: |
-| 1–2 | Dvě zákaznice za stejnou cenu | +800 a +800 |
-| 3–4 | Storno druhého prodeje a oprava ceny na 799,49 Kč v hotovosti | −800 a +799 |
-| 5 | Ošetření a dva krémy po slevě 19,99 Kč za kus přes QR | +1 260,02 |
-| 6–7 | Vrácení jednoho krému a storno zbytku | −230,02 a −1 030 |
-| 8 | Opravený prodej přes QR se slevou 25 Kč za každý krém | +1 250 |
-| 9–11 | Dvě masky po 99,50 Kč v hotovosti a postupné vrácení obou | +199, −100 a −99 |
+| 1–2 | Two customers pay the same price | +800 and +800 |
+| 3–4 | Reverse the second sale and correct it to 799,49 Kč in cash | −800 and +799 |
+| 5 | Treatment and two creams by QR, discounted by 19,99 Kč per cream | +1 260,02 |
+| 6–7 | Return one cream and reverse the rest | −230,02 and −1 030 |
+| 8 | Corrected QR sale with 25 Kč off each cream | +1 250 |
+| 9–11 | Two masks at 99,50 Kč each in cash, then two successive returns | +199, −100 and −99 |
 
-Výsledek je **2 849 Kč**, z toho **1 599 Kč hotově** a **1 250 Kč přes QR**. Dva převody stále čekají na ruční kontrolu. U každého řádku CSV se kontroluje částka, zaokrouhlení a jeho vlastní potvrzení. [Jak se počítá hotovost](register.md#částka-k-zaplacení)
+Expect **2 849 Kč** overall, with **1 599 Kč cash** and **1 250 Kč by QR**. Two transfers still need manual checks. Verify each CSV row’s amount, rounding and acknowledgement. [Cash rounding](register.md#amount-due)
 
-Po kontrole prvních jedenácti dokladů přibude dvanáctý prodej za 800 Kč. Musí dojít na server i při výpadku kontroly staršího záznamu. Nápověda zpřístupní všech dvanáct případů. Při novém odmítnutí ukáže jeho kód a postup. Pokud se z místní historie ztratí ruční kontrola převodu, pokladna se zastaví i při shodě počtu dokladů.
+After checking the first eleven receipts, add a twelfth sale for 800 Kč. It must reach the server even when checking an earlier record fails. Help should show all twelve cases, including the code and next action for a new rejection. If local history loses a manual transfer check, the register must stop even when receipt counts match.
 
-### Přerušení a přístupnost
+### Interruptions and accessibility
 
-- V telefonu s TalkBackem ověřte částku 99,50 Kč. Při volbě hotovosti má zaznít 100 Kč, po návratu a při volbě QR opět 99,50 Kč. Po odebrání položky má být vybrán součet. Přesvědčte se i o srozumitelnosti názvu a počtu kusů.
-- Při úpravě názvu v ceníku přejde klávesa Enter na cenu. Uloží až Enter v ceně nebo tlačítko **Uložit**.
-- Obnovte rozdělanou platbu, otevřete **Účtenky** a vraťte se. Vyzkoušejte tlačítko Zpět i návrat přes Prodej. Bez výslovného rozhodnutí se nesmí ukázat druhá výzva k placení ani platební QR.
-- Místní simulátor kontroluje pozastavení při výběru hotovosti, vrácení během pauzy, konec platnosti při stornu a výpadek po přihlášení. Zvlášť ověřuje zálohu s 12 001 kontrolami převodů, přenášenými nejvýše po tisíci.
-- U dvou stejných QR plateb dvakrát rychle klepněte na potvrzení. Musí zůstat otevřený výsledek jednoho prodeje. Po ověření první platby a opětovném otevření čeká na kontrolu jen druhá.
-- V místní databázi zkoušíme i 60 001 ručních kontrol jediného převodu. Každý dokončený tisíc má vlastní šifrovaný řádek. Při chybě zápisu musí zůstat původní historie čitelná a úplná. Chybějící část musí zastavit obnovu. Tato zkouška neměří rychlost telefonu.
+- With TalkBack, enter 99,50 Kč. Selecting cash should announce 100 Kč. Returning and choosing QR should announce 99,50 Kč again. After removing an item, focus should move to the total. Check item names and quantities are clear.
+- In the price list, Enter in the name field moves to price. Enter in price or **Uložit** saves the item.
+- Restore an unfinished payment, visit **Účtenky** and return using Back and then **Prodej** in separate runs. Require an explicit decision before another payment prompt or QR code appears.
+- The local simulator checks pausing during cash collection, a return while paused, expiry during a reversal and an outage after sign-in. It also checks a backup with 12,001 transfer checks in batches of at most 1,000.
+- For two identical QR sales, double-tap confirmation rapidly. A single sale result must remain open. After checking the first transfer and reopening, only the second should await review.
+- The local database test records 60,001 manual checks for one transfer. Each completed thousand has its own encrypted row. A failed write must preserve readable, complete history. A missing part must stop recovery. This test does not measure phone speed.
 
-### Dvě různé zkoušky celého roku
+### Two full-year tests
 
-- **Účetní kontrola** v `test:money` vychází z fiktivních objednávek. Nezávislý výpočet v Pythonu porovná 3 272 dokladů s databází, XML, částkami v QR, denními součty, CSV a Excelem obnoveným ze zálohy. Zahrnuje změny času, přelom roku a přestupný den. Očekávaný čistý součet je 5 100 384,03 Kč. Záměrná chyba o jeden haléř musí být odhalena.
-- **Zkouška telefonu** v `--volume` vloží do místního profilu 3 000 cvičných dokladů za 250 pracovních dnů. Po odpojení a dvou otevřeních musí zůstat jediný nový prodej, 3 001 řádků plateb, 251 dnů a 996 ručních kontrol v Excelu. Součet je 1 700 300 Kč. Tato zkouška nic neodesílá.
+- **Accounting.** In `test:money`, an independent Python calculation compares 3,272 fictional receipts with the database, XML, QR amounts, daily totals, CSV and an Excel workbook recovered from backup. It covers clock changes, year boundaries and leap day. Expect a net **5 100 384,03 Kč**. The test must detect an intentional one-haléř error.
+- **Phone volume.** The `--volume` case loads 3,000 practice receipts over 250 working days. After disconnecting and reopening twice, expect one new sale. Excel should show 3,001 payment rows, 251 days and 996 manual checks totalling **1 700 300 Kč** in sales. This scenario sends nothing.

@@ -2,7 +2,7 @@
 
 The private trial accepts synthetic sales only. Use your own Cloudflare account, DNS zone and Access policies. The setup computer can stay offline after deployment. There is no connection to a production bank or tax endpoint. Neither development nor a successful local check publishes a site.
 
-For an existing installation use [the Czech Android guide](telefon.md#první-přihlášení-přes-google). Only an explicitly approved Google account can open the app. It needs no administrative permissions. [One-time setup](#one-time-owner-setup) is for a new site.
+For an existing installation use [the Android guide](telefon.md#first-google-sign-in). Only an explicitly approved Google account can open the app. It needs no administrative permissions. [One-time setup](#one-time-owner-setup) is for a new site.
 
 ## Local verification
 
