@@ -30,7 +30,9 @@ test('each compliance row has a primary source, code, test evidence and a human 
     const cells = row.split('|').slice(1, -1).map(cell => cell.trim());
     assert.equal(cells.length, 4, row);
     const [requirement, control, evidence, manual] = cells;
-    assert.ok(links(requirement).some(url => /^https:\/\/(eet|coi)\.gov\.cz\//.test(url)), requirement);
+    const sources = ['https://eet.gov.cz/', 'https://coi.gov.cz/',
+      'https://podpora.mojedane.gov.cz/cs/seznam-okruhu/elektronicka-evidence-trzeb-2-0/'];
+    assert.ok(links(requirement).some(url => sources.some(prefix => url.startsWith(prefix))), requirement);
     assert.ok(links(control).some(path => path.endsWith('.js')), control);
     assert.ok(links(evidence).some(path => /\.(?:test\.js|spec\.js|js|py)$/.test(path)), evidence);
     assert.ok(manual.length, requirement);
@@ -38,7 +40,8 @@ test('each compliance row has a primary source, code, test evidence and a human 
   }
   for (const path of ['register/settings.js', 'app/sell.js', 'register/payment-time.js', 'reporting/soap.js',
     'app/money.js', 'register/journal.js', 'reporting/transport.js', 'reporting/ledger.js', 'register/channel.js',
-    'app/share.js', 'register/period.js']) {
+    'app/share.js', 'register/period.js', 'register/reconciliation.js', 'cloudflare/register/audit.js',
+    'cloudflare/register/signer.js', 'cloudflare/register/renewal.js']) {
     assert.ok(references.has('../' + path), 'Missing evidence for ' + path);
   }
   for (const file of ['compliance.md', 'rehearsal.md']) {
