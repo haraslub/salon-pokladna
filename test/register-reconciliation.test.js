@@ -78,12 +78,16 @@ test('a reply lost between signer and register reuses the saved POK without anot
   const storage = JSON.stringify(other.sql('SELECT * FROM confirmation'));
   const replay = privateStore().claim(requests[0], { id: randomUUID(), sent: at, first: false, check: false }, at);
   assert.ok(!storage.includes(replay.pok) && !storage.includes(String(at)));
+  advance(15000);
+  await audit().scan(compare);
+  assert.equal(JSON.parse(audit().state().summary).accepted, 0);
+  assert.equal(audit().review(), false);
   advance(5000);
   await book.ledger.drain();
   assert.equal(book.state(1).pok, replay.pok);
   assert.equal(book.state(1).attempts, 2);
   assert.equal(requests.length, 1);
-  advance(minute);
+  advance(720 * minute);
   await audit().scan(compare);
   assert.equal(JSON.parse(audit().state().summary).accepted, 1);
   const otherSale = { ...requests[0], sequence: 2 };
@@ -106,6 +110,12 @@ for (const [label, changeData] of [
   }],
   ['equal and opposite discrepancies', ({ db }) => db.sql('UPDATE sale SET cents=cents+(CASE WHEN sequence=1 THEN 100 ELSE -100 END) WHERE sequence<=2')],
   ['missing attempt', ({ db }) => db.sql('DELETE FROM attempt WHERE sequence=2')],
+  ['attempt and confirmation replaced by an apparently unsent record', ({ db }) => {
+    db.sql('DELETE FROM attempt WHERE sequence=2');
+    db.sql("UPDATE sale SET status='waiting',attempts=0,due=?,pok=NULL,received=NULL WHERE sequence=2", at);
+  }],
+  ['a confirmed entry given a new retry time', ({ db }) => db.sql('UPDATE sale SET due=? WHERE sequence=2', at)],
+  ['a second service losing its submission record', ({ other }) => other.sql('DELETE FROM submitted WHERE sequence=2')],
   ['missing signer confirmation', ({ other }) => other.sql('DELETE FROM confirmation WHERE sequence=2')],
   ['a changed, plausible POK', ({ db }) => db.sql('UPDATE sale SET pok=? WHERE sequence=2', accepted().pok)],
   ['duplicated POK', ({ db }) => db.sql('UPDATE sale SET pok=(SELECT pok FROM sale WHERE sequence=1) WHERE sequence=2')],
@@ -126,6 +136,49 @@ for (const [label, changeData] of [
     if (label === 'two missing tails') assert.throws(() => book.append([{ ...purchase, id: 3 }]), Conflict);
   });
 }
+
+test('waiting and sending must preserve a retry time and a valid transmission lease', async t => {
+  const { db, book, advance, audit, compare } = setup(t);
+  book.append([purchase]);
+  advance(minute);
+  await audit().scan(compare);
+  assert.equal(JSON.parse(audit().state().summary).accepted, 0);
+  db.sql('UPDATE sale SET due=NULL');
+  advance(720 * minute);
+  await audit().scan(compare);
+  assert.equal(audit().review(), true);
+  db.sql('UPDATE sale SET due=?', at);
+  const job = book.ledger.claim(register, 1);
+  advance(5 * minute);
+  await audit().scan(compare);
+  assert.equal(audit().review(), false);
+  db.sql('UPDATE sale SET active=?', randomUUID());
+  advance(720 * minute);
+  await audit().scan(compare);
+  assert.equal(audit().review(), true);
+  db.sql('UPDATE sale SET active=?', job.attempt.id);
+  await book.ledger.drain();
+  advance(5 * minute);
+  await audit().scan(compare);
+  assert.equal(audit().review(), false);
+  assert.equal(JSON.parse(audit().state().summary).accepted, 1);
+});
+
+test('a concurrent service claim retries the comparison without a mismatch or a repeated sale', async t => {
+  const { book, advance, audit, compare, requests, alert } = setup(t);
+  book.append([purchase]);
+  advance(minute);
+  await audit().scan(async (rows, high) => {
+    await book.ledger.drain();
+    return compare(rows, high);
+  });
+  assert.equal(audit().review(), false);
+  assert.deepEqual(alert(), []);
+  advance(minute);
+  await audit().scan(compare);
+  assert.equal(JSON.parse(audit().state().summary).accepted, 1);
+  assert.equal(requests.length, 1);
+});
 
 test('a large scan resumes by page, prioritises payment progress and revisits a changing snapshot', async t => {
   const { insert, book, advance, audit, compare, alert } = setup(t);

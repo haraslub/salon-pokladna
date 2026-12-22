@@ -61,6 +61,24 @@ export class Reconciliation {
       this.now() - 15 * minute).length) this.alert('reporting');
   }
 
+  checkAttempts(sale, result) {
+    const [row] = this.sql(`SELECT s.status,s.due,s.active,s.pok,s.received,COUNT(a.id) AS n,
+      COUNT(*) FILTER (WHERE a.status='accepted') AS ok,
+      COUNT(*) FILTER (WHERE a.status=s.status AND (s.active IS NULL OR a.id=s.active)) AS matching
+      FROM sale s LEFT JOIN attempt a ON a.register=s.register AND a.sequence=s.sequence
+      WHERE s.register=? AND s.sequence=? GROUP BY s.register,s.sequence`, sale.register, sale.sequence);
+    const { status, active, due, ok, n, matching } = row;
+    ensure(status === (result.status === 'blocked' ? 'waiting' : result.status));
+    ensure(n === result.attempts && (ok > 0) === (status === 'accepted'));
+    // A rejected attempt can be manually released back to waiting.
+    // A transmission lease, by contrast, must name the in-flight attempt.
+    ensure(status === 'waiting' || matching > 0);
+    ensure(status === 'sending' ? !!active : active === null);
+    ensure(['waiting', 'sending', 'retry'].includes(status) ?
+      Number.isSafeInteger(due) && due > 0 && due <= this.now() + followUp : due === null);
+    ensure(status === 'accepted' || (row.pok === null && row.received === null));
+  }
+
   page(progress) {
     const { register, stage } = this.book.config;
     const { after, through } = progress;
@@ -78,14 +96,14 @@ export class Reconciliation {
         register, sale.parent, entry.id).map(item => this.book.readEntry(item.sequence)) : [];
       const cents = recount(entry, original, earlier);
       ensure(cents === sale.cents && Number.isSafeInteger(progress.net += cents));
-      const [attempts] = this.sql("SELECT COUNT(*) AS n,COUNT(*) FILTER (WHERE status='accepted') AS ok FROM attempt WHERE register=? AND sequence=?",
-        register, entry.id);
-      ensure(attempts.n === status.attempts && (attempts.ok > 0) === (status.status === 'accepted'));
+      this.checkAttempts(sale, status);
       if (status.status === 'accepted') {
         const { pok, received, warnings } = status;
         confirmations.push({ sale, pok, received, warnings });
         progress.accepted++;
         ensure(Number.isSafeInteger(progress.confirmed += cents));
+      } else {
+        confirmations.push({ sale, pending: status.attempts ? status.status : 'unsubmitted' });
       }
     }
     return confirmations;
@@ -121,10 +139,11 @@ export class Reconciliation {
       const rows = this.page(progress);
       let matched;
       try { matched = await compare(rows, high); } catch { /* retry below */ }
-      if (matched == null || (matched === false && this.book.count() !== high)) {
+      const revision = this.sql('SELECT revision FROM report_version WHERE id=1')[0].revision;
+      if (matched == null || (matched === false && (this.book.count() !== high || revision !== progress.version))) {
         // Old deployment, transport failure or new receipt crossing the
         // service boundary. A communication failure proves no discrepancy.
-        this.sql('UPDATE reconciliation SET due=? WHERE id=1', this.now() + minute);
+        this.sql('UPDATE reconciliation SET due=?,progress=NULL WHERE id=1', this.now() + minute);
         if (matched == null) this.alert('reconciliation');
         return;
       }
