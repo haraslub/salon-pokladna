@@ -33,7 +33,7 @@ try {
   assert.ok(!release.routes && !release.route);
   const get = (path, headers) => mf.dispatchFetch(origin + path, { headers, redirect: 'manual' });
   for (const path of ['/', '/phone.js', '/api/report', '/api/history', '/api/archive', '/api/confirmations',
-    '/api/readiness', '/session', '/sw.js', '/signin']) {
+    '/api/readiness', '/api/operations', '/api/backup-failed', '/session', '/sw.js', '/signin']) {
     assert.equal((await get(path)).status, 403);
   }
   for (const change of [{ email: 'unknown@example.invalid' }, { audience: 'another' }, { expiry: -5 }]) {
@@ -58,6 +58,12 @@ try {
   assert.equal(opened.catalogue.favourites.length, 3);
   assert.equal(service.requests.length, 0);
   const second = { 'x-salon-device': token() };
+  await call('operations', { register }, 423, second);
+  await call('backup-failed', { register }, 423, second);
+  const health = await call('operations', { register });
+  assert.equal(health.alerts, 'off');
+  assert.equal(health.renewal, 'manual');
+  assert.equal(health.review, false);
   await call('open', { join: true }, 423, second);
   await call('history', { register, after: 0 }, 423, second);
   const original = {

@@ -12,7 +12,7 @@ const stage = SALON_RELEASE;
 const endpoints = new Map([
   ['/api/open', 64], ['/api/history', 128], ['/api/confirmations', 128], ['/api/report', 128 * 1024],
   ['/api/book', 512 * 1024], ['/api/resume', 256], ['/api/archive', 256], ['/api/readiness', 64],
-  ['/api/backup-failed', 64]
+  ['/api/backup-failed', 64], ['/api/operations', 64]
 ]);
 const offline = status => ({ status, body: { error: 'Unavailable' } });
 const ok = body => ({ status: 200, body });
@@ -37,13 +37,17 @@ export class SalonRegister extends DurableObject {
     this.audit = new Reconciliation(this.store);
   }
 
-  async condition() {
+  async condition(details) {
     const { channel, config } = this.store;
     if (!config.armed) return 'closed';
     if (!validPeriod(stage, Date.now())) return 'period';
     try {
-      const { condition, expires } = await this.env.FISCAL.readiness(config.reference);
+      const { condition, expires, renewal, alerts } = await this.env.FISCAL.readiness(config.reference);
       if (!Number.isSafeInteger(expires) || expires <= Date.now()) return 'certificate';
+      if (details) {
+        if (['review', 'manual', 'automatic', 'working'].includes(renewal)) details.renewal = renewal;
+        if (['retry', 'waiting', 'sent', 'off'].includes(alerts)) details.alerts = alerts;
+      }
       channel.expires = expires;
       return condition === 'ready' || condition === 'connection' ? condition : 'certificate';
     } catch { return 'connection'; }
@@ -51,14 +55,15 @@ export class SalonRegister extends DurableObject {
 
   async inspect() {
     const { channel, config } = this.store;
-    const condition = await this.phoneCondition();
-    return { stage, condition, now: Date.now(), expires: channel?.expires ?? 0,
+    const details = {};
+    const condition = await this.phoneCondition(details);
+    return { stage, condition, renewal: details.renewal, now: Date.now(), expires: channel?.expires ?? 0,
       register: config.register, seller: config.seller, iban: config.iban,
       generation: config.generation, count: this.store.count(), ...this.store.book() };
   }
 
-  async phoneCondition() {
-    const condition = await this.condition();
+  async phoneCondition(details) {
+    const condition = await this.condition(details);
     return this.audit.review() && ['ready', 'connection'].includes(condition) ? 'review' : condition;
   }
 
@@ -93,7 +98,6 @@ export class SalonRegister extends DurableObject {
         if (condition === 'ready') await ledger.deliver(config.register, sequence);
       }
       const result = this.store.state(sequence);
-      if (result.status === 'rejected' || result.warnings.length) this.audit.alert('reporting');
       if (condition && condition !== 'ready' && !['accepted', 'rejected'].includes(result.status)) {
         result.hold = condition;
       }
@@ -119,6 +123,14 @@ export class SalonRegister extends DurableObject {
         return ok({ register: config.register, generation: config.generation, condition: await this.phoneCondition(),
           expires: this.store.channel?.expires ?? 0, now: Date.now() });
       }
+      if (path === '/api/operations' && exact(input, ['register'])) {
+        const details = {};
+        const condition = await this.phoneCondition(details);
+        const { summary, problem } = this.audit.state();
+        const last = summary && JSON.parse(summary);
+        const checked = last && { at: last.at, through: last.through, changed: last.changed };
+        return ok({ ...details, condition, checked, review: Boolean(problem) });
+      }
       if (path === '/api/history' && exact(input, ['register', 'after'])) {
         return ok(this.store.history(input.after));
       }
@@ -132,11 +144,12 @@ export class SalonRegister extends DurableObject {
       if (path === '/api/book' && (exact(input, bookFields) || exact(input, [...bookFields, 'offset']))) {
         return ok(this.store.saveBook(input));
       }
-      if (!this.store.open()) throw new NotOpen();
       if (path === '/api/backup-failed' && exact(input, ['register'])) {
+        if (!this.store.open()) return ok({ recorded: false });
         await this.issue('backup');
         return ok({ recorded: true });
       }
+      if (!this.store.open()) throw new NotOpen();
       if (path === '/api/report' && exact(input, ['register', 'entries'])) {
         // Arm before the write in case the browser or isolate disappears.
         await this.arm(Date.now() + 31000);

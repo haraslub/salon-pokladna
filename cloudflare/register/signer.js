@@ -61,6 +61,15 @@ export class SigningOffice extends DurableObject {
     return this.active.channel;
   }
 
+  #status(channel) {
+    const state = this.store.read().state;
+    const { automatic } = this.owner;
+    const help = renewalNotice(state, Date.now(), automatic) === 'renewal' ||
+      (channel.expires < channel.certificateExpiry && channel.expires - Date.now() <= 30 * day);
+    const renewal = help ? 'review' : !automatic ? 'manual' : state.phase === 'idle' ? 'automatic' : 'working';
+    return { expires: channel.expires, renewal, alerts: this.alerts.status() };
+  }
+
   async #arm(when) {
     await this.ctx.storage.setAlarm(when);
   }
@@ -91,13 +100,13 @@ export class SigningOffice extends DurableObject {
       channel = this.#current();
       if (!channel.usable()) throw new Revoked();
       await channel.ready();
-      return { condition: 'ready', expires: channel.expires };
+      return { condition: 'ready', ...this.#status(channel) };
     } catch (error) {
       if (!channel || error instanceof Revoked) {
         this.alerts.record('certificate');
         return unavailable();
       }
-      return { condition: 'connection', expires: channel.expires };
+      return { condition: 'connection', ...this.#status(channel) };
     } finally { await this.#schedule(); }
   }
 
@@ -135,6 +144,7 @@ export class SigningOffice extends DurableObject {
 
   async alarm() {
     if (!this.owner || !validPeriod(stage, Date.now()) || !this.store.active()) return;
+    if (!this.owner.automatic && this.env.ALERT_URL === 'off') return;
     // Keep a wakeup even if execution stops during external I/O.
     await this.#arm(Date.now() + 300000);
     try {
@@ -149,6 +159,12 @@ export class SigningOffice extends DurableObject {
       });
       const notice = renewalNotice(this.store.read().state, Date.now(), automatic);
       if (notice) this.alerts.record(notice);
+      try {
+        const channel = this.#current();
+        if (channel.expires < channel.certificateExpiry && channel.expires - Date.now() <= 30 * day) {
+          this.alerts.record('expiry');
+        }
+      } catch { this.alerts.record('certificate'); }
       await this.alerts.send();
     } finally { await this.#schedule(true); }
   }

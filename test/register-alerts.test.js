@@ -47,7 +47,7 @@ test('only fixed messages can leave the queue, with no arbitrary text, identifie
   for (const { ok, body } of sent) {
     assert.ok(ok);
     assert.deepEqual(Object.keys(body), ['text']);
-    assert.match(body.text, /^Salon rehearsal · [a-zA-Z .+]+$/);
+    assert.match(body.text, /^Salon rehearsal · [a-zA-Z .+,]+$/);
   }
   assert.equal(alert.next(), null);
   assert.ok(!JSON.stringify(sql('SELECT * FROM notification')).includes(endpoint));

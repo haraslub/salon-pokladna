@@ -121,7 +121,7 @@ for (const [label, changeData] of [
     advance(minute);
     await audit().scan(compare);
     assert.ok(audit().review());
-    assert.deepEqual(alert(), ['reconciliation']);
+    assert.ok(alert().includes('reconciliation'));
     assert.equal(requests.length, 3);
     if (label === 'two missing tails') assert.throws(() => book.append([{ ...purchase, id: 3 }]), Conflict);
   });

@@ -21,6 +21,10 @@ export class Reconciliation {
     this.sql('CREATE TABLE IF NOT EXISTS reconciliation (id INTEGER PRIMARY KEY CHECK(id=1), due INTEGER NOT NULL, progress TEXT, summary TEXT, problem INTEGER NOT NULL)');
     this.sql('INSERT OR IGNORE INTO reconciliation VALUES(1,?,NULL,NULL,0)', this.now() + 15000);
     this.sql('CREATE TABLE IF NOT EXISTS pending_alert (code TEXT PRIMARY KEY, due INTEGER NOT NULL)');
+    // Persist the signal with the decision, including alarm-driven retries.
+    this.sql(`CREATE TRIGGER IF NOT EXISTS needs_attention AFTER UPDATE ON sale
+      WHEN NEW.status='rejected' OR (NEW.status='accepted' AND NEW.warnings!='[]')
+      BEGIN INSERT OR IGNORE INTO pending_alert VALUES('reporting',0); END`);
   }
 
   alert(code) {

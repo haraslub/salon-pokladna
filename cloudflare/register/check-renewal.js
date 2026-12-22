@@ -67,6 +67,7 @@ try {
   assert.ok(!env.CERTIFICATE && !env.SIGNING_KEY && !env.VAULT_KEY && !env.ALERT_URL);
   const opened = await call('open', { join: true });
   assert.equal(opened.condition, 'ready');
+  assert.equal(opened.renewal, 'automatic');
   assert.equal(opened.expires, Date.parse(original.validTo));
   const { register } = opened;
   const sale = id => {
@@ -111,5 +112,17 @@ try {
   assert.ok(messages.every(s => !s.includes('forbidden') && !s.includes(register) && !s.includes('800')));
   assert.equal(messages.length, 3);
   assert.equal(operations.length, 4);
+  let health;
+  for (let i = 0; i < 36; i++) {
+    health = await call('operations', { register });
+    if (health.checked) break;
+    await wait(500);
+  }
+  assert.ok(health.checked && health.checked.through >= 1);
+  assert.equal(health.review, false);
+  assert.equal(health.renewal, 'automatic');
+  assert.equal(health.alerts, 'sent');
+  assert.ok(!Object.hasOwn(health.checked, 'net'));
+  assert.equal(messages.length, 3);
   console.log('Isolated signer · unattended renewal, durable switch, restart, delivery and original confirmation passed.');
 } finally { await test.close(); }

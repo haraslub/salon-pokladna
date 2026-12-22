@@ -381,6 +381,14 @@ async function journey() {
   await tap('Zpět k prodeji');
   await tap('Nastavení');
   await tap('Správa');
+  await tap('Diagnostika');
+  await visible('Kontrola evidence');
+  await visible('Certifikát obnovuje správce.');
+  await visible('Zprávy správci jsou vypnuté.');
+  const preview = await page.locator('#support-preview').innerText();
+  assert.ok(!preview.includes('Kontrola evidence') && !preview.includes('Zprávy správci'));
+  await inspect('operations');
+  await tap('Zpět');
   await tap('Záloha dat');
   await inspect('archive');
   const copy = await downloaded('Stáhnout zálohu');

@@ -1,7 +1,7 @@
 // Deliberately fixed messages. No arbitrary text from a phone, certificate
 // authority, exception, transaction or Access identity reaches the webhook.
 const messages = Object.freeze({
-  reporting: 'Check pending or rejected EET reports. Do not enter a sale twice.',
+  reporting: 'Check pending reports, rejections or EET warnings. Do not enter a sale twice.',
   reconciliation: 'Receipt reconciliation needs review. Preserve the journal and backups.',
   backup: 'A backup or register sync failed. Check the phone and verify a fresh backup.',
   renewal: 'Certificate renewal needs review. Check DIS+ before requesting another certificate.',
@@ -24,7 +24,7 @@ export function alertDestination(value) {
 
 const hour = 3600000;
 export function notifications(sql, stage, url, now = Date.now, request = fetch) {
-  if (url === 'off') return { record() {}, next: () => null, async send() {} };
+  if (url === 'off') return { record() {}, next: () => null, status: () => 'off', async send() {} };
   if (!alertDestination(url)) throw new Error('Invalid notification destination');
   sql('CREATE TABLE IF NOT EXISTS notification (code TEXT PRIMARY KEY, due INTEGER, failures INTEGER NOT NULL, quiet INTEGER NOT NULL)');
   return {
@@ -40,6 +40,11 @@ export function notifications(sql, stage, url, now = Date.now, request = fetch) 
     },
     next() {
       return sql('SELECT MIN(due) AS due FROM notification')[0].due;
+    },
+    status() {
+      if (sql('SELECT 1 FROM notification WHERE failures>0 LIMIT 1').length) return 'retry';
+      if (sql('SELECT 1 FROM notification WHERE due IS NOT NULL LIMIT 1').length) return 'waiting';
+      return sql("SELECT 1 FROM notification WHERE code='enabled' AND quiet>0").length ? 'sent' : 'waiting';
     },
     async send() {
       const row = sql('SELECT * FROM notification WHERE due<=? ORDER BY due,code LIMIT 1', now())[0];
