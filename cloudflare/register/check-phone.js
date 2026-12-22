@@ -245,7 +245,7 @@ async function journey() {
     active.PRICES = JSON.stringify({ items: [], favourites: [], nextItem: 1 });
     active.SALON_GATE = activation(active);
   }
-  await suite.change({ ...active, SALON_GATE: 'closed', SIGNING_KEY: 'unconfigured', CERTIFICATE: 'unconfigured' });
+  await suite.change({ ...active, SALON_GATE: 'closed' });
   await newPhone();
   await visible('Vítejte v Salonu');
   await inspect('welcome');
@@ -402,7 +402,7 @@ async function journey() {
   await visible(confirmed);
   await tap('Účtenky');
   await visible('2 200 Kč');
-  await suite.change({ SALON_GATE: 'closed', SIGNING_KEY: 'unconfigured' });
+  await suite.change({ SALON_GATE: 'closed' });
   await page.reload();
   await visible('Pokladna je pozastavená. Zavolejte podpoře.');
   await inspect('paused');

@@ -16,7 +16,8 @@ async function call(path, body, status = 200, extra) {
     assert.match(reply.headers.get('cache-control'), /no-store/);
     const value = await reply.text();
     for (const name of ['ACCESS_USERS', 'RECOVERY_KEY', 'SIGNING_KEY', 'CERTIFICATE', 'SALON_GATE']) {
-      assert.ok(env[name] === 'closed' || !value.includes(env[name]), 'Unexpected binding in ' + path);
+      const binding = env[name] ?? test.privateEnv[name];
+      assert.ok(binding && (binding === 'closed' || !value.includes(binding)), 'Unexpected binding in ' + path);
     }
     assert.ok(!value.includes('CZ00000000'));
     return JSON.parse(value);

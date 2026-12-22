@@ -12,6 +12,7 @@ import { checkConfig, operate, permission } from './control.js';
 import { fromOwner } from './certificate.js';
 import { kit, menu, ownerPath, privateFile, saveKit, unlockKit } from './kit.js';
 import { recover } from './recovery.js';
+import { alertDestination } from '../../register/alerts.js';
 
 const help = [
   'Salon · pouze pro správce na soukromém počítači',
@@ -66,14 +67,36 @@ async function preflight(stage) {
       WRANGLER_HIDE_BANNER: 'true', WRANGLER_WRITE_LOGS: 'false' } };
   try {
     await run(process.execPath, ['register/build.js'], opts);
+    await run('./node_modules/.bin/wrangler', ['deploy', '--dry-run', '--config', 'register/sign-' + stage + '.jsonc',
+      '--no-autoconfig', '--outdir', 'dist/' + stage + '/signer'], opts);
     await run('./node_modules/.bin/wrangler', ['deploy', '--dry-run', '--config', 'register/' + stage + '.jsonc',
       '--no-autoconfig', '--outdir', 'dist/' + stage + '/worker'], opts);
     await run(process.execPath, ['register/check.js', '--' + stage], opts);
+    if (stage === 'live') await run(process.execPath, ['register/check-renewal.js'], opts);
   } catch { throw new SetupError('Místní kontrola se nezdařila. Spusťte npm run test:register.'); }
+}
+
+export async function preferences(stage, ask, info) {
+  const alert = await ask('Soukromá HTTPS adresa pro zprávy správci, nebo Enter bez upozornění') || 'off';
+  if (alert !== 'off') {
+    if (!alertDestination(alert)) throw new SetupError('Zkontrolujte adresu pro upozornění.');
+    info('Služba odešle zkušební zprávu a upozornění bez částek a osobních údajů. Ověřte příjem.');
+    await permission(ask, 'UPOZORNENI');
+  }
+  let automatic = false;
+  if (stage === 'live') {
+    info('Automatická obnova použije platný certifikát u CA EET 21 dnů před koncem platnosti.');
+    info('Bez ní si s předstihem obstarejte nový certifikát v DIS+.');
+    const reply = await ask('Se souhlasem vlastnice napište OBNOVOVAT nebo Enter pro ruční obnovu');
+    if (reply && reply !== 'OBNOVOVAT') throw new SetupError('Zastaveno před změnou.');
+    automatic = reply === 'OBNOVOVAT';
+  }
+  return { alert, automatic };
 }
 
 async function run(stage, action, ask, info) {
   checkConfig(stage, JSON.parse(await readFile(new URL(stage + '.jsonc', import.meta.url))));
+  checkConfig(stage, JSON.parse(await readFile(new URL('sign-' + stage + '.jsonc', import.meta.url))), true);
   info('Skryté zadávání. Žádné údaje neposílejte do chatu. Zrušení pomocí Ctrl+C.');
   if (action === 'prepare') {
     const data = await collect(stage, ask, info, await loadSite());
@@ -105,14 +128,17 @@ async function run(stage, action, ask, info) {
         timeZone: 'Europe/Prague' }).format(channel.expires) + '. Nic nebylo odesláno do EET.');
     return;
   }
-  if (action === 'install') {
+  if (action === 'install' || action === 'enable') {
     info('Nejdřív prověřím vydání s místní napodobeninou úřadu.');
     await preflight(stage);
   }
   info('Použijte dočasný token omezený na vlastní účet a doménu. Po skončení jej zrušte.');
-  if (action === 'install') info(tokenTemplate().replace('private+trial', 'private+register'));
+  if (action === 'install') {
+    info(tokenTemplate().replace('private+trial', 'private+register'));
+    info('Přidejte také Account Settings → Read pro kontrolu dvoufázového ověření.');
+  }
   const token = await ask('Dočasný token API Cloudflare');
-  await operate(action, data, { token, ask, info, async save(next) {
+  await operate(action, data, { token, ask, info, preferences, async save(next) {
     encrypted = await saveKit(next, passphrase, encrypted);
   } });
 }

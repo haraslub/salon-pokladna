@@ -1,11 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { allowed, bodyText, policy, response, staticAsset } from '../session.js';
-import { settings, material } from '../../register/settings.js';
+import { settings } from '../../register/settings.js';
 import { validPeriod } from '../../register/period.js';
-import { registerChannel } from '../../register/channel.js';
 import { Cashbook, DifferentPhone, NotOpen } from '../../register/journal.js';
 import { AwaitingRecord, InvalidSale, Conflict } from '../../reporting/ledger.js';
-import { Revoked } from '../../register/lists.js';
 
 // The build injects one literal. Neither a route nor an environment
 // binding can repurpose a compiled rehearsal release.
@@ -29,8 +27,10 @@ export class SalonRegister extends DurableObject {
     };
     // A replacement certificate must be usable by the same journal.
     // The operator retains read access during renewal.
-    let channel;
-    try { channel = registerChannel(config, material(env)); } catch { channel = null; }
+    const channel = {
+      expires: 0,
+      send: (sale, attempt) => env.FISCAL.submit(config.reference, sale, attempt)
+    };
     this.store = new Cashbook(storage, config, channel);
   }
 
@@ -38,10 +38,12 @@ export class SalonRegister extends DurableObject {
     const { channel, config } = this.store;
     if (!config.armed) return 'closed';
     if (!validPeriod(stage, Date.now())) return 'period';
-    if (!channel?.usable()) return 'certificate';
-    try { await channel.ready(); }
-    catch (error) { return error instanceof Revoked ? 'certificate' : 'connection'; }
-    return 'ready';
+    try {
+      const { condition, expires } = await this.env.FISCAL.readiness(config.reference);
+      if (!Number.isSafeInteger(expires) || expires <= Date.now()) return 'certificate';
+      channel.expires = expires;
+      return condition === 'ready' || condition === 'connection' ? condition : 'certificate';
+    } catch { return 'connection'; }
   }
 
   async inspect() {
@@ -61,7 +63,7 @@ export class SalonRegister extends DurableObject {
     if (!this.store.open()) return;
     const job = this.store.ledger.next();
     if (!job) return;
-    const delay = !this.store.channel?.usable() || condition === 'certificate' ? 300000 :
+    const delay = condition === 'certificate' ? 300000 :
       condition === 'connection' ? 15000 : 1000;
     await this.arm(Math.max(Date.now() + delay, job.due));
   }

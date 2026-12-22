@@ -11,6 +11,7 @@ from cryptography.x509.oid import NameOID as Name, ObjectIdentifier as Oid
 
 now = dt.datetime.fromtimestamp(int(sys.argv[1]) / 1000, tz=dt.timezone.utc)
 hour = dt.timedelta(hours=1)
+renewal = sys.argv[2:] == ["renewal"]
 country = (Name.COUNTRY_NAME, "CZ")
 authorities = {}
 out = {}
@@ -27,7 +28,8 @@ def issue(name, cn, issuer=None, ca=False, fields=(), policy=None, expired=False
             .issuer_name(parent.subject if issuer else subject)
             .public_key(key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(now - 48 * hour)
-            .not_valid_after(now + (-1 if expired else 24 * 366) * hour)
+            .not_valid_after(now + (-1 if expired else 24 * (
+                730 if ca else 18 if renewal and name == "cash" else 366)) * hour)
             .add_extension(x509.BasicConstraints(ca=ca, path_length=None), True)
             .add_extension(x509.KeyUsage(not ca, not ca, False, False, False,
                                          ca, ca, False, False), True))
@@ -62,6 +64,25 @@ register, key = authorities["cash"]
 out["p12"] = binary(pkcs12.serialize_key_and_certificates(
     b"LOCAL ONLY", key, register, None, ser.BestAvailableEncryption(b"fixture")))
 
+if renewal:
+    # Exercise the legacy PFX container returned by the certificate service.
+    cert, key = authorities["renewed"]
+    password = b"Test9aB1"
+    container = (ser.PrivateFormat.PKCS12.encryption_builder().kdf_rounds(2000)
+                 .key_cert_algorithm(pkcs12.PBES.PBESv1SHA1And3KeyTripleDESCBC)
+                 .hmac_hash(hashes.SHA1()).build(password))
+    out["replacement"] = {
+        "pkcs12": binary(pkcs12.serialize_key_and_certificates(
+            b"LOCAL ONLY", key, cert, [authorities[name][0] for name in
+                                     ("cashIssuer", "cashRoot")], container)),
+        "password": password.decode("ascii"),
+        "certificate": {
+            "sn": str(cert.serial_number), "state": "VALID",
+            "validFrom": (now - 48 * hour).replace(microsecond=0).isoformat(" "),
+            "validTo": (now + 24 * 366 * hour).replace(microsecond=0).isoformat()
+        }
+    }
+
 def crl(name, revoked=None, stale=False):
     cert, key = authorities[name]
     builder = (x509.CertificateRevocationListBuilder().issuer_name(cert.subject)
@@ -79,5 +100,6 @@ for name in ("cashRoot", "cashIssuer", "replyRoot", "replyIssuer"):
     out[name + "List"] = crl(name)
 out["stale"] = crl("cashIssuer", stale=True)
 out["cashRevoked"] = crl("cashIssuer", "cash")
+out["renewedRevoked"] = crl("cashIssuer", "renewed")
 out["replyRevoked"] = crl("replyIssuer", "reply")
 print(json.dumps(out))

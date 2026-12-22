@@ -24,8 +24,7 @@ function setup() {
     SALON_HOST: 'pokladna-salon.example.invalid', ACCESS_USERS: 'test@example.invalid',
     ACCESS_TEAM: 'example-team', ACCESS_AUD: 'a'.repeat(64), REGISTER: JSON.stringify(privateValues),
     PRICES: JSON.stringify({ items, favourites, nextItem }), PHONE_GENERATION: '1',
-    RECOVERY_KEY: randomBytes(32).toString('hex'), SIGNING_KEY: 'test-only', CERTIFICATE: 'test-only',
-    CASH_ROOT: 'fixture', CASH_ISSUER: 'fixture', REPLY_ROOT: 'fixture', REPLY_ISSUER: 'fixture'
+    RECOVERY_KEY: randomBytes(32).toString('hex'), SIGNER_REF: 'a'.repeat(64)
   };
   return { ...env, SALON_GATE: activation(env) };
 }
@@ -39,7 +38,7 @@ test('operator, private host, stage and settings must agree before the register 
     assert.throws(() => settings('live', { ...env, ...change }));
   }
   assert.throws(() => settings('rehearsal', env));
-  for (const change of [{ SALON_GATE: 'closed' }, { PHONE_GENERATION: '2' }, { CERTIFICATE: 'changed' }]) {
+  for (const change of [{ SALON_GATE: 'closed' }, { PHONE_GENERATION: '2' }, { SIGNER_REF: 'b'.repeat(64) }]) {
     assert.equal(settings('live', { ...env, ...change }).armed, false);
   }
 });
@@ -72,7 +71,7 @@ test('one encrypted receipt per number, exact replay, no changing amount, item o
   assert.throws(() => book.append([{ ...entry, lines: [{ ...entry.lines[0], name: 'Changed' }] }]), Conflict);
   const stored = JSON.stringify(db.sql('SELECT * FROM receipt'));
   assert.ok(!stored.includes(entry.lines[0].name) && !stored.includes(token));
-  const later = open({ CERTIFICATE: 'renewed' });
+  const later = open({ SIGNER_REF: 'c'.repeat(64) });
   assert.deepEqual(later.history(0).entries, [entry]);
   const { register } = config;
   assert.equal(later.ledger.find(register, 1).cents, 80000);

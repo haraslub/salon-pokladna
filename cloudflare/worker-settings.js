@@ -50,10 +50,16 @@ export function firstDeployment(token) {
 export function registerDeployment(stage, token) {
   if (!['live', 'rehearsal'].includes(stage) || !token) throw new SetupError('Select a dedicated register.');
   const destination = ['--name', 'salon-eet-' + stage, '--config', 'register/' + stage + '.jsonc'];
+  const signer = ['--name', 'salon-sign-' + stage, '--config', 'register/sign-' + stage + '.jsonc'];
+  const binding = target => (account, values) => invoke(account,
+    values ? ['secret', 'bulk'] : ['secret', 'list', '--format', 'json'], values, token, target);
   return {
-    deploy: account => invoke(account, ['deploy', '--no-autoconfig'], undefined, token, destination),
-    secrets: (account, values) => invoke(account,
-      values ? ['secret', 'bulk'] : ['secret', 'list', '--format', 'json'], values, token, destination)
+    async deploy(account) {
+      await invoke(account, ['deploy', '--no-autoconfig'], undefined, token, signer);
+      await invoke(account, ['deploy', '--no-autoconfig'], undefined, token, destination);
+    },
+    secrets: binding(destination),
+    signerSecrets: binding(signer)
   };
 }
 

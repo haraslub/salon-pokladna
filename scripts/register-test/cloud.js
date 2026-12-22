@@ -5,7 +5,14 @@ export function fakeCloud(site, workerName, key) {
   const zone = 'b'.repeat(32);
   const provider = 'c'.repeat(32);
   const writes = [], reads = [], messages = [];
+  const signer = workerName.replace('salon-eet-', 'salon-sign-');
   const current = {
+    enforcement: true, members: [{ status: 'accepted', user: { two_factor_authentication_enabled: true },
+      roles: [{ name: 'Super Administrator - All Privileges' }] }],
+    signerValues: {}, signerPreview: { enabled: false, previews_enabled: false },
+    extra: [], metadata: { logpush: false, tail_consumers: [],
+      compatibility_flags: ['nodejs_compat', 'nodejs_compat_do_not_populate_process_env'] },
+    fiscal: { name: 'FISCAL', type: 'service', service: signer, entrypoint: 'FiscalService' },
     team: new URL(site.origin).hostname, apps: [], policies: [], domains: [], routes: [], dns: [], workers: [],
     values: {}, providers: [{ id: provider, type: 'google' }],
     subdomain: { enabled: false, previews_enabled: false }
@@ -39,6 +46,15 @@ export function fakeCloud(site, workerName, key) {
     }
     assert.equal(opts.method, 'GET');
     reads.push(pathname);
+    if (pathname === '/client/v4/accounts/' + account) return ok({ id: account, settings: { enforce_twofactor: current.enforcement } });
+    if (pathname === '/client/v4/accounts/' + account + '/members') return ok(current.members);
+    if (pathname === workers + 'scripts/' + signer + '/subdomain') return ok(current.signerPreview);
+    if (pathname === workers + 'scripts/' + signer + '/settings') return ok({ ...current.metadata, bindings: [
+      { type: 'durable_object_namespace', name: 'KEYSTORE', class_name: 'SigningOffice' }, ...current.extra,
+      ...Object.keys(current.signerValues).map(name => ({ name, type: 'secret_text' }))] });
+    if (pathname === workers + 'scripts/' + workerName + '/settings') return ok({ ...current.metadata, bindings: [
+      current.fiscal, { type: 'durable_object_namespace', name: 'REGISTER_DB', class_name: 'SalonRegister' },
+      ...Object.keys(current.values).map(name => ({ name, type: 'secret_text' }))] });
     if (pathname === '/client/v4/zones') {
       assert.equal(searchParams.get('name'), 'example.invalid');
       return ok([{ id: zone, name: 'example.invalid', status: 'active', account: { id: account } }]);
@@ -69,6 +85,13 @@ export function fakeCloud(site, workerName, key) {
       assert.equal(id, account);
       writes.push('deploy');
       current.workers.push({ id: workerName });
+      if (workerName !== 'salon-eet-playground') current.workers.push({ id: signer });
+    },
+    async signerSecrets(id, values) {
+      assert.equal(id, account);
+      if (!values) return Object.keys(current.signerValues);
+      writes.push('signer');
+      Object.assign(current.signerValues, values);
     },
     async secrets(id, values) {
       assert.equal(id, account);

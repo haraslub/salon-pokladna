@@ -1,0 +1,222 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { authorityCall } from '../cloudflare/register/authority.js';
+import { custody } from '../cloudflare/register/custody.js';
+import { day, expiry, idle, renew, renewalNotice } from '../cloudflare/register/renewal.js';
+import { unwrap } from '../cloudflare/register/unwrap.js';
+import { registerChannel } from '../register/channel.js';
+import { authorities } from '../register/pins.js';
+import { config, synthetic, simulator, localPins, material } from '../scripts/register-test/simulator.js';
+
+const at = Date.parse('2027-01-03T11:00:00Z');
+const data = synthetic(at, { renewal: true });
+const before = { ...authorities };
+Object.assign(authorities, localPins(data));
+after(() => Object.assign(authorities, before));
+const pair = { cert: data.cash, key: data.cashKey };
+const replacement = { cert: data.renewed, key: data.renewedKey };
+const id = randomUUID();
+const privateToken = () => randomBytes(32).toString('hex');
+const owner = { ...config, stage: 'live', register: 'SAL-0123456789AB', scope: privateToken(), reference: privateToken() };
+
+function setup(t, phase = 'idle') {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const sql = (query, ...values) => db.prepare(query).all(...values);
+  const key = privateToken();
+  const open = () => custody(sql, owner, key);
+  const store = open();
+  assert.equal(store.active(), false);
+  store.initialize(pair);
+  assert.equal(open().active(), true);
+  const server = simulator(data);
+  t.mock.method(globalThis, 'fetch', server.fetch);
+  const calls = [];
+  let time = at;
+  const state = () => open().read().state;
+  if (phase !== 'idle') store.save({ ...state(), id, started: time, phase });
+  const step = (reply, options = {}) => renew(state(), {
+    stage: 'live', automatic: true, now: () => time, save: next => open().save(next),
+    validate: candidate => registerChannel(owner, { ...material(data), ...candidate }, () => time).ready(),
+    call: async (current, operation, requestId) => {
+      calls.push(operation);
+      assert.ok(current.cert === pair.cert && current.key === pair.key);
+      assert.equal(requestId, operation === 'renew' ? null : id);
+      if (reply instanceof Error) throw reply;
+      return reply;
+    }, ...options
+  });
+  const advance = () => { time = Math.max(time, state().due); };
+  return { sql, key, open, store, state, step, advance, server, calls };
+}
+
+test('CA protocol binds the request ID, response type, bounds, JWT lifetime and polling delay', async () => {
+  const status = (body, options) => authorityCall(pair, 'status', id, at, async (url, opts) => {
+    assert.equal(url, 'https://ca.caeet.gov.cz/api/request/' + id + '/status');
+    assert.equal(opts.redirect, 'error');
+    assert.equal(opts.credentials, 'omit');
+    assert.equal(opts.cache, 'no-store');
+    assert.equal(opts.body, undefined);
+    assert.ok(opts.headers.authorization.startsWith('Bearer '));
+    return Response.json(body, options);
+  });
+  const waiting = { state: 'INPROCESS', reqId: id, pollAfterSeconds: 30 };
+  assert.deepEqual(await status(waiting, { headers: { 'Retry-After': '60' } }), { state: 'INPROCESS', seconds: 60 });
+  for (const change of [{ state: 'UNKNOWN' }, { reqId: randomUUID() }, { pollAfterSeconds: 0 },
+    { pollAfterSeconds: 0.1 }, { details: 'x'.repeat(4096) }]) await assert.rejects(status({ ...waiting, ...change }));
+  for (const options of [{ status: 201 }, { headers: { 'retry-after': '-1' } },
+    { headers: { 'content-type': 'text/plain' } }]) await assert.rejects(status(waiting, options));
+  let attempts = 0;
+  const send = async () => { attempts++; return Response.json({ reqId: id }, { status: 201 }); };
+  assert.equal((await authorityCall(pair, 'renew', null, at, send)).id, id);
+  for (const [command, requestId] of [['renew', id], ['status', '../other'], ['not-finished', null], ['toString', id]]) {
+    await assert.rejects(authorityCall(pair, command, requestId, at, send));
+  }
+  await assert.rejects(authorityCall(pair, 'renew', null, expiry(pair), send));
+  assert.equal(attempts, 1);
+});
+
+test('legacy container and certificate metadata must match before the independent chain and key check', () => {
+  const response = data.replacement;
+  const next = unwrap(response);
+  assert.ok(next.key === replacement.key && next.cert === replacement.cert);
+  for (const change of [{ sn: '0001' }, { state: 'ON_CRL' }, { revocationTime: 'yesterday' },
+    { validFrom: '2027-01-03' }, { validTo: response.certificate.validFrom }]) {
+    assert.throws(() => unwrap({ ...response, certificate: { ...response.certificate, ...change } }));
+  }
+  for (const change of [{ pkcs12: response.pkcs12 + '\n' }, { password: 'Badpass1' }, { pkcs12: 'AAAA' }]) {
+    assert.throws(() => unwrap({ ...response, ...change }));
+  }
+  const credentials = { ...material(data), ...next };
+  assert.throws(() => registerChannel({ ...owner, eic: 'CZ11111111' }, credentials, () => at));
+  assert.throws(() => registerChannel(owner, { ...credentials, key: pair.key }, () => at));
+});
+
+test('automatic renewal stays off outside the live window, in rehearsal, without consent and before day 21', async t => {
+  const { step, calls, state } = setup(t);
+  assert.equal(state().due, expiry(pair) - 21 * day);
+  for (const options of [{ automatic: false }, { stage: 'rehearsal' }, { now: () => state().due - 1 },
+    { now: () => Date.UTC(2026, 11, 31, 22) }]) await step({ id }, options);
+  assert.equal(renewalNotice(state(), at, false), 'expiry');
+  assert.equal(renewalNotice(state(), at, true), null);
+  assert.equal(renewalNotice(state(), expiry(pair) - 14 * day, true), 'expiry');
+  await step({ id }, { now: () => expiry(pair) });
+  assert.equal(state().phase, 'review');
+  assert.equal(renewalNotice(state(), at, true), 'renewal');
+  assert.deepEqual(calls, []);
+});
+
+test('the only renewal request has a durable intent, even on a lost response or failed local write', async t => {
+  const { step, calls, state, store } = setup(t);
+  const failure = new Error('test interruption');
+  await assert.rejects(step({ id }, { save: () => { throw failure; } }), /interruption/);
+  assert.deepEqual(calls, []);
+  await assert.rejects(step({ id }, { save(next) {
+    if (next.phase === 'poll') throw failure;
+    store.save(next);
+  } }), /interruption/);
+  assert.equal(state().phase, 'uncertain');
+  await step({ id });
+  store.save(idle(pair));
+  await step(failure);
+  await step({ id });
+  assert.deepEqual(calls, ['renew', 'renew']);
+  assert.equal(state().phase, 'uncertain');
+  assert.equal(renewalNotice(state(), at, true), 'renewal');
+});
+
+test('renewal survives restart at every transition and reconciles a lost final acknowledgement', async t => {
+  const { step, state, advance, calls, open, sql, key } = setup(t);
+  await step({ id });
+  assert.equal(state().phase, 'poll');
+  await step({ state: 'ISSUED' });
+  assert.deepEqual(calls, ['renew']);
+  advance();
+  await step({ state: 'INPROCESS', seconds: 35 });
+  assert.equal(state().due, at + 37000);
+  advance();
+  await step({ state: 'ISSUED' });
+  advance();
+  await assert.rejects(step(data.replacement, { save: () => { throw new Error('storage interrupted'); } }));
+  assert.equal(state().phase, 'claim');
+  assert.ok(state().pair.key === pair.key);
+  await step(data.replacement);
+  assert.ok(state().pair.key === replacement.key && state().previous.key === pair.key);
+  assert.equal(state().phase, 'ack');
+  const raw = JSON.stringify(sql('SELECT * FROM custody'));
+  for (const secret of [pair.key, replacement.key, replacement.cert, key, id, data.replacement.password]) {
+    assert.ok(!raw.includes(secret));
+  }
+  assert.throws(() => custody(sql, owner, privateToken()).read());
+  assert.throws(() => custody(sql, { ...owner, scope: privateToken() }, key).read());
+  advance();
+  await step(new Error('lost acknowledgement'));
+  assert.equal(state().phase, 'verify');
+  advance();
+  await step({ state: 'FINISHED' });
+  assert.deepEqual(calls, ['renew', 'status', 'status', 'claim-download', 'claim-download', 'ack-download', 'status']);
+  assert.equal(state().phase, 'idle');
+  assert.ok(!state().previous && !state().id);
+  open().initialize(pair);
+  assert.ok(state().pair.key === replacement.key);
+  assert.equal(state().due, expiry(replacement) - 21 * day);
+});
+
+test('retry uses only the known request, rejection stops and an unconfirmed download is never acknowledged', async t => {
+  const { step, state, advance, calls } = setup(t, 'poll');
+  await step(new Error('unavailable'));
+  assert.equal(state().failures, 1);
+  assert.equal(state().due, at + 60000);
+  advance();
+  await step({ state: 'REJECTED' });
+  await step({ state: 'ISSUED' });
+  assert.equal(state().phase, 'review');
+  assert.deepEqual(calls, ['status', 'status']);
+});
+
+test('a revoked or mismatched replacement cannot displace the existing pair or be acknowledged', async t => {
+  const { step, state, advance, calls, server } = setup(t, 'claim');
+  server.lists.cashIssuer = data.renewedRevoked;
+  await step(data.replacement);
+  assert.ok(state().pair.key === pair.key);
+  assert.equal(renewalNotice(state(), at, true), 'renewal');
+  advance();
+  delete server.lists.cashIssuer;
+  await step({ ...data.replacement, password: 'Badpass1' });
+  await step(data.replacement);
+  assert.equal(state().phase, 'review');
+  assert.ok(state().pair.key === pair.key);
+  assert.deepEqual(calls, ['claim-download', 'claim-download']);
+});
+
+test('only an undelivered acknowledgement is retried after status confirmation', async t => {
+  const { step, state, advance, calls } = setup(t, 'claim');
+  await step(data.replacement);
+  advance();
+  await step(new Error('lost'));
+  advance();
+  await step({ state: 'DELIVERING' });
+  assert.equal(state().phase, 'ack');
+  advance();
+  await step();
+  assert.equal(state().phase, 'idle');
+  assert.deepEqual(calls, ['claim-download', 'ack-download', 'status', 'ack-download']);
+});
+
+test('the private signer only accepts the same register and receipt payload on retry', t => {
+  const { store, open, sql } = setup(t);
+  const sale = { register: owner.register, sequence: 1, at, cents: 85000, kind: 'sale', parent: null };
+  const attempt = { id: randomUUID(), sent: at, first: true, check: false };
+  store.claim(sale, attempt, at);
+  open().claim(sale, { ...attempt, id: randomUUID(), first: false }, at);
+  assert.equal(sql('SELECT COUNT(*) AS n FROM submitted')[0].n, 1);
+  for (const change of [{ cents: 80000 }, { at: at - 1 }, { register: config.register },
+    { cents: -1 }, { parent: 1 }, { kind: 'refund' }, { customer: 'sample' }]) {
+    assert.throws(() => open().claim({ ...sale, ...change }, attempt, at));
+  }
+  for (const change of [{ check: true }, { sent: at + 300001 }, { body: 'sample' }, { id: 'wrong' }]) {
+    assert.throws(() => open().claim(sale, { ...attempt, ...change }, at));
+  }
+});

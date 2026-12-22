@@ -11,8 +11,9 @@ import { authorities } from '../../register/pins.js';
 
 export const endpoint = 'https://trzbyeet.gov.cz/eet/services/EETServiceSOAP/v4';
 const file = fileURLToPath(new URL('authority.py', import.meta.url));
-export function synthetic(at = Date.now()) {
-  const result = spawnSync('python3', ['-I', file, String(at)], { encoding: 'utf8' });
+export function synthetic(at = Date.now(), { renewal = false } = {}) {
+  const args = ['-I', file, String(at), ...(renewal ? ['renewal'] : [])];
+  const result = spawnSync('python3', args, { encoding: 'utf8' });
   if (result.error || result.status !== 0) throw new Error('Cannot create disposable test authorities with python3-cryptography');
   return JSON.parse(result.stdout);
 }
@@ -63,6 +64,7 @@ export function responseFor(data, header, options = {}) {
 
 export function simulator(data) {
   const requests = [];
+  const signers = [];
   const lists = {};
   const plans = [];
   const results = new Map();
@@ -75,6 +77,7 @@ export function simulator(data) {
     assert.equal(options.method, 'POST');
     assert.equal(options.redirect, 'manual');
     const { header, sale } = outgoing(options.body, data);
+    signers.push(options.body.includes(data.renewed) ? 'renewed' : 'original');
     requests.push({ header, sale });
     const check = header.overeni === 'true';
     const plan = plans.shift() ?? {};
@@ -85,5 +88,5 @@ export function simulator(data) {
     return new Response(plan.alter ? plan.alter(body) : body, { status: 200,
       headers: { 'content-type': 'text/xml', 'x-global-transaction-id': 'local-only' } });
   }
-  return { fetch, requests, lists, plans, results };
+  return { fetch, requests, signers, lists, plans, results };
 }

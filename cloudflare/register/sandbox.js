@@ -7,7 +7,8 @@ import { Miniflare, convertV4MiniflareOptions, Log, LogLevel } from 'miniflare';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { samples } from '../../app/model.js';
 import { localPins, synthetic, simulator, config, endpoint } from '../../scripts/register-test/simulator.js';
-import { activation, targets } from '../../register/settings.js';
+import { signerValues } from '../../register/signing.js';
+import { activation, targets, settings as profile } from '../../register/settings.js';
 import { authorities } from '../../register/pins.js';
 
 export const user = 'operator@example.invalid';
@@ -15,7 +16,7 @@ export const token = () => randomBytes(32).toString('hex');
 const issuer = 'https://salon-example.cloudflareaccess.com';
 export const simulated = { live: Date.parse('2027-01-03T11:00:00Z'), rehearsal: Date.parse('2026-12-22T11:00:00Z') };
 
-export function bindings(data, stage) {
+export function bindings(data, stage, options = {}) {
   const { items, favourites, nextItem } = samples();
   const register = stage === 'live' ? 'SAL-0123456789AB' : config.register;
   const settings = { ...config, stage, register,
@@ -25,20 +26,31 @@ export function bindings(data, stage) {
     SALON_HOST: targets[stage].prefix + 'example.invalid', ACCESS_AUD: token(),
     ACCESS_USERS: user, ACCESS_TEAM: 'salon-example', REGISTER: JSON.stringify(settings),
     PRICES: JSON.stringify({ items, favourites, nextItem }), PHONE_GENERATION: '1', RECOVERY_KEY: token(),
+    SIGNER_REF: 'unconfigured', SALON_GATE: 'closed'
+  };
+  const privateEnv = signerValues(profile(stage, env), token(), {
     SIGNING_KEY: data.cashKey, CERTIFICATE: data.cash, CASH_ROOT: data.cashRoot, CASH_ISSUER: data.cashIssuer,
     REPLY_ROOT: data.replyRoot, REPLY_ISSUER: data.replyIssuer
-  };
-  return { ...env, SALON_GATE: activation(env) };
+  }, options);
+  env.SIGNER_REF = privateEnv.SIGNER_GATE;
+  env.SALON_GATE = activation(env);
+  return { env, privateEnv };
 }
 
-export async function sandbox({ stage = 'live', change = {}, at = simulated[stage] } = {}) {
+export async function sandbox({ stage = 'live', change = {}, at = simulated[stage], signer = {}, fixture, localAuthority, webhook } = {}) {
   const start = Date.now();
   const now = () => at + Date.now() - start;
-  const data = synthetic(at);
+  const data = fixture ?? synthetic(at);
   const service = simulator(data);
-  const env = { ...bindings(data, stage), ...change };
+  const { env, privateEnv } = bindings(data, stage, signer);
+  Object.assign(env, change);
   const release = JSON.parse(await readFile(new URL(stage + '.jsonc', import.meta.url)));
-  let source = await readFile(new URL('./dist/' + stage + '/worker/worker.js', import.meta.url), 'utf8');
+  const privateRelease = JSON.parse(await readFile(new URL('sign-' + stage + '.jsonc', import.meta.url)));
+  const web = await readFile(new URL('./dist/' + stage + '/worker/worker.js', import.meta.url), 'utf8');
+  if (web.includes('trzbyeet.gov.cz') || web.includes('ca.caeet.gov.cz') || web.includes('pkcs12FromAsn1')) {
+    throw new Error('Public checkout must not contain the signer');
+  }
+  let source = await readFile(new URL('./dist/' + stage + '/signer/signer.js', import.meta.url), 'utf8');
   const pins = localPins(data);
   for (const [name, { hash }] of Object.entries(authorities)) {
     if (!source.includes(hash)) throw new Error('Public trust pin missing from build');
@@ -46,13 +58,15 @@ export async function sandbox({ stage = 'live', change = {}, at = simulated[stag
   }
   // The host alarm scheduler uses wall time. Translate only the boundary
   // with the test clock so a January alarm really fires five seconds later.
-  if (!source.includes('storage.setAlarm(when)')) throw new Error('Review clock adapter');
-  source = source.replace('storage.setAlarm(when)', 'storage.setAlarm(when - testOffset)')
-    .replace('before > when', 'before + testOffset > when');
-  const script = 'const RealDate = globalThis.Date, testOffset = ' + (at - start) +
-    '; globalThis.Date = class extends RealDate {' +
-    'constructor(...args) {super(...(args.length ? args : [Date.now()]));}' +
-    'static now() {return RealDate.now() + testOffset;} };' + '\n' + source;
+  const script = source => {
+    if (!source.includes('storage.setAlarm(when)')) throw new Error('Review clock adapter');
+    source = source.replace('storage.setAlarm(when)', 'storage.setAlarm(when - testOffset)')
+      .replace('before > when', 'before + testOffset > when');
+    return 'const RealDate = globalThis.Date, testOffset = ' + (at - start) +
+      '; globalThis.Date = class extends RealDate {' +
+      'constructor(...args) {super(...(args.length ? args : [Date.now()]));}' +
+      'static now() {return RealDate.now() + testOffset;} };' + '\n' + source;
+  };
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const publicFixture = { ...await exportJWK(publicKey), kid: 'sample', alg: 'RS256' };
   const assertion = ({ email = user, audience = env.ACCESS_AUD, expiry = 36000 } = {}) => {
@@ -63,24 +77,38 @@ export async function sandbox({ stage = 'live', change = {}, at = simulated[stag
   };
   const origin = 'https://' + env.SALON_HOST;
   const options = {
-    modules: [{ type: 'ESModule', path: './local-register.js', contents: script }],
-    compatibilityDate: release.compatibility_date, compatibilityFlags: release.compatibility_flags,
     host: '127.0.0.1', port: 0, log: new Log(LogLevel.ERROR),
-    durableObjects: { REGISTER_DB: { className: 'SalonRegister', useSQLite: true } },
-    bindings: env, assets: {
-      directory: fileURLToPath(new URL('../dist/' + stage + '/assets/', import.meta.url)),
-      binding: 'ASSETS', run_worker_first: true,
-      routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true },
-      assetConfig: { html_handling: 'none' }
-    },
-    async outboundService(req) {
-      if (req.url === issuer + '/cdn-cgi/access/certs') return Response.json({ keys: [publicFixture] });
-      if (req.url === endpoint || Object.values(authorities).some(entry => entry.list === req.url)) {
-        const input = { method: req.method, redirect: 'manual', body: await req.text() };
-        return await service.fetch(req.url, input).catch(() => new Response('', { status: 504 }));
+    workers: [{
+      name: release.name,
+      serviceBindings: { FISCAL: { name: release.services[0].service, entrypoint: release.services[0].entrypoint } },
+      modules: [{ type: 'ESModule', path: './local-register.js', contents: script(web) }],
+      compatibilityDate: release.compatibility_date, compatibilityFlags: release.compatibility_flags,
+      durableObjects: { REGISTER_DB: { className: 'SalonRegister', useSQLite: true } },
+      bindings: env, assets: {
+        directory: fileURLToPath(new URL('../dist/' + stage + '/assets/', import.meta.url)),
+        binding: 'ASSETS', run_worker_first: true,
+        routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true },
+        assetConfig: { html_handling: 'none' }
+      },
+      async outboundService(req) {
+        if (req.url === issuer + '/cdn-cgi/access/certs') return Response.json({ keys: [publicFixture] });
+        return new Response(null, { status: 403 });
       }
-      return new Response(null, { status: 403 });
-    }
+    }, {
+      name: privateRelease.name, bindings: privateEnv,
+      modules: [{ type: 'ESModule', path: './local-signer.js', contents: script(source) }],
+      compatibilityDate: privateRelease.compatibility_date, compatibilityFlags: privateRelease.compatibility_flags,
+      durableObjects: { KEYSTORE: { className: 'SigningOffice', useSQLite: true } },
+      async outboundService(req) {
+        if (localAuthority && req.url.startsWith('https://ca.caeet.gov.cz/api/')) return localAuthority(req);
+        if (webhook && req.url === privateEnv.ALERT_URL) return webhook(req);
+        if (req.url === endpoint || Object.values(authorities).some(entry => entry.list === req.url)) {
+          const input = { method: req.method, redirect: 'manual', body: await req.text() };
+          return await service.fetch(req.url, input).catch(() => new Response('', { status: 504 }));
+        }
+        return new Response(null, { status: 403 });
+      }
+    }]
   };
   const mf = new Miniflare(convertV4MiniflareOptions(options));
   const login = { 'cf-access-jwt-assertion': await assertion() };
@@ -89,10 +117,11 @@ export async function sandbox({ stage = 'live', change = {}, at = simulated[stag
     'x-salon-profile': 'operator', 'x-salon-device': device, 'x-salon': 'register-v1' };
   const request = (path, body, extra) => mf.dispatchFetch(origin + path, { method: 'POST',
     headers: { ...headers, ...extra }, body: JSON.stringify(body) });
-  return { mf, now, env, origin, login, headers, request, assertion, service, release, device,
-    change: async next => {
+  return { mf, now, env, privateEnv, origin, login, headers, request, assertion, service, release, device,
+    change: async (next, privateNext) => {
       Object.assign(env, next);
-      await mf.setOptions(convertV4MiniflareOptions({ ...options, bindings: env }));
+      if (privateNext) Object.assign(privateEnv, privateNext);
+      await mf.setOptions(convertV4MiniflareOptions(options));
     },
     close: () => mf.dispose() };
 }

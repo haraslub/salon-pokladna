@@ -36,5 +36,12 @@
   ],
   "define": {
     "SALON_RELEASE": "\"rehearsal\""
-  }
+  },
+  "services": [
+    {
+      "binding": "FISCAL",
+      "service": "salon-sign-rehearsal",
+      "entrypoint": "FiscalService"
+    }
+  ]
 }

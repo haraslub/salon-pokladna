@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { SetupError } from '../cloudflare/access.js';
 import { siteSettings } from '../cloudflare/site.js';
 import { checkConfig, operate } from '../cloudflare/register/control.js';
-import { collect } from '../cloudflare/register/owner.js';
+import { collect, preferences } from '../cloudflare/register/owner.js';
 import { checkCertificate, extract, publishedCAs } from '../cloudflare/register/certificate.js';
 import { kit, menu, unlockKit, lockKit, marker, saveKit, privateFile } from '../cloudflare/register/kit.js';
 import { targets, settings } from '../register/settings.js';
@@ -82,10 +82,17 @@ test('unattended or malformed commands never prompt for real secrets or send a r
   }
   for (const stage of ['live', 'rehearsal']) {
     const config = JSON.parse(await readFile('cloudflare/register/' + stage + '.jsonc'));
+    const signer = JSON.parse(await readFile('cloudflare/register/sign-' + stage + '.jsonc'));
+    checkConfig(stage, signer, true);
+    for (const change of [{ name: config.name }, { services: [] }, { routes: [] }, { preview_urls: true },
+      { main: config.main }, { observability: { enabled: true } }, { compatibility_flags: ['nodejs_compat'] }]) {
+      assert.throws(() => checkConfig(stage, { ...signer, ...change }, true));
+    }
     checkConfig(stage, config);
     for (const change of [{ name: 'salon-eet-playground' }, { workers_dev: true }, { preview_urls: true },
       { route: 'example.invalid' }, { define: { SALON_RELEASE: '"wrong"' } },
-      { assets: { ...config.assets, run_worker_first: false } }, { migrations: [] }]) {
+      { assets: { ...config.assets, run_worker_first: false } }, { migrations: [] },
+      { services: [{ binding: 'FISCAL', service: signer.name }] }]) {
       assert.throws(() => checkConfig(stage, { ...config, ...change }));
     }
   }
@@ -131,11 +138,11 @@ test('simulated installation is closed, requires Google, verifies format separat
   await assert.rejects(run('install', 'no'), SetupError);
   assert.deepEqual(writes, []);
   await run('install', 'INSTALOVAT');
-  assert.deepEqual(writes, ['policy', 'app', 'deploy', 'login', 'domain']);
+  assert.deepEqual(writes, ['policy', 'app', 'deploy', 'signer', 'login', 'domain']);
   assert.equal(saved.apps[0].name, 'Salon · Zkouška s úřadem');
   assert.equal(saved.domains[0].service, 'salon-eet-rehearsal');
   assert.deepEqual(saved.policies[0].include, [{ email: { email: operator } }]);
-  assert.equal(saved.values.SIGNING_KEY, 'unconfigured');
+  assert.equal(saved.signerValues.SIGNING_KEY, 'unconfigured');
   assert.ok(!settings(owner.stage, saved.values).armed);
   await run('status');
   await assert.rejects(run('install', 'INSTALOVAT'), SetupError);
@@ -148,10 +155,15 @@ test('simulated installation is closed, requires Google, verifies format separat
   assert.ok(!settings(owner.stage, saved.values).armed);
   await run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU');
   assert.ok(settings(owner.stage, saved.values).armed);
+  assert.ok(saved.signerValues.SIGNING_KEY === data.cashKey);
+  assert.ok(!JSON.stringify(saved.values).includes(data.cashKey));
+  assert.ok(!JSON.stringify(saved.values).includes(owner.custody));
+  assert.equal(saved.values.SIGNING_KEY, undefined);
+  assert.equal(saved.values.CERTIFICATE, undefined);
   assert.equal(server.results.size, 0);
   await run('pause', 'POZASTAVIT');
   assert.ok(!settings(owner.stage, saved.values).armed);
-  assert.equal(saved.values.SIGNING_KEY, 'unconfigured');
+  assert.equal(saved.signerValues.SIGNING_KEY, 'unconfigured');
   await run('replace', 'NOVY TELEFON');
   assert.equal(saved.values.PHONE_GENERATION, '2');
   assert.equal(replacement().generation, 2);
@@ -224,7 +236,7 @@ test('owner control refuses a different encrypted kit, unverified login and the 
   saved.policies[0].include.push({ email: { email: 'someone@example.invalid' } });
   await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU'), SetupError);
   assert.equal(server.requests.length, 0);
-  assert.equal(saved.values.SIGNING_KEY, 'unconfigured');
+  assert.equal(saved.signerValues.SIGNING_KEY, 'unconfigured');
 });
 
 test('January activation needs its own approval and matching identity after the format check', async t => {
@@ -243,18 +255,121 @@ test('January activation needs its own approval and matching identity after the 
   await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU'), SetupError);
   server.plans.push({ warnings: [4] });
   await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT EET'), SetupError);
-  assert.equal(saved.values.SIGNING_KEY, 'unconfigured');
+  assert.equal(saved.signerValues.SIGNING_KEY, 'unconfigured');
   const onPrompt = async label => {
     if (label.endsWith('OVERIT FORMAT')) return 'OVERIT FORMAT';
     saved.apps[0].aud = 'a'.repeat(64);
     return 'SPUSTIT EET';
   };
   await assert.rejects(operate('enable', owner, { ...opts, ask: onPrompt }), SetupError);
-  assert.equal(saved.values.SIGNING_KEY, 'unconfigured');
+  assert.equal(saved.signerValues.SIGNING_KEY, 'unconfigured');
   saved.apps[0].aud = 'f'.repeat(64);
   await run('enable', 'OVERIT FORMAT', 'SPUSTIT EET');
   assert.ok(settings('live', saved.values).armed);
   assert.equal(server.results.size, 0);
   assert.equal(server.requests.length, 4);
   assert.ok(server.requests.every(req => req.header.overeni === 'true' && req.sale.celk_trzba === '1.00'));
+});
+
+test('install fails before writing on incomplete MFA, enforcement or administrator evidence', async t => {
+  const { run, saved, writes, opts, owner } = control(t);
+  const [admin] = saved.members;
+  for (const members of [[], [admin, admin], [{ ...admin, status: 'pending' }], [{ ...admin, user: {} }],
+    [{ ...admin, roles: [] }], [{ ...admin, user: { two_factor_authentication_enabled: false } }]]) {
+    saved.members = members;
+    await assert.rejects(run('install', 'INSTALOVAT'), SetupError);
+  }
+  saved.members = [admin];
+  for (const enforcement of [false, null, undefined]) {
+    saved.enforcement = enforcement;
+    await assert.rejects(run('install', 'INSTALOVAT'), SetupError);
+  }
+  saved.enforcement = true;
+  await assert.rejects(operate('install', owner, { ...opts, ask: async () => {
+    saved.enforcement = false;
+    return 'INSTALOVAT';
+  } }), SetupError);
+  assert.deepEqual(writes, []);
+});
+
+test('unexpected signer routing, binding or logging prevents activation before a format request', async t => {
+  const { run, saved, server, writes } = control(t);
+  await run('install', 'INSTALOVAT');
+  const installed = writes.length;
+  for (const patch of [
+    { fiscal: { ...saved.fiscal, entrypoint: 'DifferentService' } },
+    { fiscal: { ...saved.fiscal, service: targets.live.signer } },
+    { fiscal: { ...saved.fiscal, environment: 'preview' } },
+    { extra: [{ type: 'plain_text', name: 'UNEXPECTED' }] },
+    { extra: [{ type: 'service', name: 'EXTRA', service: targets.live.worker }] },
+    { metadata: { ...saved.metadata, logpush: true } },
+    { metadata: { ...saved.metadata, tail_consumers: [{ service: 'sample' }] } },
+    { metadata: { ...saved.metadata, observability: { enabled: true } } },
+    { metadata: { ...saved.metadata, compatibility_flags: ['nodejs_compat'] } },
+    { signerPreview: { enabled: false, previews_enabled: true } },
+    { signerPreview: { enabled: true, previews_enabled: false } },
+    { domains: [...saved.domains, { hostname: 'signer.example.invalid', service: targets.rehearsal.signer }] },
+    { routes: [{ pattern: 'elsewhere.example.invalid/*', script: targets.rehearsal.signer }] },
+    { signerValues: { ...saved.signerValues, ACCESS_USERS: operator } },
+    { values: { ...saved.values, SIGNING_KEY: 'unconfigured' } }
+  ]) {
+    const field = Object.keys(patch)[0];
+    const previous = saved[field];
+    Object.assign(saved, patch);
+    await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU'), SetupError);
+    saved[field] = previous;
+  }
+  assert.equal(server.requests.length, 0);
+  assert.equal(writes.length, installed);
+});
+
+test('MFA is rechecked before each activation write while emergency pause remains available', async t => {
+  const { run, saved, opts, owner } = control(t);
+  await run('install', 'INSTALOVAT');
+  await assert.rejects(operate('enable', owner, { ...opts, ask: async prompt => {
+    if (prompt.endsWith('OVERIT FORMAT')) return 'OVERIT FORMAT';
+    saved.enforcement = false;
+    return 'SPUSTIT ZKOUSKU';
+  } }), SetupError);
+  assert.ok(saved.signerValues.SIGNING_KEY === 'unconfigured');
+  saved.enforcement = true;
+  const original = opts.deploy.signerSecrets;
+  opts.deploy.signerSecrets = async (account, values) => {
+    const result = await original(account, values);
+    if (values) saved.members[0].user.two_factor_authentication_enabled = false;
+    return result;
+  };
+  await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU'), SetupError);
+  assert.equal(saved.values.SALON_GATE, 'closed');
+  assert.ok(saved.signerValues.SIGNING_KEY === data.cashKey);
+  await run('pause', 'POZASTAVIT');
+  assert.ok(saved.signerValues.SIGNING_KEY === 'unconfigured');
+  assert.equal(saved.values.SIGNER_REF, 'unconfigured');
+});
+
+test('owner explicitly opts in to a fixed HTTPS notification destination and live-only renewal', async t => {
+  const alert = 'https://messages.example.invalid/private';
+  const info = () => {};
+  assert.deepEqual(await preferences('live', answers('', ''), info), { alert: 'off', automatic: false });
+  assert.deepEqual(await preferences('live', answers(alert, 'UPOZORNENI', 'OBNOVOVAT'), info), { alert, automatic: true });
+  assert.deepEqual(await preferences('rehearsal', answers('', 'OBNOVOVAT'), info), { alert: 'off', automatic: false });
+  for (const args of [[alert, 'NO'], ['http://example.invalid/path'], ['', 'YES']]) {
+    await assert.rejects(preferences('live', answers(...args), info), SetupError);
+  }
+  const { run, saved, opts, messages } = control(t);
+  await run('install', 'INSTALOVAT');
+  opts.preferences = async () => ({ automatic: true });
+  await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU'), SetupError);
+  assert.ok(saved.signerValues.SIGNING_KEY === 'unconfigured');
+  opts.preferences = async () => ({ alert });
+  await run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU');
+  const initial = saved.values.SIGNER_REF;
+  assert.ok(saved.signerValues.ALERT_URL === alert);
+  assert.ok(saved.signerValues.RENEWAL === 'manual');
+  assert.ok(initial === saved.signerValues.SIGNER_GATE);
+  assert.ok(!JSON.stringify(saved.values).includes(alert));
+  assert.ok(!messages.join(' ').includes(alert));
+  await run('pause', 'POZASTAVIT');
+  await run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU');
+  assert.ok(initial !== saved.values.SIGNER_REF);
 });

@@ -59,7 +59,8 @@ export function hostingAccount(site, operator, token, request, release) {
     const zoneRoot = 'zones/' + zone.id + '/';
     async function checkRoutes() {
       const routes = await readList(zoneRoot + 'workers/routes');
-      ensure(!routes.some(route => covers(route.pattern, site.host) || route.script === script),
+      ensure(!routes.some(route => covers(route.pattern, site.host) || route.script === script ||
+        (release?.signer && route.script === release.signer)),
         'A Worker route already covers this hostname or uses this Worker. Review it in Cloudflare.');
     }
     const matches = async () => (await readList(workers + 'domains')).filter(d =>
@@ -80,7 +81,7 @@ export function hostingAccount(site, operator, token, request, release) {
     }
     async function available() {
       const scripts = await readList(workers + 'scripts');
-      ensure(scripts.every(item => typeof item.id === 'string' && item.id !== script),
+      ensure(scripts.every(item => typeof item.id === 'string' && item.id !== script && item.id !== release?.signer),
         'The Worker name may already be in use. Review it before resuming the installation.');
     }
     async function privateWorker() {
@@ -100,20 +101,22 @@ export function hostingAccount(site, operator, token, request, release) {
     await available();
 
     return {
-      connected: false,
-      async connect({ deploy, secrets }, fixture, progress) {
+      connected: false, ...(release && { account }),
+      async connect({ deploy, secrets, signerSecrets }, fixture, progress) {
         // Check again after the operator has had time to confirm the plan.
         await unused();
         await available();
+        if (release) await release.guard(api, account);
         const { bindings } = await verify(true);
         progress('Google-only Access confirmed for a single operator.');
         await unused();
         await available();
+        if (release) await release.guard(api, account);
         await deploy(account);
         await privateWorker();
         ensure(!(await secrets(account)).length, 'Unexpected Worker settings. Review this deployment.');
         if (release) {
-          await release.install(account, bindings, secrets);
+          await release.install(account, bindings, secrets, signerSecrets);
           progress('Closed register and single-operator bindings confirmed.');
         } else {
           progress('Private test Worker uploaded without a domain.');
@@ -129,6 +132,7 @@ export function hostingAccount(site, operator, token, request, release) {
         const current = await verify();
         ensure(current.bindings.ACCESS_AUD === bindings.ACCESS_AUD,
           'The application audience changed. Review Access before connecting the domain.');
+        if (release) await release.guard(api, account, true);
         const domain = await api.write(workers + 'domains', { hostname: site.host, service: script,
           zone_id: zone.id, enabled: true, previews_enabled: false });
         ensure(exact(domain), 'Check the new domain in Cloudflare before any further changes.');

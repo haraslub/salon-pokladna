@@ -5,7 +5,8 @@ import { X509Certificate } from 'node:crypto';
 import { authorities } from '../../register/pins.js';
 import { publicFile } from '../../register/lists.js';
 import { registerChannel } from '../../register/channel.js';
-import { activation, material, settings } from '../../register/settings.js';
+import { activation, settings } from '../../register/settings.js';
+import { material, signerValues } from '../../register/signing.js';
 import { SetupError } from '../access.js';
 import { initialValues, privateFile } from './kit.js';
 
@@ -54,12 +55,14 @@ export async function publishedCAs() {
 }
 
 export async function checkCertificate(data, bindings, parts, now = Date.now) {
-  const values = { ...initialValues(data, bindings), ...parts };
+  const values = initialValues(data, bindings);
   const config = settings(data.stage, values);
-  const channel = registerChannel(config, material(values), now);
+  const signer = signerValues(config, data.custody, parts);
+  const channel = registerChannel(config, material(signer), now);
   await channel.ready();
+  values.SIGNER_REF = signer.SIGNER_GATE;
   values.SALON_GATE = activation(values);
-  return { values, channel };
+  return { values, signer, channel };
 }
 
 export async function fromOwner(data, bindings, ask) {
