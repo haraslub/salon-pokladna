@@ -18,8 +18,8 @@ import { dataXml } from '../../reporting/soap.js';
 import { Cashbook } from '../../register/journal.js';
 import { readArchive } from '../../cloudflare/register/recovery.js';
 
-const register = 'SAL-001122334455';
-const iban = 'CZ3699990000190000000123';
+export const register = 'SAL-001122334455';
+export const iban = 'CZ3699990000190000000123';
 const input = cents => (cents / 100).toFixed(2).replace('.', ',');
 const names = ['Péče o oči', 'Krém „růže“', 'Sérum & maska', 'Obočí', 'Gel <jemný>', '=2+2'];
 const line = (name, unit, qty = 1, off = 0) => ({ name, unit, qty, off });
@@ -53,6 +53,36 @@ function archive(book, config) {
   return readArchive(JSON.stringify({ format: 'salon-journal-1', nonce, pages }), config);
 }
 
+// The same local channel and independent accountant check both the long
+// calendar exercise and the smaller, independently reproducible batches.
+export function localChannel(transmissions, now) {
+  return {
+    send(sale, attempt) {
+      transmissions.push(dataXml(sale, attempt, 'CZ00000000', '12'));
+      if (sale.sequence % 29 === 0 && attempt.first) throw new Error('Simulated lost reply');
+      const pok = '00000000-0000-4000-8000-' + String(sale.sequence).padStart(12, '0') + '-00';
+      return { status: 'accepted', pok, received: new Date(now()).toISOString() };
+    }
+  };
+}
+
+export function reconciliationInput(db, state, report, data) {
+  const daily = Object.fromEntries([...report.days.keys()].map(date => [date, dayTotals(state, Date.parse(date + 'T12:00Z'))]));
+  const ledger = db.sql('SELECT sequence,kind,at,cents,parent,attempts FROM sale ORDER BY sequence');
+  const attempts = db.sql('SELECT id,register,sequence,sent,status FROM attempt ORDER BY rowid');
+  return { ...data, csv: paymentsCsv(report), daily, ledger, attempts };
+}
+
+export function reconcile(input, ...flags) {
+  const script = fileURLToPath(new URL('./reconcile.py', import.meta.url));
+  const result = spawnSync('python3', ['-I', script, ...flags], {
+    input: JSON.stringify(input), encoding: 'utf8'
+  });
+  if (result.error) throw result.error;
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
 async function run(path, full) {
   let seed = 20261220;
   const pick = limit => {
@@ -66,14 +96,7 @@ async function run(path, full) {
   let state = { ...samples(), register, generation: 1, cashRounding: true, paymentChecks: [] };
   let now, book, db;
   const orders = [], checks = [], transmissions = [], qr = {};
-  const channel = {
-    send(sale, attempt) {
-      transmissions.push(dataXml(sale, attempt, 'CZ00000000', '12'));
-      if (sale.sequence % 29 === 0 && attempt.first) throw new Error('Simulated lost reply');
-      const pok = '00000000-0000-4000-8000-' + String(sale.sequence).padStart(12, '0') + '-00';
-      return { status: 'accepted', pok, received: new Date(now).toISOString() };
-    }
-  };
+  const channel = localChannel(transmissions, () => now);
   function reopen() {
     db?.close();
     db = sqlite(path);
@@ -187,15 +210,9 @@ async function run(path, full) {
     const report = registerReport(state, trial);
     for (const key of ['rows', 'history', 'methods', 'days', 'all']) assert.deepEqual(recovered[key], report[key]);
     const year = registerReport(state, trial, { from: '2027-01-01', to: '2027-12-31' });
-    const daily = Object.fromEntries([...report.days.keys()].map(date => [date, dayTotals(state, Date.parse(date + 'T12:00Z'))]));
     const xlsx = Buffer.from(await (await excelFile(write, recovered)).arrayBuffer()).toString('base64');
-    const data = { orders, checks, transmissions, qr, daily, xlsx, csv: paymentsCsv(report), year: paymentsCsv(year),
-      ledger: db.sql('SELECT sequence,kind,at,cents,parent,attempts FROM sale ORDER BY sequence') };
-    const script = fileURLToPath(new URL('./reconcile.py', import.meta.url));
-    const result = spawnSync('python3', ['-I', script], { input: JSON.stringify(data), encoding: 'utf8' });
-    if (result.error) throw result.error;
-    assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout);
+    const data = { orders, checks, transmissions, qr, xlsx, year: paymentsCsv(year) };
+    return reconcile(reconciliationInput(db, state, report, data));
   } finally { db?.close(); }
 }
 

@@ -17,13 +17,25 @@ import { readArchive } from './recovery.js';
 import { moneyJourney } from './money-phone.js';
 import { limitJourney } from './limit-phone.js';
 import { volumeJourney } from './volume-phone.js';
+import { afterMidnight, interruptionJourney } from './interruption-phone.js';
+import { walkthroughJourney } from './walkthrough-phone.js';
 
 const stage = process.argv.includes('--rehearsal') ? 'rehearsal' : 'live';
 const engine = process.argv.includes('--webkit') ? 'webkit' : 'chromium';
 const live = stage === 'live';
-const volume = process.argv.includes('--volume');
-if (volume && !live) throw new Error('The year of history belongs to the January build.');
-const suite = await sandbox({ stage, ...(volume && { at: Date.parse('2027-12-31T12:00:00Z') }) });
+const journeys = new Map([
+  ['--volume', volumeJourney], ['--interruption', interruptionJourney], ['--walkthrough', walkthroughJourney],
+  ['--money', moneyJourney], ['--limits', limitJourney], ['--cash-only', null]
+]);
+const flags = process.argv.slice(2).filter(flag => !['--rehearsal', '--webkit', '--screens'].includes(flag));
+if (flags.length > 1 || (flags.length && !journeys.has(flags[0]))) throw new Error('Choose one known journey');
+const run = journeys.get(flags[0]);
+const volume = run === volumeJourney;
+const interruption = run === interruptionJourney;
+if (!live && (interruption || volume)) throw new Error('This journey requires the January build.');
+if (live && run === walkthroughJourney) throw new Error('The walkthrough requires --rehearsal.');
+const suite = await sandbox({ stage, ...(volume && { at: Date.parse('2027-12-31T12:00:00Z') }),
+  ...(interruption && { at: afterMidnight }) });
 const { mf, origin, login, now, service } = suite;
 const key = 'fixture=' + token();
 let online = true;
@@ -494,9 +506,8 @@ async function journey() {
 
 try {
   browser = await (engine === 'webkit' ? webkit : chromium).launch(options);
-  if (volume || process.argv.includes('--money') || process.argv.includes('--limits')) {
+  if (run) {
     await newPhone();
-    const run = volume ? volumeJourney : process.argv.includes('--limits') ? limitJourney : moneyJourney;
     await run({
       suite, stage, tap, visible, confirmed, confirmation, downloaded, inspect, printReceipt,
       getPage: () => page,

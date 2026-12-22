@@ -87,7 +87,7 @@ function reorder(state, { group, ids }) {
 
 function updateLines(state, lines) {
   requireInput(lines.every(l => l.qty <= MAX_QTY), 'Nejvýše 99 kusů jedné položky.');
-  return { ...state, draft: { ...state.draft, lines, method: null } };
+  return { ...state, draft: { lines, corrects: state.draft.corrects, method: null } };
 }
 
 function addItem(state, action) {
@@ -258,6 +258,18 @@ function correctPrice(state, action, now) {
   return { ...reversed, entries: [...reversed.entries, correction] };
 }
 
+function paymentInstant(started, paidAt, now) {
+  if (started === undefined && paidAt === undefined) return now;
+  requireInput(Number.isSafeInteger(started) && started <= now, 'Zkontrolujte čas v telefonu. Zavolejte podpoře.');
+  if (paidAt === undefined) {
+    requireInput(day(started) === day(now), 'Změnil se den. Otevřete Salon znovu a zkontrolujte datum platby.');
+    return now;
+  }
+  requireInput(Number.isSafeInteger(paidAt) && paidAt >= started && paidAt <= now,
+    'Zkontrolujte čas platby. Pokud si nejste jistá, zavolejte podpoře.');
+  return paidAt;
+}
+
 export function change(state, action, now = Date.now()) {
   const { id, index, type } = action;
   // Reserve a live cash payout in the same revisioned store as receipts.
@@ -267,11 +279,7 @@ export function change(state, action, now = Date.now()) {
     if (type === 'cancelCashRefund') return base;
     requireInput(type === 'refund' && id === cashRefund.id &&
       JSON.stringify(action.amounts) === JSON.stringify(cashRefund.amounts));
-    // Never silently move a payout to a different accounting day.
-    const original = action.paidAt === cashRefund.startedAt;
-    requireInput(original || (action.paidAt === undefined && day(now) === day(cashRefund.startedAt)),
-      'Změnil se den. Otevřete Salon znovu a zkontrolujte datum vrácení.');
-    return refund(base, cashRefund, original ? cashRefund.startedAt : now);
+    return refund(base, cashRefund, paymentInstant(cashRefund.startedAt, action.paidAt, now));
   }
   switch (type) {
     case 'beginCashRefund':
@@ -301,8 +309,13 @@ export function change(state, action, now = Date.now()) {
     case 'method':
       requireInput(state.draft.lines.length && (action.method === null || Object.hasOwn(METHODS, action.method)));
       if (action.method) quote(state, action.method, state.draft.lines);
-      return { ...state, draft: { ...state.draft, method: action.method } };
-    case 'confirm': return confirmSale(state, now);
+      // Only a dedicated register can recover an interrupted payment.
+      // Opening the payment screen is never evidence that money moved.
+      return { ...state, draft: { lines: state.draft.lines, corrects: state.draft.corrects,
+        method: action.method, ...(state.cashRounding && action.method && { startedAt: now }) } };
+    case 'confirm':
+      requireInput(action.paidAt === undefined || state.cashRounding);
+      return confirmSale(state, paymentInstant(state.draft.startedAt, action.paidAt, now));
     case 'checkTransfer': {
       const next = { ...state, paymentChecks: [...(state.paymentChecks ?? []), { id, at: now, result: action.result }] };
       requireInput(validChecks(next), 'Zkontrolujte platbu a čas v telefonu.');

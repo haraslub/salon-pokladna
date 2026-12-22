@@ -1,34 +1,48 @@
-// One manually invoked local check. Keep account operations, deployment,
-// the external developer Playground and taxpayer services outside this plan.
+// The local release run and pull request jobs share this plan. Keep account
+// operations, deployment, the Playground and taxpayer services outside it.
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const flags = process.argv.slice(2);
-if (flags.some(flag => !['--list', '--site', '--webkit'].includes(flag))) {
-  console.error('Usage: npm run test:release -- [--list] [--site] [--webkit]');
+const suites = ['finance', 'mobile', 'chromium', 'webkit'];
+const selection = flags.filter(flag => flag.startsWith('--suite='));
+const suite = selection[0]?.slice(8);
+if (flags.some(flag => !['--list', '--site', '--webkit', ...selection].includes(flag)) ||
+    (selection.length && (selection.length !== 1 || !suites.includes(suite) ||
+      flags.includes('--site') || flags.includes('--webkit')))) {
+  console.error('Usage: npm run test:release -- [--list] [[--site] [--webkit] | --suite=finance|mobile|chromium|webkit]');
   process.exit(2);
 }
 const root = new URL('../', import.meta.url);
 const cloud = new URL('cloudflare/', root);
 const env = { ...process.env, PLAYWRIGHT_BROWSERS_PATH: fileURLToPath(new URL('.playwright/', root)),
   WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', WRANGLER_HIDE_BANNER: 'true' };
-const steps = [
+const steps = [];
+if (!suite || suite === 'finance') steps.push(
   [root, 'node', '--test', '--test-reporter=spec', '--test-concurrency=2'],
   [root, 'npm', 'run', 'test:money'],
+  [root, 'npm', 'run', 'test:transactions']
+);
+if (!suite || suite === 'mobile') steps.push(
   [root, 'npm', 'run', 'test:install'],
   [root, 'npm', 'run', 'test:browser', '--', '--timeout=100000'],
-  [cloud, 'npm', 'run', flags.includes('--site') ? 'test:site' : 'test'],
-  [cloud, 'npm', 'run', 'test:register']
-];
+  [cloud, 'npm', 'run', flags.includes('--site') ? 'test:site' : 'test']
+);
 
 // test:register produces both local builds once. Each journey starts
 // with a new browser and an independent Worker and database.
-for (const engine of flags.includes('--webkit') ? [[], ['--webkit']] : [[]]) {
+const engines = ['chromium', 'webkit'].filter(engine =>
+  suite ? suite === engine : engine === 'chromium' || flags.includes('--webkit'));
+if (engines.length) steps.push([cloud, 'npm', 'run', 'test:register']);
+for (const name of engines) {
+  const engine = name === 'webkit' ? ['--webkit'] : [];
   for (const stage of [[], ['--rehearsal']]) {
     for (const journey of [[], ['--cash-only'], ['--money'], ['--limits']]) {
       steps.push([cloud, 'node', 'register/check-phone.js', ...stage, ...journey, ...engine]);
     }
   }
+  steps.push([cloud, 'node', 'register/check-phone.js', '--interruption', ...engine]);
+  steps.push([cloud, 'node', 'register/check-phone.js', '--rehearsal', '--walkthrough', ...engine]);
   steps.push([cloud, 'node', 'register/check-phone.js', '--volume', ...engine]);
 }
 
@@ -43,4 +57,4 @@ for (const [index, [cwd, command, ...args]] of steps.entries()) {
     process.exit(result.status ?? 1);
   }
 }
-if (!flags.includes('--list')) console.log('All local checks passed. Device and owner checks are still required.');
+if (!flags.includes('--list')) console.log((suite ?? 'Full release') + ' checks passed. Device and owner checks are still required.');

@@ -229,6 +229,39 @@ test('an unreadable register still lets the user sign out without touching its c
   });
 });
 
+test('an overlapping second touch cannot confirm or remove the next keyboard stop', async ({ page }) => {
+  await page.clock.install({ time: new Date() });
+  await phone(page, async (ui, access) => {
+    await review(ui);
+    const control = ui.button(confirm);
+    const box = await control.boundingBox();
+    const x = Math.round(box.x + box.width / 2);
+    const y = Math.round(box.y + box.height / 2);
+    await ui.tap('Zůstat v Salonu');
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+    // Place the initiating touch over the next button on every viewport.
+    // Keep the 400 ms guard active even on a slow browser or screen reader.
+    await ui.button('Odhlásit se').dispatchEvent('click', { detail: 1, clientX: x, clientY: y });
+    await ui.heading('Odhlásit se?');
+    await expect(control).toBeDisabled();
+    await page.keyboard.press('Tab');
+    await expect(control).toBeFocused();
+    await expect(control).toBeInViewport();
+    await expect(control).toBeEnabled();
+    expect(await control.evaluate((button, [x, y]) =>
+      button.contains(document.elementFromPoint(x, y)), [x, y])).toBe(true);
+    await page.touchscreen.tap(x, y);
+    await ui.heading('Odhlásit se?');
+    expect(access.signouts).toBe(0);
+    await page.clock.runFor(450);
+    await page.clock.resume();
+    await expect(control).toBeEnabled();
+    await control.press('Enter');
+    await locked(page, login);
+    expect(access.signouts).toBe(1);
+  });
+});
+
 test('the helper can sign out with large text and keyboard focus stays visible', async ({ page }) => {
   await phone(page, async (ui, access) => {
     access.profile = 'helper';

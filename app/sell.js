@@ -163,18 +163,7 @@ function confirm(ctx) {
     if (ctx.dirty) return [title('Zatím nevybírejte peníze.'), row('Celkem', total(lines), 'sum')];
     const qr = method === 'qr';
     const { amount, rounding } = quote(state, method, lines);
-    if (route.resumed && trial.live) {
-      // We may have lost the page between payment and confirmation.
-      // Never show a second collection instruction or QR automatically.
-      return [
-        title('Rozdělaný prodej'),
-        box('sheet', itemLines(lines), roundingRow(rounding), row(qr ? 'QR platba' : 'Hotově', amount, 'sum')),
-        notice(qr ? 'Už zákaznice zadala platbu?' : 'Už zákaznice zaplatila?', 'attention'),
-        text('Pokud ano nebo si nejste jistá, peníze znovu nevybírejte. Zavolejte podpoře.'),
-        reviewed(qr ? 'Platbu ještě nezadala' : 'Ještě nezaplatila', () => go('confirm'), 'primary'),
-        back(() => go('sale', { editPayment: true }), 'Upravit prodej')
-      ];
-    }
+    if (route.resumed && trial.live) return trial.recoverPayment(ctx, amount, rounding);
     return [
       route.resumed && notice('Tento prodej ještě není potvrzený.', 'attention'),
       !qr && !trial.live && notice('Zkouška s úřadem. Bez platby.', 'attention'),

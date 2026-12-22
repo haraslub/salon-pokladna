@@ -10,6 +10,7 @@
     "test": "node --test",
     "test:release": "node scripts/check-release.js",
     "test:money": "node scripts/register-test/accounting.js",
+    "test:transactions": "node scripts/register-test/transactions.js",
     "browsers": "PLAYWRIGHT_BROWSERS_PATH=.playwright playwright install chromium",
     "test:browser": "PLAYWRIGHT_BROWSERS_PATH=.playwright playwright test",
     "start": "node scripts/serve.js",

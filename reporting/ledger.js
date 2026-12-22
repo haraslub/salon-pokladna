@@ -171,14 +171,32 @@ export class Ledger {
     if (!['retry', 'accepted', 'rejected'].includes(status) || (status === 'accepted' && !pok)) {
       throw new Error('Invalid channel result');
     }
-    const delay = Math.min(300000, 5000 * 2 ** Math.min(count - 1, 6));
-    const due = status === 'retry' ? this.now() + delay : null;
+    const now = this.now();
+    const left = sale.at + deadlineMs - now;
+    // Reserve more retry opportunities near the original elapsed deadline.
+    // Never discard an overdue sale or reset the deadline after a retry.
+    const ceiling = left > 0 && left <= 600000 ? 15000 : 300000;
+    const delay = Math.min(ceiling, 5000 * 2 ** Math.min(count - 1, 6));
+    const due = status === 'retry' ? now + delay : null;
     this.transaction(() => {
-      this.sql('UPDATE attempt SET status=?,code=?,trace=? WHERE id=?', status, code, trace, attempt.id);
-      // A late failure cannot overwrite a newer verified result.
+      // The response must belong to a real, unresolved attempt. A connection
+      // may have outlived its lease, including while a retry is in flight.
+      const attempts = this.sql(`UPDATE attempt SET status=?,code=?,trace=?
+        WHERE id=? AND register=? AND sequence=? AND status IN ('sending','interrupted') RETURNING id`,
+      status, code, trace, attempt.id, ...keys(sale));
+      if (!attempts.length) return;
+      const row = this.find(...keys(sale));
+      if (!row || row.status === 'accepted' || row.status === 'conflict') return;
+      if (row.active !== attempt.id && status !== 'accepted') return;
+      // A verified confirmation settles the identical sale, even if a
+      // newer attempt failed. Never transfer it to a changed receipt.
+      if (fields.some(k => row[k] !== sale[k]) || (this.scope?.matches && !this.scope.matches(row))) {
+        this.sql("UPDATE sale SET status='conflict',due=NULL,active=NULL WHERE register=? AND sequence=?", ...keys(sale));
+        return;
+      }
       this.sql(`UPDATE sale SET status=?,code=?,due=?,active=NULL,pok=?,received=?,warnings=?
-        WHERE register=? AND sequence=? AND active=?`,
-      status, code, due, pok, received, JSON.stringify(warnings), ...keys(sale), attempt.id);
+        WHERE register=? AND sequence=?`,
+      status, code, due, pok, received, JSON.stringify(warnings), ...keys(sale));
     });
   }
 
@@ -209,9 +227,13 @@ export class Ledger {
   }
 
   next() {
-    // All reads run through one SQLite connection or one Durable Object.
-    const rows = this.sql('SELECT * FROM sale WHERE due IS NOT NULL ORDER BY due,sequence');
-    return rows.find(row => !this.dependency(row));
+    // Filter in SQLite before materialising a potentially large offline
+    // backlog. A blocked correction must not hide an independent sale.
+    return this.sql(`SELECT s.* FROM sale AS s WHERE s.due IS NOT NULL
+      AND (s.parent IS NULL OR NOT EXISTS (
+        SELECT 1 FROM sale AS prior WHERE prior.register=s.register AND prior.sequence<s.sequence
+        AND (prior.sequence=s.parent OR prior.parent=s.parent) AND prior.status!='accepted'
+      )) ORDER BY s.due, s.sequence LIMIT 1`)[0];
   }
 
   async drain(limit = 8) {

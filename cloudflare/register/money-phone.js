@@ -5,8 +5,9 @@ import { PNG } from 'pngjs';
 import jsQR from 'jsqr';
 import { settings } from '../../register/settings.js';
 import { readArchive } from './recovery.js';
+import { paymentClock } from '../../register/payment-time.js';
 
-async function refuseNextWrite(page, both = false) {
+export async function refuseNextWrite(page, both = false) {
   await page.evaluate(both => {
     if (both) {
       const set = Storage.prototype.setItem;
@@ -31,7 +32,7 @@ async function refuseNextWrite(page, both = false) {
   }, both);
 }
 
-async function decoded(page, expected) {
+export async function decoded(page, expected) {
   const pixels = await page.locator('#qr-content canvas').evaluate(canvas => canvas.toDataURL().split(',')[1]);
   const { data, width, height } = PNG.sync.read(Buffer.from(pixels, 'base64'));
   const code = jsQR(new Uint8ClampedArray(data), width, height);
@@ -384,11 +385,19 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
     await tap('Vrátit část');
     await tap('Vrátit 100 Kč · Maska');
     await visible('V hotovosti vraťte 100 Kč.');
+    const payout = await getPage().evaluate(() => Date.now());
     await reopen();
     await visible('Už jste vrátila peníze?');
+    await tap('Peníze jsem už vrátila');
+    await visible('Kdy jste vrátila peníze?');
+    await getPage().locator('#paid-time').fill(paymentClock(payout));
+    await tap('Zkontrolovat');
+    await visible('Zkontrolujte vrácení');
+    assert.equal(await getPage().getByText('V hotovosti vraťte 100 Kč.').count(), 0);
+    await inspect('refund-recovered');
   }
   await refuseNextWrite(getPage());
-  await tap(live ? 'Peníze jsem už vrátila' : 'Potvrdit vrácení');
+  await tap(live ? 'Uložit vrácení' : 'Potvrdit vrácení');
   await visible('Oprava se neuložila. Peníze znovu nevracejte.');
   await reopen();
   await visible('Oprava se neuložila. Peníze znovu nevracejte.');

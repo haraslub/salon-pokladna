@@ -37,7 +37,7 @@ Open **Účtenky** (receipts). You should see a single sale for 800 Kč. Press C
 | **Zkouška EET** · Private trial | Sends fictional sales to the Financial Administration’s developer Playground when you confirm. | [Cloudflare setup](#host-a-private-trial) |
 | Dedicated register | Separate installation, identity and storage. Reporting starts only after explicit setup and activation. | [Owner checklist](docs/register.md) and [handover tests](docs/testing.md) |
 
-EET is the Czech system for electronic sales reporting. **Keep using your current register for real sales** until you have checked the [current requirements](https://eet.gov.cz/), registration, certificate, access controls, recovery and the actual phone with the owner. Review the [reporting and correction notes](docs/eet.md) before considering a switch.
+EET is the Czech system for electronic sales reporting. **Keep using your current register for real sales** until you have checked the [current requirements](https://eet.gov.cz/), registration, certificate, access controls, recovery and the actual phone with the owner. Review the [reporting and correction notes](docs/eet.md), [compliance matrix](docs/compliance.md) and [six-record rehearsal](docs/rehearsal.md) before considering a switch.
 
 ## Host a private trial
 
@@ -75,15 +75,17 @@ For one operator, you need a Linux computer with Node.js as above, `/usr/bin/pyt
 
 ## Run the tests
 
-On Linux, install both sets of dependencies as above. From the project folder, run the local tests and the mobile browser suite.
+On Linux, install both sets of dependencies as above. Use Python 3.10 or later with `cryptography`, system time zone data and `pdftotext` from Poppler. From the project folder, run the local tests and the mobile browser suite.
 
 ```sh
 npm test
+npm run test:money
+npm run test:transactions
 npm run browsers
 npm run test:browser
 ```
 
-The [release checklist](docs/testing.md) covers interruptions, accessibility, accounting and recovery. The standard tests use simulated sales. The separate `test:eet` and `start:eet` commands use the remote developer environment.
+The [release checklist](docs/testing.md#run-local-tests) explains the four pull request checks, the 100,000-sale simulation and how to reproduce a failing batch. For the complete run, install both browser engines as described there and run `npm run test:release -- --webkit`. All those checks use fictional records and local services. The separate `test:eet` and `start:eet` commands use the remote developer environment.
 
 ## Contribute safely
 

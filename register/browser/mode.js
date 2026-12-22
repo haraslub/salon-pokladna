@@ -11,6 +11,7 @@ import { money, total } from './money.js';
 import { back, box, button, h, heading, notice, reviewed, text, title } from './ui.js';
 import { icon } from './icons.js';
 import { trace } from './diagnostics.js';
+import { recoverPayment, recoverRefund } from './recover-payment.js';
 
 export { post };
 const label = live ? 'Pokladna' : 'Zkouška EET';
@@ -135,6 +136,6 @@ export const trial = {
   dbName: 'salon-' + stage + '-v1',
   salon: true, stage, live, label, init, prepare, refresh: recheck, valid, sync, status, summary, tools, setup,
   guard, checkNewEntries, unavailable, reconnect, reportLabel, evidence, localNotice,
-  trace, get hasQr() { return !!profile?.iban; }, qrOption, sellerDetails, paymentReview,
+  trace, get hasQr() { return !!profile?.iban; }, qrOption, sellerDetails, paymentReview, recoverPayment, recoverRefund,
   awaitingTransfers, paymentStatus, screens: { guide, contact, seller, inspectQr, help, resume, backup, transferList, checkTransfer }
 };

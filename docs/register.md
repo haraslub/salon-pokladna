@@ -38,15 +38,23 @@ You can see the difference during checkout and on the receipt. Excel and CSV inc
 
 For successive cash refunds, Salon rounds the cumulative value of returned items and subtracts what you have already returned. For the 199 Kč purchase, refund 100 Kč for the first item and 99 Kč for the remainder. Compare the preview with the actual refund. If they differ, go back before confirming. Choose **Jiná částka** or call support. Review corrections and partial refunds with the accountant during setup.
 
+### If payment is interrupted
+
+If the phone closes before you confirm, reopen the same app and check **Rozdělaný prodej** (unfinished sale). Compare the items and amount, the last receipt and any earlier reporting before continuing.
+
+- If no cash changed hands and the customer placed no order, select **Ještě nezaplatila** (has not paid yet) or **Platbu ještě nezadala** (has not placed the order yet). Only then show the code again or take cash.
+- If you know payment happened and the sale was never recorded elsewhere, choose **Ano, peníze mám** (cash received) or **Ano, platbu zadala** (order placed). Enter the actual Prague time including seconds. For 14:30:05 enter **143005**. If the date changed, select the actual day too. Verify the amount, date and time, then choose **Uložit bez další platby** (save without another payment). Check any transfer separately in your bank.
+- If the time or outcome is uncertain, an older draft lacks the option, or the transaction may already have been reported, **do not guess, repeat payment or start a fresh sale**. Leave the screen open and call support via **Pomoc**. A failed final save with **Zkusit uložit** has its own recovery path [below](#daily-use-and-troubleshooting).
+
 ### If a cash refund is interrupted
 
 The live register saves the proposed partial cash refund on the phone before showing a payout instruction. This reserves the amount without posting a refund. Keep using the same phone and browser. If Salon reopens with **Už jste vrátila peníze?** (have you already returned the money?), check the original receipt and amount.
 
-- If you have handed over the cash, tap **Peníze jsem už vrátila** to record it once. Keep the cash drawer closed.
+- If you have handed over the cash, tap **Peníze jsem už vrátila**. Enter the actual handover time as above. Check the original receipt number, amount, date and time and tap **Uložit vrácení**. Keep the cash drawer closed.
 - If you have definitely given nothing back, tap **Peníze jsem nevrátila** to cancel the pending step. Then start again if necessary.
 - If uncertain, leave the question open and call support through **Pomoc**. Resolve this step before switching phones. The independent backup contains committed receipts only.
 
-The same question appears after switching apps. If the date has changed, check the date and time printed on the confirmation button. This is when you started the refund. Confirm it only if it matches the actual payout. If it differs, leave the question open and call support.
+The same question appears after switching apps. Opening a refund screen records when you started the step. It cannot establish when you paid out the money. If the time is unknown or ambiguous, call support.
 
 ## Before installation
 
@@ -119,7 +127,7 @@ The owner must be present and explicitly agree. Verify the deployed source and t
 
 1. `npm run register -- rehearsal enable` checks the installation and certificate. Confirming `OVERIT FORMAT` sends a signed 1 Kč format check with `overeni=true` **from the administrator’s computer to the real interface**. Code 0 means success. No sale is registered. You can stop here. [Interface specification](https://eet.gov.cz/assets/cs/cmsmedia/pro-vyvojare/EET_popis_rozhrani_v1.2b_EN.pdf)
 2. At the separate prompt, recheck all details. `SPUSTIT ZKOUSKU` activates the December rehearsal. The live release requires `SPUSTIT EET`. Activation makes the private key available to Worker code through [Cloudflare Secrets](https://developers.cloudflare.com/workers/configuration/secrets/). Pending entries may be sent on resumption. Reopen Salon on the phone.
-3. In the approved December window only, enter one recognisable fictional sale with the owner’s consent. Check the acknowledgement, POK confirmation code in the export and **DIS+ → Evidence tržeb → Součty** (totals) within half a day. Verify a correction and the resulting totals. Resolve discrepancies before switching. Clear pending work, download a backup and pause rehearsal before December ends.
+3. In the approved December window only, follow the [six-record rehearsal](rehearsal.md) with the owner’s consent. Compare the original sales, reversal, partial return, POK confirmation codes, backup and **DIS+ → Evidence tržeb → Součty** (totals) within half a day. Resolve discrepancies before switching. Resolve pending work, download a backup and pause rehearsal before December ends.
 4. Verify the separately approved live register on its first genuine sale. The computer’s format check cannot verify Worker connectivity, payment or acceptance of a sale. Never repeat the same payment in MOJE eet. Check acceptance and totals with the authority. Keep an agreed fallback available for subsequent new sales.
 
 ## Daily use and troubleshooting
@@ -131,7 +139,7 @@ Confirm promptly when you receive money or when the customer places the payment 
 | Wrong price before confirmation | Choose **Upravit prodej** (edit sale) and change or cancel the draft. |
 | Save failed before payment | Wait before collecting money. Tap **Zkusit uložit** (retry save) and wait for payment instructions. |
 | Save failed after confirming a sale or correction | **Keep Salon open.** Tap **Zkusit uložit**. Never repeat the payment or refund. If the phone shut down and the same prompt and amount return, retry saving. Call support if needed. |
-| **Rozdělaný prodej** (unfinished sale) asks about payment | Check what happened before the interruption. The question returns even after opening receipts or help. Continue only if you are certain the customer has neither paid nor placed an order. Otherwise call support and verify the last receipt and payment together. |
+| **Rozdělaný prodej** (unfinished sale) asks about payment | Follow the [interrupted payment check](#if-payment-is-interrupted). The question returns even after opening receipts or help. If uncertain, call support before further action. |
 | Wrong price after confirmation | In **Účtenky**, select the receipt and choose **Opravit nebo zrušit → Opravit cenu**. This creates a negative reversal and a corrected sale. For an actual partial refund use only **Vrátit část**. Move the money separately. [Correction rules](https://eet.gov.cz/cs/zacinam-s-eet/chyby-a-jejich-reseni) |
 | **EET čeká** (pending) | Reconnect the same phone, open Salon and wait. If available, use **Pomoc → Zkusit spojení znovu** (retry connection). Until the Worker receives it, the sale exists only on the phone. Keep Salon open, preserve its data and never assign a new number to this sale. |
 | Register paused or recovery required | Stop taking or refunding money. If a transaction happened, leave it alone. Call support to verify what was saved. |

@@ -1,6 +1,6 @@
 # Verify Salon before handover
 
-**Keep real sales in MOJE eet until the owner approves the switch.** The private developer trial and the dedicated register are separate. Passing local tests is only one part of handover.
+**Keep real sales in MOJE eet until the owner approves the switch.** The private developer trial and the dedicated register are separate. Passing local tests is only one part of handover. Review the [compliance matrix](compliance.md) and the [six-record rehearsal](rehearsal.md) with the owner.
 
 ## Try eight tasks on the operator’s phone
 
@@ -33,7 +33,7 @@ Resolve discrepancies before separate approval. Report each genuine sale once. F
 
 ## Run local tests
 
-Follow the [installation instructions](../README.md#host-a-private-trial) for both dependency sets. Stop before `trial:connect`. From the project root on Linux, prepare the two browser engines, list the stages and run them.
+Follow the [installation instructions](../README.md#host-a-private-trial) for both dependency sets. Stop before `trial:connect`. Use Node 22.22.3 or later and Python 3.10 or later with `cryptography` and time zone data. Install Poppler's `pdftotext` for PDF content checks. From the project root on Linux, prepare the two browser engines, list the stages and run them.
 
 ```sh
 npm run browsers
@@ -47,6 +47,29 @@ Without `--webkit`, mobile checks use Chromium only. Adding `--site` tests a loc
 The suite uses local servers, temporary databases, fictional records, simulated sign-in and a mock authority. It checks calculations, storage, backup recovery, installation, mobile layouts, accessibility, separation of release periods and failure handling. Worker builds use `--dry-run`. Deployment and remote Playground calls remain separate.
 
 Tests capture the attachment before the phone’s share sheet opens. They never pick a recipient. Try Android’s share sheet and the return from an email app on the actual device. Never send a real receipt during testing.
+
+### Pull request checks
+
+The [workflow](../.github/workflows/verify.yml) runs four independent jobs for pull requests targeting `main`. Each uses the [same test plan](../scripts/check-release.js) as the full local run. Both register jobs build their own copies with simulated credentials. Installation needs access to package and browser downloads. The tests need no account, deployment, actual certificate or taxpayer service.
+
+| GitHub check | Repeat locally from the project root | Coverage |
+| --- | --- | --- |
+| Salon finance | `npm run test:release -- --suite=finance` | Node tests, abrupt process exits, annual accounting and 100,000 randomized sales |
+| Salon mobile | `npm run test:release -- --suite=mobile` | Installation, Chromium mobile layouts, accessibility and simulated private trial |
+| Salon chromium | `npm run test:release -- --suite=chromium` | Register service checks and eleven Chromium phone scenarios |
+| Salon webkit | `npm run test:release -- --suite=webkit` | Same register scenarios in WebKit |
+
+On a fork, branch rules are separate repository settings. After the first successful pull request run, require these four exact GitHub Actions check names on `main`. If renaming a job, update required checks alongside it.
+
+### Randomized accounting
+
+`npm run test:transactions` uses seed `20261222` for 200 independent batches of 500 original sales. The [generator](../scripts/register-test/transactions.js) exercises quantities, repeated discounts, mixed baskets, identical consecutive orders, lost replies, duplicate requests, over-refunds, successive partial refunds, reversals, paired corrections and manual transfer checks. Dates span changes of clock, year and leap day.
+
+An [independent Python calculation](../scripts/register-test/reconcile.py) starts with the generated orders and uses decimal arithmetic. It compares every journal entry, QR payload, outbound sale, message ID, send time, attempt result, retry count, Czech CSV amount, outstanding transfer count, daily total and remaining refundable balance. The default run produces 209,729 records including 59,612 partial refunds and 10,174 corrected sales, with 7,138 simulated retries. A separate annual check covers the Excel file.
+
+The [negative controls](../test/transaction-controls.test.js) run during `npm test`. A fixed sample of 64 sales must first reconcile. The test then changes one fact at a time in fresh copies. The calculation must reject all 24 cases, including a different QR account, a missing retry, the wrong autumn time offset, a mismatched confirmation time and two errors that cancel out in the total.
+
+To reproduce a problem, use the seed and zero-based batch printed on failure, for example `npm run test:transactions -- 20261222 159`. Omit the batch to run the entire seed. Keep the tested revision fixed through the run. The test starts a new Python process for each batch.
 
 ### Purchases and corrections
 
@@ -72,13 +95,16 @@ After checking the first eleven receipts, add a twelfth sale for 800 Kč. It mus
 - Add a discounted cream and a full-price cream with the same name. On the quantity and refund screens, verify TalkBack distinguishes price and line position. Repeat with enlarged text.
 - On the local live simulator, leave two windows on the same cash refund picker. Start a refund in one. The other must never show a second payout instruction. Close and reopen the first before confirmation. Try both answers to the recovery question in separate runs. Only the already-paid path should create a refund.
 - Pause the simulated register while cash instructions are visible. Leave the phone in the foreground without navigating. Check the instructions and confirmation button disappear. Repeat the check before making a payment and confirm there was no submission.
-- Switch apps during a cash refund and return without reloading. Expect the recovery question. Repeat across Prague midnight. Confirm the original date and time only when they match the payout and check that day's totals.
+- Switch apps during a cash refund and return without reloading. Expect the recovery question. Repeat across Prague midnight. Enter only the verified payout time and check that day's totals.
+- The `--interruption` scenario reopens an unfinished 800 Kč cash sale across Prague midnight and a 250 Kč QR order during an outage. Verify one report each, the actual payment time and no second collection request. The transfer still needs a bank check. Entering a time must never change a different window’s updated basket.
+- The `--rehearsal --walkthrough` scenario runs the [six-record rehearsal](rehearsal.md) against a local authority. Expect 1,199 Kč after a reversal and a partial return.
 - Check a previously rejected sale in two windows. Resolve it in one. Both should show the same final confirmation without re-entering the sale. Compare a cached confirmation against a same-length journal with a different amount. The app should stop and request a review.
 - During a multi-page backup, change a reporting result between receipt 40 and receipt 41. Reject the inconsistent copy and retry. Also check that an old owner file cannot roll back a completed phone replacement.
 
 - With TalkBack, enter 99,50 Kč. Selecting cash should announce 100 Kč. Returning and choosing QR should announce 99,50 Kč again. After removing an item, focus should move to the total. Check item names and quantities are clear.
 - In the price list, Enter in the name field moves to price. Enter in price or **Uložit** saves the item.
 - Restore an unfinished payment, visit **Účtenky** and return using Back and then **Prodej** in separate runs. Require an explicit decision before another payment prompt or QR code appears.
+- With large text, tap **Odhlásit se** and immediately press Tab. The confirmation stays in the keyboard order. A second touch at the same spot during the 400 ms guard must have no effect. Verify that deliberate keyboard activation still works.
 - The local simulator checks pausing during cash collection, a return while paused, expiry during a reversal and an outage after sign-in. It also checks a backup with 12,001 transfer checks in batches of at most 1,000.
 - For two identical QR sales, double-tap confirmation rapidly. A single sale result must remain open. After checking the first transfer and reopening, only the second should await review.
 - The local database test records 60,001 manual checks for one transfer. Each completed thousand has its own encrypted row. A failed write must preserve readable, complete history. A missing part must stop recovery. This test does not measure phone speed.

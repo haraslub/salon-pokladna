@@ -83,6 +83,96 @@ test('power loss after commit and before response can be recovered without a sec
   assert.equal(c.db.sql("SELECT * FROM attempt WHERE status='interrupted'").length, 1);
 });
 
+test('a late verified confirmation wins over an overlapping retry or rejection exactly once', async t => {
+  for (const later of ['retry', 'rejected', 'accepted']) {
+    for (const order of ['older-first', 'newer-first']) {
+      const older = Promise.withResolvers();
+      const newer = Promise.withResolvers();
+      const c = setup(t, i => (i === 1 ? older : newer).promise);
+      const first = c.ledger.submit(sale);
+      c.now += 31000;
+      const second = c.ledger.submit(sale);
+      const reply = later === 'accepted' ? { ...ok, pok: 'second' } : { status: later };
+      assert.equal(c.requests.length, 2);
+      if (order === 'older-first') {
+        older.resolve(ok);
+        await first;
+        newer.resolve(reply);
+      } else {
+        newer.resolve(reply);
+        await second;
+        older.resolve(ok);
+      }
+      await Promise.all([first, second]);
+      const stored = c.ledger.find(sale.register, 1);
+      assert.equal(stored.status, 'accepted', later + ' ' + order);
+      assert.equal(stored.pok, order === 'newer-first' && later === 'accepted' ? 'second' : ok.pok);
+      assert.equal(c.ledger.next(), undefined);
+      assert.equal((await c.ledger.submit(sale)).status, 'accepted');
+      assert.equal(c.requests.length, 2);
+    }
+  }
+});
+
+test('a late reply cannot confirm a changed journal row or a different attempt', t => {
+  const c = setup(t);
+  c.ledger.append(sale);
+  const old = c.ledger.claim(sale.register, 1);
+  c.now += 31000;
+  const fresh = c.ledger.claim(sale.register, 1);
+  c.ledger.finish({ ...old, attempt: { ...old.attempt, id: 'unknown' } }, ok);
+  assert.equal(c.ledger.state(sale.register, 1).status, 'sending');
+  c.db.sql('UPDATE sale SET cents=cents+1 WHERE sequence=1');
+  c.ledger.finish(old, ok);
+  c.ledger.finish(fresh, ok);
+  assert.equal(c.ledger.state(sale.register, 1).status, 'conflict');
+  assert.equal(c.ledger.next(), undefined);
+});
+
+test('the last minute before 48 elapsed hours gets another chance across both clock changes', async t => {
+  for (const stamp of ['2027-03-27T09:00:00+01:00', '2027-10-30T09:00:00+02:00']) {
+    const item = { ...sale, at: Date.parse(stamp) };
+    const c = setup(t, () => ({ status: 'retry' }));
+    c.now = item.at;
+    await c.ledger.submit(item);
+    for (let n = 0; n < 7; n++) {
+      c.now = c.ledger.next().due;
+      await c.ledger.drain();
+    }
+    const deadline = item.at + 48 * 3600000;
+    c.now = deadline - 60000;
+    await c.ledger.drain();
+    assert.ok(c.ledger.next().due > c.now && c.ledger.next().due < deadline);
+    c.now = deadline - 1;
+    assert.equal(c.ledger.state(item.register, 1).overdue, false);
+    c.now++;
+    assert.equal(c.ledger.state(item.register, 1).overdue, true);
+    c.ledger.send = () => ok;
+    await c.ledger.drain();
+    assert.equal(c.ledger.state(item.register, 1).status, 'accepted');
+    assert.equal(c.ledger.next(), undefined);
+  }
+});
+
+test('an offline backlog uses a bounded queue read and skips dependent returns', t => {
+  const c = setup(t);
+  c.ledger.append(sale);
+  c.ledger.finish(c.ledger.claim(sale.register, 1), { status: 'rejected', code: 4 });
+  for (let sequence = 2; sequence <= 401; sequence++) {
+    c.ledger.append({ ...reversal, sequence, kind: 'refund', cents: -100 });
+  }
+  const independent = { ...sale, sequence: 402 };
+  c.ledger.append(independent);
+  let rows = 0;
+  c.ledger.sql = (...args) => {
+    const found = c.db.sql(...args);
+    rows += found.length;
+    return found;
+  };
+  assert.equal(c.ledger.next().sequence, independent.sequence);
+  assert.ok(rows <= 2, 'queue selection returned ' + rows + ' rows');
+});
+
 test('corrections wait for the real outcome and never permit excess or duplicate returns', async t => {
   const c = setup(t, i => i === 1 ? { status: 'retry', code: -1 } : ok);
   await c.ledger.submit(sale);

@@ -158,6 +158,30 @@ function render(focusId, first = false) {
   announcement.textContent = route.message ?? '';
 }
 
+// A fast Tab must still reach a newly displayed confirmation. Native
+// disabled would remove that stop from keyboard and switch navigation.
+function guardSecondTap(control) {
+  control.setAttribute('aria-disabled', 'true');
+  const keyboardFocus = () => {
+    if (control.matches(':focus-visible')) control.removeAttribute('aria-disabled');
+  };
+  const skip = event => {
+    // Keyboard activation has no tap count. A subsequent touch at the
+    // same location stays blocked even if the user moved focus first.
+    if (!event.detail && !control.hasAttribute('aria-disabled')) return;
+    previousTap = null;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  control.addEventListener('focus', keyboardFocus);
+  control.addEventListener('click', skip, true);
+  setTimeout(() => {
+    control.removeEventListener('focus', keyboardFocus);
+    control.removeEventListener('click', skip, true);
+    control.removeAttribute('aria-disabled');
+  }, 400);
+}
+
 function navigate(page, params, focusId, replace = false, first = false) {
   route = { page, ...params };
   const snapshot = { route, revision: state.revision };
@@ -172,8 +196,7 @@ function navigate(page, params, focusId, replace = false, first = false) {
     for (const control of main.querySelectorAll('[data-review]')) {
       const rect = control.getBoundingClientRect();
       if (x >= rect.left - 10 && x <= rect.right + 10 && y >= rect.top - 10 && y <= rect.bottom + 10) {
-        control.disabled = true;
-        setTimeout(() => { control.disabled = false; }, 400);
+        guardSecondTap(control);
       }
     }
     previousTap = null;
@@ -202,7 +225,7 @@ function interruptPayout() {
 async function recheckReview() {
   if (!route || busy || interrupted || trial?.session?.locked()) return;
   if ((route.page === 'qrPreview' && !route.sample) ||
-      (trial?.salon && route.page === 'confirm' && state.draft.method === 'qr')) {
+      (trial?.salon && route.page === 'confirm' && !route.resumed && state.draft.method === 'qr')) {
     // Hide the old QR immediately. Rendering the code checks the revision.
     return render();
   }
@@ -361,6 +384,10 @@ window.addEventListener('popstate', event => {
 function refreshDay() {
   if (document.hidden || day(Date.now()) === renderedDay) return;
   if (state?.cashRefund && route?.page === 'returnReview' && !busy && !interrupted && !trial?.session?.locked()) {
+    route.resumed = true;
+    return render();
+  }
+  if (trial?.live && route?.page === 'confirm' && !busy && !interrupted && !trial.session.locked()) {
     route.resumed = true;
     return render();
   }
