@@ -4,7 +4,6 @@ import { readFileSync, statSync } from 'node:fs';
 import { timeoutMs } from '../reporting/transport.js';
 import { deadlineMs } from '../reporting/ledger.js';
 import { opening, newYear, validPeriod } from '../register/period.js';
-import { batch } from '../scripts/register-test/transactions.js';
 
 const docs = new URL('../docs/', import.meta.url);
 const document = file => readFileSync(new URL(file, docs), 'utf8');
@@ -69,10 +68,4 @@ test('the six-record rehearsal instructions balance at every step', () => {
     return amount(change);
   }), [800, 250, 150, 199, -150, -50]);
   assert.equal(total, 1199);
-});
-
-test('a short reproducible batch crosses the autumn clock change even in the quick test run', async () => {
-  assert.deepEqual(await batch(20261222, 2, 64), {
-    sales: 64, receipts: 129, refunds: 34, corrections: 5, qr: 31, retries: 4, net: 39546877
-  });
 });

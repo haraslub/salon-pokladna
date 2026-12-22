@@ -66,12 +66,17 @@ export function localChannel(transmissions, now) {
   };
 }
 
-export function reconcile(db, state, report, data, ...flags) {
+export function reconciliationInput(db, state, report, data) {
   const daily = Object.fromEntries([...report.days.keys()].map(date => [date, dayTotals(state, Date.parse(date + 'T12:00Z'))]));
   const ledger = db.sql('SELECT sequence,kind,at,cents,parent,attempts FROM sale ORDER BY sequence');
+  const attempts = db.sql('SELECT id,register,sequence,sent,status FROM attempt ORDER BY rowid');
+  return { ...data, csv: paymentsCsv(report), daily, ledger, attempts };
+}
+
+export function reconcile(input, ...flags) {
   const script = fileURLToPath(new URL('./reconcile.py', import.meta.url));
   const result = spawnSync('python3', ['-I', script, ...flags], {
-    input: JSON.stringify({ ...data, csv: paymentsCsv(report), daily, ledger }), encoding: 'utf8'
+    input: JSON.stringify(input), encoding: 'utf8'
   });
   if (result.error) throw result.error;
   assert.equal(result.status, 0, result.stderr);
@@ -206,7 +211,8 @@ async function run(path, full) {
     for (const key of ['rows', 'history', 'methods', 'days', 'all']) assert.deepEqual(recovered[key], report[key]);
     const year = registerReport(state, trial, { from: '2027-01-01', to: '2027-12-31' });
     const xlsx = Buffer.from(await (await excelFile(write, recovered)).arrayBuffer()).toString('base64');
-    return reconcile(db, state, report, { orders, checks, transmissions, qr, xlsx, year: paymentsCsv(year) });
+    const data = { orders, checks, transmissions, qr, xlsx, year: paymentsCsv(year) };
+    return reconcile(reconciliationInput(db, state, report, data));
   } finally { db?.close(); }
 }
 

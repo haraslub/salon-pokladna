@@ -73,7 +73,8 @@ def check_register(data):
     orders = data["orders"]
     counts = Counter()
     seen = set()
-    for body in data["transmissions"]:
+    assert len(data["transmissions"]) == len(data["attempts"])
+    for body, attempt in zip(data["transmissions"], data["attempts"], strict=True):
         root = ET.fromstring(body)
         header, sale = root
         ns = "{http://fs.gov.cz/eet/schema/v4}"
@@ -86,6 +87,17 @@ def check_register(data):
         assert header.get("overeni") == "false"
         key = header.attrib["uuid_zpravy"]
         assert key not in seen
+        # The simulator loses the first reply for each 29th receipt.
+        # Match the actual outgoing attempt, including the independent
+        # send time. A retry preserves dat_trzby, not dat_odesl.
+        first = not counts[number]
+        outcome = "retry" if first and number % 29 == 0 else "accepted"
+        assert attempt["id"] == key and attempt["register"] == REGISTER
+        assert attempt["sequence"] == number and attempt["status"] == outcome, number
+        assert attempt["sent"] >= row["at"]
+        assert header.get("dat_odesl") == when(attempt["sent"]).isoformat(), number
+        if outcome == "accepted":
+            row["confirmed"] = attempt["sent"]
         seen.add(key)
         counts[number] += 1
         assert sale.attrib == dict(eic_popl="CZ00000000", id_jednotky="12", id_pokl=REGISTER,
@@ -93,6 +105,7 @@ def check_register(data):
                                    celk_trzba=f'{Decimal(row["net"]) / 100:.2f}'), number
     qr = {}
     daily = defaultdict(Counter)
+    assert len(orders) == len(data["ledger"])
     for row, record in zip(orders, data["ledger"], strict=True):
         number = row["id"]
         assert counts[number] == 1 + (number % 29 == 0), number
@@ -135,7 +148,8 @@ def check_payment(values, order, excel):
     assert values[9] == "Uloženo" and values[10] == label(order, order.get("check"))
     assert values[12] == "EET potvrzeno"
     assert values[13] == values[14] and int(datetime.fromisoformat(values[14].replace("Z", "+00:00")).timestamp() * 1000) == order["at"]
-    assert values[15] == REGISTER and values[16] == f"00000000-0000-4000-8000-{number:012d}-00" and values[17]
+    assert values[15] == REGISTER and values[16] == f"00000000-0000-4000-8000-{number:012d}-00"
+    assert int(datetime.fromisoformat(values[17].replace("Z", "+00:00")).timestamp() * 1000) == order["confirmed"]
 
 
 def check_csv(text, orders):

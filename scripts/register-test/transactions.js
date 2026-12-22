@@ -9,7 +9,7 @@ import { registerReport } from '../../app/books.js';
 import { paymentText } from '../../payments/qr.js';
 import { Cashbook } from '../../register/journal.js';
 import { sqlite } from '../../reporting/sqlite.js';
-import { iban, localChannel, reconcile, register } from './accounting.js';
+import { iban, localChannel, reconcile, reconciliationInput, register } from './accounting.js';
 
 const batches = 200;
 const salesPerBatch = 500;
@@ -37,7 +37,7 @@ function basket(pick) {
   });
 }
 
-export async function batch(seed, index, sales = salesPerBatch) {
+export async function makeBatch(seed, index, sales = salesPerBatch) {
   const pick = random(seed ^ Math.imul(index + 1, 0x9e3779b1));
   const orders = [], checks = [], transmissions = [], qr = {};
   const config = { stage: 'live', armed: true, register, iban, generation: 1,
@@ -148,7 +148,7 @@ export async function batch(seed, index, sales = salesPerBatch) {
         assert.equal(result.status, 'accepted');
         return { register, pok: result.pok, received: result.received, code: null, warnings: '' };
       } });
-    return reconcile(db, state, report, { orders, checks, transmissions, qr, balances, totals: report.all }, '--transactions');
+    return reconciliationInput(db, state, report, { orders, checks, transmissions, qr, balances, totals: report.all });
   } finally { db.close(); }
 }
 
@@ -162,7 +162,7 @@ async function main(args) {
   const total = {};
   for (let index = first; index < end; index++) {
     try {
-      const row = await batch(seed, index);
+      const row = reconcile(await makeBatch(seed, index), '--transactions');
       for (const [key, count] of Object.entries(row)) total[key] = (total[key] ?? 0) + count;
     } catch (cause) {
       throw new Error('Reproduce with npm run test:transactions -- ' + seed + ' ' + index, { cause });
