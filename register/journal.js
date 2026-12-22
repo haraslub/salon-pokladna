@@ -56,6 +56,13 @@ export class Cashbook {
     this.sql('CREATE TABLE IF NOT EXISTS receipt (id INTEGER PRIMARY KEY, method TEXT NOT NULL, value TEXT NOT NULL)');
     this.sql('CREATE TABLE IF NOT EXISTS book (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, value TEXT NOT NULL)');
     this.sql('CREATE TABLE IF NOT EXISTS transfer_page (id INTEGER PRIMARY KEY, value TEXT NOT NULL)');
+    // Count pins new receipts and book.revision pins catalogue/transfer edits.
+    // An alarm or manual retry can also change an existing receipt's evidence.
+    // Track those updates in the same SQLite transaction, including rollbacks.
+    this.sql('CREATE TABLE IF NOT EXISTS report_version (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL)');
+    this.sql('INSERT OR IGNORE INTO report_version(id,revision) VALUES (1,0)');
+    this.sql(`CREATE TRIGGER IF NOT EXISTS report_changed AFTER UPDATE ON sale
+      BEGIN UPDATE report_version SET revision=revision+1 WHERE id=1; END`);
     this.identity();
   }
 
@@ -141,6 +148,18 @@ export class Cashbook {
       results: entries.map(entry => this.state(entry.id, entry)) };
   }
 
+  // Compare the phone's accepted prefix even if a restored database has
+  // exactly the same receipt count. No item labels or payment details.
+  confirmations(after, through) {
+    assert(Number.isSafeInteger(after) && after >= 0 && Number.isSafeInteger(through) &&
+      through > after && through - after <= 500 && through <= this.count());
+    const rows = this.sql(`SELECT sequence, at, cents, pok, received FROM sale
+      WHERE register=? AND sequence>? AND sequence<=? AND status='accepted' ORDER BY sequence`,
+    this.config.register, after, through);
+    if (rows.length !== through - after) throw new Conflict();
+    return rows;
+  }
+
   // Independent, encrypted pages. The download never contains a key.
   // Reject a moving journal, including edits to the catalogue or checks.
   archive({ after, count, revision, nonce }) {
@@ -148,9 +167,10 @@ export class Cashbook {
     const saved = this.sql('SELECT revision FROM book WHERE id=1')[0]?.revision ?? 0;
     if (count !== this.count() || revision !== saved) throw new Conflict();
     const page = this.history(after);
-    const data = { ...page, revision, at: this.now(), ...(after === 0 && { book: this.book() }) };
+    const [{ revision: resultRevision }] = this.sql('SELECT revision FROM report_version WHERE id=1');
+    const data = { ...page, revision, resultRevision, at: this.now(), ...(after === 0 && { book: this.book() }) };
     const sealed = this.vault.seal('archive/' + nonce + '/' + after, data);
-    return { sealed, next: after + page.entries.length };
+    return { sealed, resultRevision, next: after + page.entries.length };
   }
 
   book() {

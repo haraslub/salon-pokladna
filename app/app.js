@@ -110,17 +110,20 @@ function renderStorage() {
 }
 
 function render(focusId, first = false) {
+  if (state.cashRefund && !['returnReview', 'help', 'contact', 'signout'].includes(route.page)) {
+    route = { page: 'returnReview', action: state.cashRefund, resumed: true };
+  }
   renderedDay = day(Date.now());
   clearError();
   const { page } = route;
   trial?.trace(page);
   const links = [['sale', 'Prodej', 'bag'], ['overview', 'Účtenky', 'receipt'], [trial ? 'help' : 'guide', 'Pomoc', 'help']];
-  nav.replaceChildren(...links.filter(([name]) => name !== page).map(([name, label, art]) =>
+  nav.replaceChildren(...links.filter(([name]) => name !== page && (!state.cashRefund || name !== 'overview')).map(([name, label, art]) =>
     button([icon(art), label], () => go(name), 'tab')));
   renderStorage();
   if (trial?.salon) {
     const changed = problem instanceof Outdated || problem instanceof Unreadable;
-    document.querySelector('header button').disabled = !!interrupted || changed;
+    document.querySelector('header button').disabled = !!interrupted || changed || !!state.cashRefund;
     if (interrupted || changed) {
       nav.replaceChildren();
       main.replaceChildren(title(interrupted ? money(signedAmount(interrupted.next.entries.at(-1))) :
@@ -179,6 +182,7 @@ function navigate(page, params, focusId, replace = false, first = false) {
 
 function go(page, params = {}, focusId) {
   if (busy || interrupted) return;
+  if (state.cashRefund && page === 'sale') return navigate('returnReview', { action: state.cashRefund, resumed: true });
   if (page === 'sale' && state.draft.method) {
     if (trial?.live && !params.editPayment) return navigate('confirm', { resumed: true });
     return save({ type: 'method', method: null }, 'sale');
@@ -189,6 +193,12 @@ function go(page, params = {}, focusId) {
 // A user may have both a Chrome tab and an installed window open.
 // Never keep inviting collection or a refund against a stale revision.
 let changes;
+function interruptPayout() {
+  if (!state?.cashRefund || route?.page !== 'returnReview' || route.resumed ||
+      busy || interrupted || trial?.session?.locked()) return;
+  route = { page: 'returnReview', action: state.cashRefund, resumed: true };
+  render();
+}
 async function recheckReview() {
   if (!route || busy || interrupted || trial?.session?.locked()) return;
   if ((route.page === 'qrPreview' && !route.sample) ||
@@ -215,9 +225,15 @@ if (trial) {
     changes.onmessage = recheckReview;
   } catch { /* Recheck on return if the browser blocks tab messages. */ }
   document.addEventListener('visibilitychange', () => {
+    if (document.hidden) interruptPayout();
     if (!document.hidden && (trial.salon || document.querySelector('#qr-content canvas'))) recheckReview();
   });
-  window.addEventListener('pageshow', event => { if (event.persisted) recheckReview(); });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) {
+      interruptPayout();
+      recheckReview();
+    }
+  });
 }
 
 async function store(next) {
@@ -327,6 +343,7 @@ main.addEventListener('change', event => {
 
 window.addEventListener('popstate', event => {
   if (!state || busy || interrupted || trial?.session?.locked()) return;
+  if (state.cashRefund) return navigate('returnReview', { action: state.cashRefund, resumed: true }, null, true);
   const saved = event.state;
   // Two profiles can have the same revision. A prior history entry
   // must never reopen a review or helper screen from another profile.
@@ -343,6 +360,10 @@ window.addEventListener('popstate', event => {
 
 function refreshDay() {
   if (document.hidden || day(Date.now()) === renderedDay) return;
+  if (state?.cashRefund && route?.page === 'returnReview' && !busy && !interrupted && !trial?.session?.locked()) {
+    route.resumed = true;
+    return render();
+  }
   if (route?.page === 'overview') render();
   if (['practice', 'tools'].includes(route?.page) && trial?.session) {
     // Keep "today" and "tomorrow" correct without moving keyboard focus.

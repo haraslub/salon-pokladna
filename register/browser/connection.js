@@ -3,7 +3,7 @@ import { trial } from './mode.js';
 import { validPeriod, validRegister } from './period.js';
 import { checksum, validResult } from './evidence.js';
 import { validSnapshot } from './schema.js';
-import { samples } from './model.js';
+import { samples, signedAmount } from './model.js';
 import { cashAmount, MAX_RECEIPT, total } from './money.js';
 import { box, button, h, heading, notice, text, title } from './ui.js';
 import { icon } from './icons.js';
@@ -83,11 +83,11 @@ function welcome() {
   });
 }
 
-export async function post(url, body) {
+export async function post(url, body, timeout = 18000) {
   if (trial.session.locked() || !token) throw new Error('Locked');
   const response = await fetch(url, {
     method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'manual',
-    signal: AbortSignal.timeout(18000), headers: { 'Content-Type': 'application/json',
+    signal: AbortSignal.timeout(timeout), headers: { 'Content-Type': 'application/json',
       'X-Salon': 'register-v1', 'X-Salon-Profile': 'operator', 'X-Salon-Device': token },
     body: JSON.stringify(body)
   });
@@ -101,6 +101,7 @@ const answerKey = id => prefix + profile.register + ':' + id;
 
 export async function remember(entry, result) {
   if (!validResult(profile.register, entry.id, result)) throw new Error('Reply mismatch');
+  if (answers.get(entry.id)?.status === 'accepted' && result.status !== 'accepted') return;
   profile.count = Math.max(profile.count, entry.id);
   if (result.hold === 'certificate') profile.condition = 'certificate';
   // A cache miss triggers read-only reconciliation on the next opening.
@@ -108,6 +109,7 @@ export async function remember(entry, result) {
   try {
     localStorage.setItem(prefix + 'last', String(profile.count));
     const check = await checksum(entry, result);
+    if (answers.get(entry.id)?.status === 'accepted' && result.status !== 'accepted') return;
     localStorage.setItem(answerKey(entry.id), JSON.stringify({ check, result }));
   } catch { /* The phone outbox and the journal are authoritative. */ }
   answers.set(entry.id, result);
@@ -124,6 +126,22 @@ async function cached(entry, online) {
   // Online, reconcile with the read-only history. Offline, do not sell
   // against a potentially divergent copy until it can be checked.
   if (!online) throw new Error('Receipt needs review');
+}
+
+// Another window may have resolved a rejection without changing the sale
+// or its IndexedDB revision. Only adopt a verified, final acknowledgement
+// for the identical local entry. Never write the event back to storage.
+export async function adoptAcceptance(state, key) {
+  const start = answerKey('');
+  if (!key?.startsWith(start)) return false;
+  const id = Number(key.slice(start.length));
+  const entry = state.entries[id - 1];
+  if (!entry || key !== answerKey(id) || answers.get(id)?.status === 'accepted') return false;
+  const result = await cached(entry, false);
+  if (result?.status !== 'accepted' || trial.session.locked()) return false;
+  answers.set(id, result);
+  profile.count = Math.max(profile.count, id);
+  return true;
 }
 
 function checkProfile(next) {
@@ -164,12 +182,43 @@ export function rememberBook(state) {
 
 class Disconnected extends Error {}
 
-async function readOnly(url, body) {
+async function readOnly(url, body, timeout) {
   let response;
-  try { response = await post(url, body); }
+  try { response = await post(url, body, timeout); }
   catch { throw new Disconnected(); }
   if (response.status >= 500) throw new Disconnected();
   return response;
+}
+
+// Only a transport outage can use the existing time-limited offline
+// permission. A server pause, changed pairing or invalid reply fails closed.
+export async function readiness() {
+  const start = profile;
+  try {
+    const response = await readOnly('./api/readiness', { register: start.register }, 3000);
+    if (!response.ok) throw new Error();
+    const { register, generation, condition, expires, now } = await response.json();
+    if (register !== start.register || generation !== start.generation ||
+        !checkProfile({ ...start, condition, expires })) throw new Error();
+    if (!Number.isSafeInteger(now) || Math.abs(Date.now() - now) > 120000) {
+      trial.session.lock('clock');
+      return false;
+    }
+    if (trial.session.locked()) return false;
+    // A concurrent full refresh can supersede this request. A late
+    // positive reply must never undo a pause or certificate warning.
+    if (condition !== 'ready' && condition !== 'connection') {
+      Object.assign(profile, { condition, expires });
+      const cached = JSON.parse(localStorage.getItem(profileKey));
+      if (cached?.register === register && cached.generation === generation) {
+        localStorage.setItem(profileKey, JSON.stringify({ ...cached, condition, expires }));
+      }
+    }
+    return true;
+  } catch (error) {
+    if (!(error instanceof Disconnected) && !trial.session.locked()) trial.session.lock('register');
+    return false;
+  }
 }
 
 async function obtain(join) {
@@ -188,6 +237,22 @@ async function obtain(join) {
     throw new Error('Changed register');
   }
   return next;
+}
+
+async function verifyAccepted(state, end) {
+  for (let after = 0; after < end; after += 500) {
+    const through = Math.min(end, after + 500);
+    const reply = await readOnly('./api/confirmations', { register: profile.register, after, through });
+    if (!reply.ok) throw new Error('Review previous journal');
+    const rows = await reply.json();
+    if (!Array.isArray(rows) || rows.length !== through - after) throw new Error('Incomplete confirmations');
+    rows.forEach((row, i) => {
+      const entry = state.entries[after + i];
+      const result = answers.get(entry.id);
+      if (row.sequence !== entry.id || row.at !== entry.createdAt || row.cents !== signedAmount(entry) ||
+          row.pok !== result.pok || row.received !== result.received) throw new Error('Different confirmation');
+    });
+  }
 }
 
 async function reconcile(state, online) {
@@ -211,6 +276,7 @@ async function reconcile(state, online) {
     }
   }
   if (!online) return;
+  await verifyAccepted(state, after);
   // New or replaced phone, or a cache miss. This API never submits.
   while (after < count) {
     const response = await readOnly('./api/history', { register: profile.register, after });
@@ -222,6 +288,11 @@ async function reconcile(state, online) {
       if (entry.id !== ++after) throw new Error('Receipt number mismatch');
       if (fresh) state.entries.push(entry);
       else if (JSON.stringify(entry) !== JSON.stringify(state.entries[entry.id - 1])) throw new Error('Different receipt');
+    }
+    for (const [i, entry] of page.entries.entries()) {
+      const previous = answers.get(entry.id);
+      if (previous?.status === 'accepted' && (page.results[i]?.pok !== previous.pok ||
+          page.results[i]?.received !== previous.received)) throw new Error('Different confirmation');
     }
     await Promise.all(page.entries.map((entry, i) => remember(entry, page.results[i])));
   }

@@ -41,6 +41,32 @@ test('type a service and price with Enter, discount just that line, keep the lis
   await expect(page.getByText('Masáž rukou')).toHaveCount(0);
 });
 
+test('identical product names have distinct spoken quantity and refund controls', async ({ salon, page }) => {
+  const { tap, fill } = salon;
+  await tap(/Krém/);
+  await tap('Upravit nebo dát slevu');
+  await tap('Sleva');
+  await fill('Sleva v Kč', '20');
+  await tap('Použít slevu');
+  await tap('Přidat položku');
+  await tap(/Krém/);
+  await tap('Upravit nebo dát slevu');
+  const distinct = async action => {
+    for (const [price, number] of [[230, 1], [250, 2]]) {
+      const name = action + ' · Krém · ' + price + ' Kč za kus · položka ' + number;
+      await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+    }
+  };
+  await distinct('Více');
+  await distinct('Odebrat');
+  await tap('Hotově');
+  await tap('Potvrdit prodej');
+  await tap('Účtenka č. 1');
+  await tap('Opravit nebo zrušit');
+  await tap('Vrátit část');
+  await distinct('Jiná částka');
+});
+
 test('discount applies per piece, can be removed, and leaves regular prices alone', async ({ salon, page }) => {
   const { tap, fill, sum } = salon;
   await tap(/Krém/);

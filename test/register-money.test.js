@@ -25,6 +25,35 @@ function setup(t) {
   return new Cashbook(db, config, {}, () => now);
 }
 
+test('a saved cash refund can only be cancelled or completed for the reserved amount', () => {
+  const item = { type: 'custom', name: 'Maska', price: '199,50' };
+  const sale = at(prepared(), item, cash, confirm);
+  const refund = { type: 'refund', id: 1, amounts: [10000] };
+  const begin = { type: 'beginCashRefund', refund };
+  const pending = structuredClone(at(sale, begin));
+  assert.ok(validSnapshot(pending));
+  assert.equal(pending.entries.length, 1);
+  assert.throws(() => at(pending, item), InputError);
+  assert.throws(() => at(pending, begin), InputError);
+  assert.throws(() => at(pending, { ...refund, amounts: [11000] }), InputError);
+  assert.throws(() => at(prepared(), item, qr, confirm, begin), InputError);
+  for (const amounts of [null, [], [0], [20000], [10000, 0]]) {
+    assert.equal(validSnapshot({ ...pending, cashRefund: { ...refund, amounts } }), false);
+  }
+  assert.deepEqual(at(pending, { type: 'cancelCashRefund' }), sale);
+  const completed = at(pending, refund);
+  assert.ok(validSnapshot(completed));
+  assert.equal(completed.cashRefund, undefined);
+  assert.equal(signedAmount(completed.entries[1]), -10000);
+  assert.throws(() => at(completed, refund), InputError);
+  const tomorrow = now + 24 * 3600000;
+  assert.throws(() => change(pending, refund, tomorrow), InputError);
+  assert.throws(() => change(pending, { ...refund, paidAt: now + 1 }, tomorrow), InputError);
+  const recovered = change(pending, { ...refund, paidAt: now }, tomorrow);
+  assert.equal(recovered.entries[1].createdAt, now);
+  assert.ok(validSnapshot(recovered));
+});
+
 test('Czech input, display and reporting agree for every haléř across powers of ten', () => {
   for (const whole of [0, 1, 9, 10, 99, 100, 999, 1000, 9999, 10000, 99999, 100000, 999999]) {
     for (let fraction = 0; fraction < 100; fraction++) {

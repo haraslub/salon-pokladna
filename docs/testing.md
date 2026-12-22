@@ -69,6 +69,13 @@ After checking the first eleven receipts, add a twelfth sale for 800 Kč. It mus
 
 ### Interruptions and accessibility
 
+- Add a discounted cream and a full-price cream with the same name. On the quantity and refund screens, verify TalkBack distinguishes price and line position. Repeat with enlarged text.
+- On the local live simulator, leave two windows on the same cash refund picker. Start a refund in one. The other must never show a second payout instruction. Close and reopen the first before confirmation. Try both answers to the recovery question in separate runs. Only the already-paid path should create a refund.
+- Pause the simulated register while cash instructions are visible. Leave the phone in the foreground without navigating. Check the instructions and confirmation button disappear. Repeat the check before making a payment and confirm there was no submission.
+- Switch apps during a cash refund and return without reloading. Expect the recovery question. Repeat across Prague midnight. Confirm the original date and time only when they match the payout and check that day's totals.
+- Check a previously rejected sale in two windows. Resolve it in one. Both should show the same final confirmation without re-entering the sale. Compare a cached confirmation against a same-length journal with a different amount. The app should stop and request a review.
+- During a multi-page backup, change a reporting result between receipt 40 and receipt 41. Reject the inconsistent copy and retry. Also check that an old owner file cannot roll back a completed phone replacement.
+
 - With TalkBack, enter 99,50 Kč. Selecting cash should announce 100 Kč. Returning and choosing QR should announce 99,50 Kč again. After removing an item, focus should move to the total. Check item names and quantities are clear.
 - In the price list, Enter in the name field moves to price. Enter in price or **Uložit** saves the item.
 - Restore an unfinished payment, visit **Účtenky** and return using Back and then **Prodej** in separate runs. Require an explicit decision before another payment prompt or QR code appears.
