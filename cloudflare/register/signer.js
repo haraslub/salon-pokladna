@@ -1,4 +1,5 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
+import { createHash } from 'node:crypto';
 import { required } from '../../reporting/soap.js';
 import { material, signerSettings } from '../../register/signing.js';
 import { validPeriod } from '../../register/period.js';
@@ -7,9 +8,10 @@ import { Revoked } from '../../register/lists.js';
 import { notifications, registerAlerts } from '../../register/alerts.js';
 import { custody, EvidenceConflict } from './custody.js';
 import { alarmScheduler } from './alarms.js';
-import { day, expiry, renew, renewalNotice } from './renewal.js';
+import { canRenew, day, expiry, renew, renewalNotice } from './renewal.js';
 
 const stage = SALON_RELEASE;
+const identity = pair => createHash('sha256').update(pair.cert).digest('hex');
 const unavailable = () => ({ condition: 'certificate', expires: 0 });
 
 // No public route and no generic signing, key export, renewal or settings
@@ -56,6 +58,7 @@ export class SigningOffice extends DurableObject {
     const sql = (query, ...values) => ctx.storage.sql.exec(query, ...values).toArray();
     this.sql = sql;
     sql('CREATE TABLE IF NOT EXISTS renewal_log (id INTEGER PRIMARY KEY, at INTEGER, phase TEXT, expires INTEGER)');
+    sql('CREATE TABLE IF NOT EXISTS readiness (id INTEGER PRIMARY KEY CHECK(id=1), certificate TEXT, condition TEXT, checked INTEGER, validUntil INTEGER)');
     this.alerts = notifications(sql, stage, env.ALERT_URL);
     this.store = custody(sql, this.owner, env.VAULT_KEY);
   }
@@ -69,14 +72,38 @@ export class SigningOffice extends DurableObject {
     this.sql('DELETE FROM renewal_log WHERE id<=(SELECT MAX(id)-100 FROM renewal_log)');
   }
 
+  // Remember only the most recent phone check for this certificate. Never
+  // activate a key or fetch revocation data in response to a dashboard read.
+  #remember(channel, condition, until = 0) {
+    if (channel && this.active?.channel !== channel) return;
+    const { pair } = this.store.read().state;
+    if (channel && this.active.cert !== pair.cert) return;
+    const certificate = identity(pair);
+    const now = Date.now();
+    // Foreground checks can be frequent. Persist changes immediately and
+    // coalesce identical observations within the displayed minute.
+    const last = this.sql('SELECT * FROM readiness WHERE id=1')[0];
+    if (last?.certificate === certificate && last.condition === condition && last.validUntil === until &&
+        Math.floor(now / 60000) === Math.floor(last.checked / 60000)) return;
+    this.sql('INSERT OR REPLACE INTO readiness VALUES(1,?,?,?,?)', certificate, condition, now, until);
+  }
+
   monitor(ref) {
     this.#allow(ref);
     if (!this.store.active()) return null;
     const { state } = this.store.read();
-    const channel = this.#current();
-    return { ...this.#status(channel), usable: channel.usable(), automatic: this.owner.automatic,
-      phase: state.phase, next: this.owner.automatic ? state.due : null, failures: state.failures,
-      certificateExpiry: channel.certificateExpiry,
+    const last = this.sql('SELECT * FROM readiness WHERE certificate=?', identity(state.pair))[0];
+    let channel;
+    try { channel = this.#current(); } catch { /* Expired material must not hide the history. */ }
+    const now = Date.now();
+    const condition = !channel?.usable() ? 'certificate' :
+      last?.condition === 'ready' && now >= last.validUntil ? 'unknown' : last?.condition ?? 'unknown';
+    const status = channel ? this.#status(channel) :
+      { expires: 0, renewal: 'review', alerts: this.alerts.status(), review: this.store.review() };
+    return { ...status, condition, checked: last?.checked ?? null, usable: condition === 'ready',
+      automatic: this.owner.automatic, phase: state.phase,
+      next: canRenew(state, this.owner.automatic) ? Math.max(this.#renewAfter, state.due) : null,
+      failures: state.failures, certificateExpiry: expiry(state.pair),
       history: this.sql('SELECT at,phase,expires FROM renewal_log ORDER BY id DESC'),
       deliveries: this.env.ALERT_URL === 'off' ? [] : this.sql('SELECT code,due,failures,quiet FROM notification') };
   }
@@ -105,7 +132,7 @@ export class SigningOffice extends DurableObject {
     await this.#arm(() => {
       const now = Date.now();
       const { state } = this.store.read();
-      const running = this.owner.automatic && !['uncertain', 'review'].includes(state.phase);
+      const running = canRenew(state, this.owner.automatic);
       return Math.max(now + 1000, Math.min(this.alerts.next() ?? Infinity,
         running ? Math.max(this.#renewAfter, state.due) : Infinity, now + day / 2));
     }, watchdog);
@@ -134,14 +161,17 @@ export class SigningOffice extends DurableObject {
       if (!this.store.active()) await this.#activate();
       channel = this.#current();
       if (!channel.usable()) throw new Revoked();
-      await channel.ready();
+      const lists = await channel.ready();
+      this.#remember(channel, 'ready', lists.until);
       return { condition: 'ready', ...this.#status(channel) };
     } catch (error) {
       if (!this.store.active()) return unavailable();
       if (!channel || error instanceof Revoked) {
+        this.#remember(channel, 'certificate');
         this.alerts.record('certificate');
         return { ...unavailable(), renewal: 'review', alerts: this.alerts.status(), review: this.store.review() };
       }
+      this.#remember(channel, 'connection');
       return { condition: 'connection', ...this.#status(channel) };
     } finally { if (this.store.active()) await this.#schedule(); }
   }

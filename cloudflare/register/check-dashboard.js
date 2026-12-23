@@ -17,6 +17,9 @@ const browser = await (safari ? webkit : chromium).launch({ headless: !preview,
   ...(safari && process.env.SALON_WEBKIT && { executablePath: process.env.SALON_WEBKIT }) });
 const errors = [], phoneCalls = [];
 let paused = false;
+let dropArchive = false;
+let holdSession;
+let decisions = 0;
 async function session(operator = false) {
   const context = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'cs-CZ',
     serviceWorkers: 'block', timezoneId: 'Europe/Prague', hasTouch: true });
@@ -25,6 +28,9 @@ async function session(operator = false) {
     const url = new URL(req.url());
     if (url.origin !== t.origin) return route.abort();
     if (!operator && url.pathname.startsWith('/api/')) phoneCalls.push(url.pathname);
+    if (url.pathname === '/admin/session' && holdSession) await holdSession.promise;
+    if (url.pathname === '/api/decision') decisions++;
+    if (url.pathname === '/cdn-cgi/access/logout') return route.fulfill({ status: 200, body: 'Signed out' });
     if (!operator && paused) return route.fulfill({ status: 403, body: '' });
     const headers = { ...operator ? t.login : t.manager };
     for (const [key, value] of Object.entries(req.headers())) {
@@ -32,6 +38,11 @@ async function session(operator = false) {
     }
     const reply = await t.mf.dispatchFetch(req.url(), { method: req.method(), body: req.postDataBuffer() ?? undefined,
       headers, redirect: 'manual' });
+    if (url.pathname === '/admin/api/archive' && dropArchive) {
+      dropArchive = false;
+      await reply.arrayBuffer();
+      return route.abort();
+    }
     const output = Object.fromEntries(reply.headers);
     delete output['transfer-encoding'];
     delete output['content-encoding'];
@@ -42,7 +53,7 @@ async function session(operator = false) {
   const tab = await context.newPage();
   tab.setDefaultTimeout(11000);
   tab.on('pageerror', err => errors.push(err.message));
-  await tab.clock.setFixedTime(new Date(t.now()));
+  await tab.clock.install({ time: new Date(t.now()) });
   await tab.goto(t.origin + (operator ? '/' : '/admin/'));
   return tab;
 }
@@ -74,6 +85,54 @@ async function inspect(label) {
   }
 }
 
+async function accountingChecks({ sale, register, entry, csv }) {
+  const report = async (data, expected = 'accepted') => {
+    const at = t.now();
+    const response = await t.request('/api/report', { register,
+      entries: [{ ...data, createdAt: at, savedAt: at }] });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).status, expected);
+  };
+  await section('accounts');
+  await page.locator('[type=file]').setInputFiles({ name: 'one.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await tap('Porovnat s DIS+');
+  await visible('Záznamy souhlasí.');
+  await report({ ...sale, id: 2, lines: [{ ...sale.lines[0], price: 9950 }], rounding: 50 });
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  for (const action of ['Stáhnout CSV', 'Stáhnout Excel', 'Porovnat s DIS+']) {
+    const request = page.waitForResponse(r => r.url().endsWith('/admin/api/fresh'));
+    await tap(action);
+    assert.equal((await request).status(), 409);
+    await visible('Záznamy se změnily. Obnovte stránku a zkontrolujte údaje.');
+    assert.equal(await page.getByText('Záznamy souhlasí.').count(), 0);
+  }
+  assert.equal(downloads, 0);
+  await tap('Obnovit');
+  assert.equal((await file('Stáhnout CSV')).toString().trim().split('\n').length, 3);
+  await section('prices');
+  await tap(/Ošetření/);
+  await page.getByLabel('Cena v Kč').fill('950');
+  await tap('Uložit do návrhu');
+  await report({ id: 3, type: 'refund', refunds: 2, method: 'cash', status: 'saved',
+    lines: [{ index: 0, name: 'Ošetření', qty: 1, price: 9950 }], rounding: -50 });
+  await tap('Poslat návrh do telefonu');
+  await tap('Potvrdit');
+  await visible('Ošetření · 950 Kč');
+  await section('sales');
+  await page.locator('summary').first().click();
+  const refund = await page.locator('details').first().innerText();
+  for (const amount of ['−100 Kč', '−99,50 Kč', '−0,50 Kč']) assert.ok(refund.includes(amount), refund);
+  t.service.plans.push({ pok: entry.pok });
+  await report({ ...sale, id: 4 }, 'review');
+  await section('reports');
+  await visible('Nalezeno · 1');
+  await page.getByLabel('Filtr').selectOption('pending');
+  await visible('Nalezeno · 0');
+  await section('overview');
+  await visible('Vyžaduje kontrolu EET · 1');
+}
+
 try {
   const opened = await (await t.request('/api/open', { join: true })).json();
   const { register } = opened;
@@ -82,7 +141,11 @@ try {
     lines: [{ itemId: 1, name: 'Ošetření', qty: 1, price: 80000 }] };
   const entry = await (await t.request('/api/report', { register, entries: [sale] })).json();
   assert.equal(entry.status, 'accepted');
+  holdSession = Promise.withResolvers();
   page = await session();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  holdSession.resolve();
+  holdSession = null;
   if (preview) {
     await page.setViewportSize({ width: 1230, height: 880 });
     await page.waitForEvent('close', { timeout: 0 });
@@ -120,12 +183,34 @@ try {
     await tap('Porovnat s DIS+');
     await visible('Záznamy souhlasí.');
     await section('backup');
+    dropArchive = true;
+    await tap('Stáhnout šifrovanou zálohu');
+    await visible('Záloha není ověřená.');
+    await section('overview');
+    await visible('Připravte aktuální zálohu.');
+    await section('backup');
+    await page.evaluate(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key.endsWith(':last-file')) throw new Error('Storage unavailable');
+        return set.call(this, key, value);
+      };
+    });
     const backup = await file('Stáhnout šifrovanou zálohu');
+    const choose = buffer => page.locator('[type=file]').setInputFiles({
+      name: 'copy.salon', mimeType: 'application/octet-stream', buffer
+    });
+    await choose(backup.subarray(1));
+    await tap('Ověřit soubor');
+    await visible('Soubor se neshoduje.');
+    assert.equal((await (await t.admin('overview')).json()).backup.verified, undefined);
     assert.equal(readArchive(backup, settings('rehearsal', t.env)).all.net, 80000);
     await page.locator('[type=file]').setInputFiles({ name: 'backup.salon', mimeType: 'application/octet-stream', buffer: backup });
     await tap('Ověřit soubor');
     await visible('Soubor je shodný s připravenou zálohou.');
     await inspect('backup');
+    await section('overview');
+    await visible('Bez aktuálních upozornění');
     await section('certificate');
     await visible('Platnost certifikátu');
     await section('diagnostics');
@@ -141,13 +226,48 @@ try {
       await visible('V telefonu otevřete Nastavení → Správa → Změny od správce a zkontrolujte návrh.');
     };
     await submit();
+    await visible('Návrh');
+    await tap('Stáhnout návrh zpět');
+    await tap('Potvrdit');
+    await visible('Přidat položku');
+    // Reorder only, without changing the set of favourites.
+    await page.getByRole('button', { name: 'Výš' }).first().click();
+    await submit();
     phone = await session(true);
     await tap('Otevřít pokladnu', phone);
-    const approve = async () => {
+    const openProposal = async () => {
       await tap('Nastavení', phone);
       await tap('Správa', phone);
       await tap('Změny od správce', phone);
-      await tap('Pokračovat', phone);
+      await visible('Pokračovat', phone);
+    };
+    await openProposal();
+    const [before, after] = await phone.locator('main .sheet').allInnerTexts();
+    assert.match(before, /1\. Ošetření/);
+    assert.match(after, /1\. Krém/);
+    await tap('Odmítnout návrh', phone);
+    await tap('Potvrdit odmítnutí', phone);
+    await visible('Co přidat?', phone);
+    await tap('Obnovit');
+    await visible('Přidat položku');
+    await tap(/Ošetření/);
+    await page.getByLabel('Cena v Kč').fill('900');
+    await tap('Uložit do návrhu');
+    await submit();
+    const approve = async () => {
+      await openProposal();
+      const next = phone.getByRole('button', { name: 'Pokračovat' });
+      await next.scrollIntoViewIfNeeded();
+      const rect = await next.boundingBox();
+      const touch = () => phone.touchscreen.tap(Math.round(rect.x + rect.width / 2), Math.round(rect.y + rect.height / 2));
+      const prior = decisions;
+      await touch();
+      await phone.waitForTimeout(140);
+      await touch();
+      await phone.waitForTimeout(420);
+      assert.equal(decisions, prior);
+      // A repeated tap may have returned to the proposal.
+      if (await next.isVisible()) await tap('Pokračovat', phone);
       await tap('Potvrdit změnu', phone);
       await visible('Co přidat?', phone);
     };
@@ -170,11 +290,29 @@ try {
     await visible('Hlášení z telefonu');
     assert.match(await page.locator('section').first().innerText(), /otevření/);
     assert.equal(profile.formerSellers[0].seller.name, opened.seller.name);
+    await accountingChecks({ sale, register, entry, csv });
     await section('access');
     await tap('Pozastavit prodej');
     await tap('Potvrdit');
     await visible('Uvolnit pokladnu');
     await inspect('access');
+    const second = await page.context().newPage();
+    second.setDefaultTimeout(11000);
+    await second.clock.install({ time: new Date(t.now()) });
+    await second.goto(t.origin + '/admin/');
+    await visible('Dnešní tržby', second);
+    await page.bringToFront();
+    await page.getByRole('link', { name: 'Odhlásit se' }).click();
+    await second.bringToFront();
+    await visible('Přihlásit se znovu', second);
+    assert.equal(await second.locator('main').count(), 0);
+    await second.close();
+    page = await session();
+    await visible('Dnešní tržby');
+    await page.clock.fastForward(13 * 3600000);
+    await visible('Přihlásit se znovu');
+    page = await session();
+    await visible('Dnešní tržby');
     paused = true;
     await tap('Obnovit');
     await visible('Přihlásit se znovu');

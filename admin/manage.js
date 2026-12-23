@@ -1,11 +1,28 @@
 import { change, KINDS } from '../app/model.js';
 import { priceInput, InputError } from '../app/money.js';
 import { receivingAccount } from '../payments/qr.js';
+import { priceChanges } from '../register/browser/differences.js';
 import { api } from './api.js';
 import { action, actions, box, button, card, command, confirm, field, h, input, money, note, notice,
   problem, row, select, text, when } from './ui.js';
 
 const instructions = 'V telefonu otevřete Nastavení → Správa → Změny od správce a zkontrolujte návrh.';
+async function pending({ id }) {
+  const offer = await api('pending', { id });
+  const panels = offer.kind === 'prices' ?
+    priceChanges(offer.before, offer.after, money).map(({ favourites, items }) =>
+      [note('Oblíbené'), favourites.length ? favourites.map(value => text(value)) : text('Bez oblíbených'),
+        items.length > 0 && note('Změny v ceníku'), items.map(value => text(value))]) :
+    [offer.before, offer.after].map(({ seller, iban }) =>
+      [text(seller.name), text(seller.address), text(iban ? receivingAccount(iban).domestic : 'Bez QR plateb')]);
+  return [notice(instructions), card('Při přípravě návrhu', panels[0]), card('Návrh', panels[1]),
+    offer.applying ? notice('Telefon změnu schválil. Dokončete ji na telefonu a nechte pokladnu otevřenou.') :
+      confirm('Stáhnout návrh zpět', 'Odebrat nepotvrzený návrh z telefonu?', async () => {
+        await api('withdraw', { id });
+        location.reload();
+      }, 'danger')];
+}
+
 function submit(s, kind, value) {
   return confirm('Poslat návrh do telefonu', 'Změna se projeví až po potvrzení v telefonu.', async () => {
     await api('propose', { version: s.version, kind, after: value() });
@@ -14,6 +31,7 @@ function submit(s, kind, value) {
 }
 
 export async function settings(s) {
+  if (s.pending) return pending(s.pending);
   const { seller, iban } = await api('book', { version: s.version });
   const name = input(seller.name);
   const address = input(seller.address);
@@ -33,11 +51,12 @@ export async function settings(s) {
     note('IČO zůstává stejné. Starší účtenky si ponechají původní údaje.')),
   card('Účet pro QR platby', field('Český účet nebo IBAN', bank), field('Při změně napište nový účet znovu', verify),
     note('Prázdné první pole vypne QR platby. Před potvrzením porovnejte účet s bankou.')),
-  s.pending ? notice(instructions) : submit(s, 'settings', values)];
+  submit(s, 'settings', values)];
 }
 
 export async function prices(s) {
-  const { catalogue } = await api('book', { version: s.version });
+  if (s.pending) return pending(s.pending);
+  const { catalogue, catalogueTag } = await api('book', { version: s.version });
   let draft = catalogue;
   const list = box('list');
   const editor = box('stack');
@@ -82,15 +101,13 @@ export async function prices(s) {
       }));
     });
     send.replaceChildren(...(draft === catalogue ? [] : [notice('Rozpracovaný návrh. Před odchodem ho odešlete.'),
-      submit(s, 'prices', () => draft)]));
+      submit({ version: { ...s.version, catalogueTag } }, 'prices', () => draft)]));
     list.replaceChildren(card('Oblíbené', favs.length ? favs : note('Vyberte až čtyři položky.')),
       ...Object.entries(KINDS).map(([kind, label]) => card(label,
         draft.items.filter(item => item.kind === kind).map(item =>
           button([item.name, h('strong', {}, money(item.price))], () => edit(item), 'entry')))));
   }
   render();
-  if (s.pending) return [notice(instructions), card('Současný ceník',
-    catalogue.items.map(item => row(item.name, money(item.price))))];
   return [actions(button('Přidat položku', () => edit()), note('Klepněte na položku pro změnu ceny.')), editor, send, list];
 }
 

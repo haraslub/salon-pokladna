@@ -1,4 +1,4 @@
-import { h, box, span, text, heading, button } from '../app/ui.js';
+import { h, box, span, text, heading, button, guardSecondTap } from '../app/ui.js';
 import { icon } from '../app/icons.js';
 import { money } from '../app/money.js';
 export { h, box, span, text, heading, button, icon, money };
@@ -36,7 +36,9 @@ export function confirm(label, explanation, run, style = 'primary') {
   const panel = box('confirm');
   const begin = () => panel.replaceChildren(button(label, () => {
     panel.replaceChildren(notice(explanation), actions(action('Potvrdit', run, style), button('Zpět', begin)));
-    panel.querySelector('button').focus();
+    const control = panel.querySelector('button');
+    guardSecondTap(control);
+    control.focus();
   }, style));
   begin();
   return panel;

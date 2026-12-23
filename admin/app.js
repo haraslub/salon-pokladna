@@ -35,8 +35,18 @@ const bar = h('header', {}, brand, actions(switcher, logout));
 const main = h('main', {}, box('top', header, actions(attention, refresh)), timestamp, message, content);
 // Close other dashboard tabs as soon as the user requests logout.
 const exitKey = 'salon:admin:logout';
+function marker() {
+  try { return localStorage.getItem(exitKey); } catch { return null; }
+}
+const initialMarker = marker();
+let channel;
+try {
+  channel = new BroadcastChannel(exitKey);
+  channel.onmessage = lock;
+} catch { /* Storage and session checks remain available. */ }
 logout.addEventListener('click', () => {
   try { localStorage.setItem(exitKey, crypto.randomUUID()); } catch { /* Session checks remain active. */ }
+  channel?.postMessage('logout');
   lock();
 });
 addEventListener('storage', event => { if (event.key === exitKey) lock(); });
@@ -68,7 +78,10 @@ async function show(focus, quiet = false) {
     const count = warnings(s).length;
     attention.textContent = 'Upozornění · ' + count;
     attention.hidden = !count || id === 'overview';
-    if (quiet && id !== 'overview') return;
+    if (quiet && id !== 'overview') {
+      content.firstElementChild?.dispatchEvent(new CustomEvent('snapshot', { detail: s.version }));
+      return;
+    }
     const parts = await pages[id][2](s);
     if (ticket !== epoch) return;
     content.replaceChildren(...parts.filter(Boolean));
@@ -81,24 +94,40 @@ async function show(focus, quiet = false) {
   } finally { if (ticket === epoch) refresh.disabled = false; }
 }
 
-let expires = 0;
+let expires;
+let resume = 0;
 addEventListener('pagehide', lock);
 addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 addEventListener('offline', lock);
-addEventListener('hashchange', () => show(true));
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && Date.now() >= expires) lock();
+addEventListener('hashchange', () => { if (expires) show(true); });
+function valid(session) {
+  return session.profile === 'admin' && Number.isSafeInteger(session.expiresAt) &&
+    session.expiresAt > Date.now() && marker() === initialMarker;
+}
+document.addEventListener('visibilitychange', async () => {
+  const request = ++resume;
+  if (!expires || !main.isConnected) return;
+  document.body.hidden = true;
+  if (document.hidden) return;
+  if (Date.now() >= expires || marker() !== initialMarker) return lock();
+  try {
+    const session = await api('session');
+    if (!valid(session)) return lock();
+    if (request === resume) document.body.hidden = false;
+  } catch { lock(); }
 });
 async function open() {
   const session = await api('session');
   expires = session.expiresAt;
-  if (session.profile !== 'admin' || !Number.isSafeInteger(expires) || expires <= Date.now()) return lock();
+  if (!valid(session)) return lock();
   setTimeout(lock, expires - Date.now());
   mode.textContent = session.stage === 'live' ? 'Správa' : 'Správa · Zkouška';
   document.body.replaceChildren(bar, box('layout', navigation, menu, main));
+  document.body.hidden = document.hidden;
   await show(false);
   setInterval(() => {
-    if (!document.hidden && !refresh.disabled && active === page()) show(false, true);
+    if (initialMarker !== marker()) return lock();
+    if (main.isConnected && !document.body.hidden && !document.hidden && !refresh.disabled && active === page()) show(false, true);
   }, 60000);
 }
 open().catch(lock);

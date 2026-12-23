@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
+import { synthetic } from '../../scripts/register-test/simulator.js';
+import { simulated } from './sandbox.js';
 import { managed, administrator } from './admin-fixture.js';
 import { readArchive } from './recovery.js';
 import { settings } from '../../register/settings.js';
 import { randomUUID } from 'node:crypto';
 
-const t = await managed();
+const fixture = synthetic(simulated.rehearsal);
+const t = await managed('rehearsal', { fixture });
 const { admin, mf, origin, request, login, manager, now } = t;
 async function ok(reply, step) {
   const r = await reply;
@@ -60,17 +63,46 @@ try {
   const page = await office('archive', { version, nonce, after: 0 });
   const backup = Buffer.from(JSON.stringify({ format: 'salon-journal-1', nonce, pages: [page.sealed] }));
   assert.equal(readArchive(backup, settings('rehearsal', t.env)).all.net, 80000);
-  const propose = { version, kind: 'prices', after: { ...catalogue, favourites: [] } };
+  assert.equal((await office('overview')).backup.verified, undefined);
+  assert.equal((await admin('verify-backup', { version, nonce: randomUUID() })).status, 409);
+  await office('verify-backup', { version, nonce });
+  assert.ok((await office('overview')).backup.verified);
+  assert.equal((await admin('fresh', { version: initial.version })).status, 409);
+  await office('fresh', { version });
+  // A new receipt does not change the catalogue.
+  const { catalogueTag } = await office('book', { version });
+  // Syncing a draft advances the phone revision with unchanged prices.
+  await operator('book', { register, count: 1, revision: 2, catalogue, paymentChecks: [] });
+  assert.equal((await admin('fresh', { version })).status, 409);
+  const propose = { version: { ...initial.version, catalogueTag }, kind: 'prices', after: { ...catalogue, favourites: [] } };
+  assert.equal((await admin('propose', { ...propose,
+    version: { ...propose.version, generation: 2 } })).status, 409);
   await office('propose', propose);
   assert.equal((await admin('propose', propose)).status, 409);
   const offer = (await operator('proposal', data)).offer;
   const decision = { register, id: offer.id, accept: true, count: 1 };
+  assert.deepEqual(await office('pending', { id: offer.id }), offer);
+  assert.equal((await request('/api/decision', { ...decision, count: 2 })).status, 409);
+  assert.deepEqual((await operator('decision', decision)).after, propose.after);
+  assert.equal((await admin('withdraw', { id: offer.id })).status, 409);
+  assert.equal((await request('/api/decision', { ...decision, accept: false })).status, 409);
+  // A lost approval reply can be recovered on the paired phone.
   assert.deepEqual((await operator('decision', decision)).after, propose.after);
   await operator('book', { register, count: 1, revision: 3, catalogue: propose.after, paymentChecks: [] });
   assert.equal((await operator('proposal', data)).offer, null);
   const latest = (await office('overview')).version;
+  assert.equal((await admin('propose', propose)).status, 409);
+  assert.equal((await admin('verify-backup', { version, nonce })).status, 409);
   const settingsChange = { kind: 'settings', version: latest, after: { seller: { ...seller, name: 'Nový salon' }, iban: null } };
   assert.equal((await admin('propose', { ...settingsChange, after: { seller: { ...seller, ico: '11111111' }, iban } })).status, 422);
+  await office('propose', settingsChange);
+  const pending = (await office('overview')).pending;
+  await office('withdraw', { id: pending.id });
+  assert.equal((await request('/api/decision', { ...decision, id: pending.id })).status, 409);
+  await office('propose', settingsChange);
+  const next = (await office('overview')).pending;
+  assert.equal((await admin('withdraw', { id: pending.id })).status, 409);
+  await operator('decision', { register, id: next.id, accept: false, count: 2 });
   await office('propose', settingsChange);
   assert.equal((await operator('open', { join: false })).iban, iban);
   assert.equal((await request('/api/decision', decision)).status, 409);
@@ -84,6 +116,33 @@ try {
   await operator('support', { register, events: ['opened', 'offline'] });
   assert.deepEqual((await office('overview')).report.events, ['opened', 'offline']);
   assert.ok((await office('events', { before: 100 })).length > 2);
+  assert.equal((await admin('propose', settingsChange)).status, 409);
   assert.equal(t.service.requests.length, 1);
+  t.service.lists.cashIssuer = fixture.cashRevoked;
+  await t.change({});
+  assert.equal((await operator('operations', data)).condition, 'certificate');
+  await t.change({});
+  const { signing } = await office('overview');
+  assert.equal(signing.usable, false);
+  assert.equal(signing.condition, 'certificate');
+  assert.ok(signing.history.length && signing.checked);
   console.log('Dashboard · role isolation, pause, snapshots, archive, approvals, support and history passed.');
 } finally { await t.close(); }
+
+// A lost initial renewal response stops scheduling until owner review.
+const stopped = await managed('live', {
+  fixture: synthetic(simulated.live, { renewal: true }), signer: { automatic: true },
+  localAuthority: async () => new Response(null, { status: 503 })
+});
+try {
+  await ok(stopped.request('/api/open', { join: true }), 'open');
+  let signing;
+  for (let i = 0; i < 50; i++) {
+    signing = (await ok(stopped.admin('overview'), 'overview')).signing;
+    if (signing?.phase === 'uncertain') break;
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
+  assert.equal(signing.phase, 'uncertain');
+  assert.equal(signing.next, null);
+  assert.equal(signing.renewal, 'review');
+} finally { await stopped.close(); }

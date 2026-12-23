@@ -321,7 +321,8 @@ async function adminRoute(request, env, url, session) {
     return staticAsset(request, url, env);
   }
   const action = path.slice('/admin/api/'.length);
-  if (!['overview', 'access', 'history', 'book', 'pause', 'events', 'attempts', 'archive', 'propose'].includes(action)) return response(404);
+  if (!['overview', 'access', 'history', 'book', 'pause', 'events', 'attempts', 'archive', 'verify-backup', 'fresh',
+    'propose', 'pending', 'withdraw'].includes(action)) return response(404);
   if (request.method !== 'POST' || request.headers.get('origin') !== url.origin ||
       request.headers.get('x-salon') !== 'admin-v1' || request.headers.get('content-type') !== 'application/json') {
     return response(403);

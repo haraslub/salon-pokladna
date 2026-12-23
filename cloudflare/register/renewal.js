@@ -20,6 +20,10 @@ export function idle(pair) {
   return { pair, phase: 'idle', due: expiry(pair) - renewBefore, failures: 0 };
 }
 
+export function canRenew(state, automatic) {
+  return automatic && !['uncertain', 'review'].includes(state.phase);
+}
+
 export function renewalNotice(state, now, automatic) {
   if (state.phase === 'uncertain' || state.phase === 'review' ||
     (automatic ? state.failures : state.phase !== 'idle') ||
@@ -31,8 +35,7 @@ export function renewalNotice(state, now, automatic) {
 // save() writes an authenticated, encrypted snapshot and does not resolve
 // until it is durable. No downloaded envelope, password or JWT is retained.
 export async function renew(state, { stage, automatic, now, save, validate, call = authorityCall }) {
-  if (stage !== 'live' || !automatic || !validPeriod(stage, now()) || now() < state.due ||
-    ['review', 'uncertain'].includes(state.phase)) return;
+  if (stage !== 'live' || !canRenew(state, automatic) || !validPeriod(stage, now()) || now() < state.due) return;
   const { phase, pair, id } = state;
   const authorizer = state.previous ?? pair;
   const review = () => save({ ...state, phase: 'review' });

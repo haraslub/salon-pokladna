@@ -4,12 +4,13 @@ import { download } from '../app/download.js';
 import { MAX_ARCHIVE_BYTES } from '../register/evidence.js';
 import { action, actions, box, card, command, copy, field, h, input, link, note, notice, problem, row, text, when } from './ui.js';
 
-const phase = { activation: 'Aktivace', idle: 'Připraveno', poll: 'Čeká na vydání', ack: 'Převzetí',
+const phase = { activation: 'Aktivace', idle: 'V klidu', claim: 'Stažení certifikátu', poll: 'Čeká na vydání', ack: 'Převzetí',
   verify: 'Ověřování', review: 'Nutná kontrola', uncertain: 'Nejasný výsledek' };
 const alerts = { reporting: 'Problém s EET', reconciliation: 'Nesoulad', backup: 'Záloha nebo synchronizace',
   renewal: 'Obnova certifikátu', expiry: 'Platnost certifikátu', certificate: 'Certifikát', enabled: 'Zapnutí oznámení' };
 const events = { 'phone.support': 'Hlášení z telefonu', 'settings.saved': 'Údaje schváleny', 'prices.saved': 'Ceník schválen',
   'prices.conflict': 'Ceník se mezitím změnil', 'proposal.settings': 'Návrh údajů', 'proposal.prices': 'Návrh cen',
+  'proposal.withdrawn': 'Návrh stažen zpět', 'backup.verified': 'Soubor zálohy ověřen',
   'proposal.declined': 'Návrh odmítnut', 'checkout.paused': 'Prodej pozastaven', 'checkout.released': 'Blokace uvolněna',
   'backup.generated': 'Záloha připravena', 'journal.changed': 'Změna evidence', 'request.failed': 'Potíže se zápisem',
   'request.invalid': 'Neplatný požadavek' };
@@ -18,10 +19,15 @@ const describe = code => events[code] ?? alerts[code.replace(/^alert\./, '')] ??
 export function certificate({ signing: sign, stage }) {
   if (!sign) return [notice('Stav certifikátu není dostupný. Ověřte aktivaci a spojení na počítači vlastníka.'),
     command(stage, 'status')];
-  return [card('Platnost certifikátu', notice(sign.usable ? 'V době platnosti' : 'Prověřte platnost certifikátu', sign.usable),
+  const condition = { ready: 'Poslední kontrola proběhla v pořádku.', connection: 'Ověřte připojení pokladny.',
+    certificate: 'Certifikát nelze použít. Ověřte jej na počítači vlastníka.' };
+  return [card('Platnost certifikátu', notice(condition[sign.condition] ?? 'Stav nelze potvrdit. Otevřete pokladnu a zopakujte kontrolu.', sign.usable),
+    row('Kontrola v pokladně', when(sign.checked)),
     row('Konec platnosti', when(sign.certificateExpiry)), row('Platnost včetně řetězce', when(sign.expires)),
     row('Automatická obnova', sign.automatic ? 'Zapnuta' : 'Vypnuta'), row('Stav', phase[sign.phase] ?? 'Prověřit'),
-    sign.automatic && row('Další kontrola', when(sign.next)), row('Neúspěšné pokusy', sign.failures),
+    sign.next != null && row('Další kontrola', when(sign.next)),
+    sign.renewal === 'review' && notice('Prověřte obnovu na počítači vlastníka. Nežádejte znovu o certifikát.'),
+    row('Neúspěšné pokusy', sign.failures),
     note('Klíče a volbu obnovy spravuje vlastník mimo prohlížeč.')),
   card('Historie obnovy', sign.history.length ? sign.history.map(item =>
     row(when(item.at), phase[item.phase] ?? 'Kontrola')) : note('Zatím bez záznamů.'))];
@@ -69,6 +75,8 @@ async function digest(blob) {
 export function backup(s) {
   const { version, stage } = s;
   const key = 'salon:' + stage + ':last-file';
+  let prepared;
+  try { prepared = JSON.parse(localStorage.getItem(key)); } catch { /* Older digest or storage disabled. */ }
   const file = h('input', { type: 'file', accept: '.salon' });
   const result = h('div', { role: 'status' });
   const progress = h('div', { role: 'status' });
@@ -90,7 +98,8 @@ export function backup(s) {
       const blob = new Blob([JSON.stringify({ format: 'salon-journal-1', nonce, pages })]);
       const hash = await digest(blob);
       download(blob, 'salon-' + stage + '-' + Date.now() + '.salon');
-      localStorage.setItem(key, hash);
+      prepared = { hash, nonce };
+      try { localStorage.setItem(key, JSON.stringify(prepared)); } catch { /* Verify in this tab. */ }
       result.replaceChildren();
       progress.textContent = 'Soubor připraven. Vyberte stažený soubor ke kontrole.';
     } catch (error) { progress.textContent = 'Záloha není ověřená.'; throw error; }
@@ -98,12 +107,19 @@ export function backup(s) {
   file.onchange = () => result.replaceChildren();
   const check = action('Ověřit soubor', async () => {
     const selected = file.files[0];
-    if (!selected || !localStorage.getItem(key)) throw problem('Vyberte poslední zálohu vytvořenou v tomto prohlížeči.');
-    const equal = await digest(selected) === localStorage.getItem(key);
-    if (selected === file.files[0]) result.replaceChildren(notice(equal ?
-      'Soubor je shodný s připravenou zálohou.' : 'Soubor se neshoduje.', equal));
+    const candidate = prepared;
+    if (!selected || !candidate?.hash) throw problem('Vyberte poslední zálohu vytvořenou v tomto prohlížeči.');
+    const equal = await digest(selected) === candidate.hash;
+    if (selected !== file.files[0] || candidate !== prepared) return;
+    if (!equal) return result.replaceChildren(notice('Soubor se neshoduje.'));
+    await api('verify-backup', { nonce: candidate.nonce, version });
+    if (selected === file.files[0] && candidate === prepared) {
+      progress.textContent = '';
+      result.replaceChildren(notice('Soubor je shodný s připravenou zálohou.', true));
+    }
   });
   return [card('Záloha evidence', row('Naposledy připraveno ve správě', when(s.backup?.at)),
+    row('Ověření staženého souboru', when(s.backup?.verified)),
     row('Záznamů na serveru', version.count), note('Nejprve ověřte uložení prodejů na telefonu. Příprava souboru nepotvrzuje jeho uložení.'),
     save, progress, field('Poslední soubor z tohoto prohlížeče', file), check, result),
   card('Kontrola a obnova', text('Úplnou kontrolu obsahu spusťte na počítači vlastníka ze složky cloudflare.'),
