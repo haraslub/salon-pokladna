@@ -5,6 +5,8 @@ import { installSettings, workerName } from './worker-settings.js';
 
 const ensure = (ok, message) => { if (!ok) throw new SetupError(message); };
 const identifier = id => typeof id === 'string' && /^[a-f0-9]{32}$/i.test(id);
+export const targetsWorker = (domain, name) => domain.service === name &&
+  (domain.environment === undefined || domain.environment === 'production');
 
 export function checkConfig(config) {
   ensure(config.name === workerName && config.main === './worker.js' &&
@@ -69,7 +71,7 @@ export function hostingAccount(site, operator, token, request, release) {
     }
     const matches = async () => (await readList(workers + 'domains')).filter(d =>
       d.service === script || covers(d.hostname, site.host));
-    const exact = d => d.hostname === site.host && d.service === script &&
+    const exact = d => d.hostname === site.host && targetsWorker(d, script) &&
       d.zone_id === zone.id && d.enabled === true && d.previews_enabled === false;
     const verifyBound = async () => {
       const domains = await matches();
@@ -138,7 +140,7 @@ export function hostingAccount(site, operator, token, request, release) {
           'The application audience changed. Review Access before connecting the domain.');
         if (release) await release.guard(api, account, true);
         const domain = await api.write(workers + 'domains', { hostname: site.host, service: script,
-          zone_id: zone.id, enabled: true, previews_enabled: false });
+          zone_id: zone.id, environment: 'production', enabled: true, previews_enabled: false });
         ensure(exact(domain), 'Check the new domain in Cloudflare before any further changes.');
         await verifyBound();
         await privateWorker();

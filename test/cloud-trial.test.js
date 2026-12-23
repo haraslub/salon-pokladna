@@ -38,7 +38,7 @@ test('one owner installation checks the signed-in team and connects the domain l
   assert.deepEqual(current.policies[0].include, [{ email: { email: operator } }]);
   assert.deepEqual(current.policies[0].require, [{ login_method: { id: provider } }]);
   assert.deepEqual(current.domains, [{ hostname: site.host, service: workerName, zone_id: zone,
-    enabled: true, previews_enabled: false }]);
+    environment: 'production', enabled: true, previews_enabled: false }]);
   assert.doesNotMatch(messages.join(' '), /synthetic-only|owner@|[a-f0-9]{32}/);
   assert.deepEqual(await inspect(), { connected: true });
   assert.equal(writes.length, 6);

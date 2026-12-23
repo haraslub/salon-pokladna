@@ -1,5 +1,5 @@
 import { management, SetupError } from '../access.js';
-import { activeZone, hostingAccount, checkLogin } from '../trial.js';
+import { activeZone, hostingAccount, checkLogin, targetsWorker } from '../trial.js';
 import { siteSettings } from '../site.js';
 import { registerDeployment } from '../worker-settings.js';
 import { activation, settings, settingNames, targets, validSize } from '../../register/settings.js';
@@ -83,7 +83,7 @@ async function emergencyStop(data, { api, site, deploy, ask, info }) {
     const domains = await api.list('accounts/' + account + '/workers/domains', 50);
     const matches = domains.filter(domain => domain.hostname === site.host);
     ensure(matches.length === 1 && matches[0].zone_id === zone.id &&
-      matches[0].service === targets[data.stage].worker, mismatch);
+      targetsWorker(matches[0], targets[data.stage].worker), mismatch);
     await verifyBinding(data, account, deploy.secrets, true);
     return account;
   };

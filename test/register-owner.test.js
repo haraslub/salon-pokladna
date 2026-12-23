@@ -310,6 +310,19 @@ test('install fails before writing on incomplete MFA, enforcement or administrat
   assert.deepEqual(writes, []);
 });
 
+test('equivalent flag orders identify the same release and domain environments stay distinct', async t => {
+  const { run, saved, writes } = control(t);
+  saved.metadata.compatibility_flags.reverse();
+  await run('install', 'INSTALOVAT');
+  assert.equal(saved.domains[0].environment, 'production');
+  await run('status');
+  const changes = writes.length;
+  saved.domains[0].environment = 'staging';
+  await assert.rejects(run('status'), SetupError);
+  await assert.rejects(run('pause', 'POZASTAVIT'), SetupError);
+  assert.equal(writes.length, changes);
+});
+
 test('unexpected signer routing, binding or logging prevents activation before a format request', async t => {
   const { run, saved, server, writes } = control(t);
   await run('install', 'INSTALOVAT');
@@ -321,9 +334,12 @@ test('unexpected signer routing, binding or logging prevents activation before a
     { extra: [{ type: 'plain_text', name: 'UNEXPECTED' }] },
     { extra: [{ type: 'service', name: 'EXTRA', service: targets.live.worker }] },
     { metadata: { ...saved.metadata, logpush: true } },
+    { metadata: { ...saved.metadata, logpush: undefined } },
+    { metadata: { ...saved.metadata, tail_consumers: null } },
     { metadata: { ...saved.metadata, tail_consumers: [{ service: 'sample' }] } },
     { metadata: { ...saved.metadata, observability: { enabled: true } } },
     { metadata: { ...saved.metadata, compatibility_flags: ['nodejs_compat'] } },
+    { metadata: { ...saved.metadata, compatibility_flags: ['nodejs_compat', 'nodejs_compat'] } },
     { signerPreview: { enabled: false, previews_enabled: true } },
     { signerPreview: { enabled: true, previews_enabled: false } },
     { domains: [...saved.domains, { hostname: 'signer.example.invalid', service: targets.rehearsal.signer }] },
