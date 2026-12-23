@@ -13,6 +13,7 @@ import { PNG } from 'pngjs';
 import jsQR from 'jsqr';
 import { sandbox, token } from './sandbox.js';
 import { activation, settings } from '../../register/settings.js';
+import { closedSigner } from '../../register/signing.js';
 import { readArchive } from './recovery.js';
 import { moneyJourney } from './money-phone.js';
 import { limitJourney } from './limit-phone.js';
@@ -218,6 +219,53 @@ async function printReceipt(number, ...expected) {
   } finally { await page.emulateMedia({ media: 'screen' }); }
 }
 
+async function offlineBacklog(active) {
+  // The key service stops while the phone is away. Existing receipts
+  // should still reach the journal, but there must be no new checkout.
+  const signer = { ...suite.privateEnv };
+  online = false;
+  await page.context().setOffline(true);
+  for (let i = 0; i < 3; i++) {
+    await tap('Nový prodej');
+    await tap(/Péče o oči/);
+    await tap('Hotově');
+    await tap(confirmation);
+    await visible('EET čeká na spojení. Prodej neopakujte.');
+  }
+  assert.equal(service.requests.length, 1);
+  await suite.change({}, closedSigner());
+  online = true;
+  await page.context().setOffline(false);
+  await page.evaluate(async () => {
+    window.phoneTest = await import('./connection.js');
+    await (await import('./report.js')).flush();
+  });
+  await page.waitForFunction(() => window.phoneTest.profile.count === 4);
+  assert.equal(await page.evaluate(() => window.phoneTest.profile.condition), 'certificate');
+  assert.equal(service.requests.length, 1);
+  await tap('Nový prodej');
+  await visible('Pokladnu je potřeba obnovit. Zavolejte podpoře.');
+  await tap('Nastavení');
+  await tap('Správa');
+  await tap('Záloha dat');
+  const copy = readArchive(await downloaded('Stáhnout zálohu'), settings(stage, active));
+  assert.equal(copy.all.count, 4);
+  assert.equal(copy.all.waiting, 0); // No bank transfers are awaiting a manual check.
+  assert.deepEqual(copy.rows.map(row => row.report), ['EET potvrzeno', ...Array(3).fill('Čeká na EET')]);
+  assert.ok(copy.rows.slice(1).every(row => !row.evidence.pok && !row.evidence.received));
+  assert.equal(copy.all.net, 128000);
+  assert.equal(service.requests.length, 1);
+  await suite.change({}, signer);
+  await page.reload();
+  await visible('Co přidat?');
+  await page.evaluate(async () => { window.phoneTest = await import('./connection.js'); });
+  await page.waitForFunction(() => {
+    const { answers } = window.phoneTest;
+    return answers.size === 4 && [...answers.values()].every(answer => answer.status === 'accepted');
+  });
+  assert.deepEqual(service.requests.map(r => r.sale.porad_cis).sort(), ['1', '2', '3', '4']);
+}
+
 async function cashOnly(active) {
   await tap('Přidat první službu');
   await page.locator('#name').fill('Péče o oči');
@@ -243,11 +291,11 @@ async function cashOnly(active) {
   await visible(confirmed);
   assert.equal(service.requests.length, 1);
   assert.equal(service.requests[0].sale.celk_trzba, '320.00');
+  await offlineBacklog(active);
   // Two real-looking sales, one conflicting issuer code. Do not offer
   // the rejection retry, infer settlement or ask for another payment.
   const [firstCode] = service.results.values();
   service.plans.push({ pok: firstCode.toUpperCase() });
-  await tap('Nový prodej');
   await tap(/Péče o oči/);
   await tap('Hotově');
   await tap(confirmation);
@@ -259,7 +307,7 @@ async function cashOnly(active) {
   await inspect('confirmation-review');
   await page.reload();
   await visible('Záznamy nesouhlasí. Prodej neopakujte. Zavolejte podpoře.');
-  assert.equal(service.requests.length, 2);
+  assert.equal(service.requests.length, 5);
   assert.deepEqual(errors, []);
   console.log('Empty register, first service, automatic favourite and cash-only checkout passed.');
 }

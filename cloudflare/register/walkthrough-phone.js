@@ -1,6 +1,7 @@
 // The same six records as docs/rehearsal.md, on an isolated local Worker.
 // Either one-off items or the sample tiles. No bank app is needed.
 import assert from 'node:assert/strict';
+import { setTimeout as wait } from 'node:timers/promises';
 import { DOMParser } from '@xmldom/xmldom';
 import { strFromU8, unzipSync } from 'fflate';
 import { settings } from '../../register/settings.js';
@@ -97,20 +98,52 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
   await tap('Nastavení');
   await tap('Správa');
   await tap('Záloha dat');
+  const { register } = JSON.parse(suite.env.REGISTER);
+  const flag = 'salon:' + stage + ':' + register + ':backup-failed';
+  const delivered = async count => {
+    const deadline = Date.now() + 5000;
+    while (backupFailures.length < count && Date.now() < deadline) await wait(50);
+    assert.equal(backupFailures.length, count);
+    await getPage().waitForFunction(key => localStorage.getItem(key) === null, flag);
+  };
   if (tiles) {
+    // Neither a changed snapshot nor a disconnected phone is evidence of
+    // a broken server backup. Do not retain an incident for either case.
+    for (const [status, message] of [[409, 'Stav EET se změnil. Stáhněte zálohu znovu.'],
+      [0, 'Připojte se k internetu a stáhněte zálohu znovu.']]) {
+      await getPage().evaluate(status => {
+        const send = window.fetch;
+        window.fetch = async (...args) => {
+          if (args[0] !== './api/archive') return send(...args);
+          window.fetch = send;
+          if (!status) throw new TypeError('Simulated disconnection');
+          return new Response(null, { status });
+        };
+      }, status);
+      await tap('Stáhnout zálohu');
+      await visible(message);
+      assert.equal(await getPage().evaluate(key => localStorage.getItem(key), flag), null);
+      assert.deepEqual(backupFailures, []);
+    }
     // Break only the local archive endpoint. A telephone can report
     // the failure without forwarding the exception or touching sales.
     interruptBackup(true);
     await getPage().evaluate(() => {
       Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+      const send = window.fetch;
+      window.fetch = async (...args) => {
+        if (args[0] !== './api/backup-failed') return send(...args);
+        window.fetch = send;
+        throw new TypeError('Simulated lost notification');
+      };
     });
     await tap('Stáhnout zálohu');
     await visible('Zálohu se nepodařilo stáhnout. Ověřte připojení.');
     // Observe the actual Worker exchange. WebKit may hide service worker
     // traffic from page events. Also check the browser cleared its retry flag.
-    const { register } = JSON.parse(suite.env.REGISTER);
-    await getPage().waitForFunction(key => localStorage.getItem(key) === null,
-      'salon:' + stage + ':' + register + ':backup-failed');
+    await getPage().waitForFunction(key => localStorage.getItem(key) === '1', flag);
+    await getPage().evaluate(async () => (await import('./report.js')).flush());
+    await delivered(1);
     assert.deepEqual(backupFailures, [{ body: { register }, status: 200, reply: { recorded: true } }]);
     await getPage().evaluate(() => { delete navigator.onLine; });
     interruptBackup(false);
@@ -147,9 +180,7 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
     await tap('Záloha dat');
     await tap('Stáhnout zálohu');
     await visible('Změny ještě nejsou zálohované. Ověřte připojení a zkuste to znovu.');
-    const key = 'salon:' + stage + ':' + config.register + ':backup-failed';
-    await getPage().waitForFunction(key => localStorage.getItem(key) === null, key);
-    assert.equal(backupFailures.length, 2);
+    await delivered(2);
     assert.deepEqual(backupFailures[1], backupFailures[0]);
     // Repeated background attempts during the same failure are quiet.
     await getPage().evaluate(async () => {
@@ -158,7 +189,25 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
     });
     assert.equal(backupFailures.length, 2);
     interruptBook(false);
-    const fresh = readArchive(await downloaded('Stáhnout zálohu'), config);
+    // A simultaneous auto-save and manual backup share the same upload.
+    // Hold its acknowledgement until the download button has been pressed.
+    await getPage().evaluate(async () => {
+      const { flush } = await import('./report.js');
+      const send = window.fetch;
+      window.fetch = async (...args) => {
+        if (args[0] !== './api/book') return send(...args);
+        window.fetch = send;
+        const response = await send(...args);
+        await new Promise(resolve => { window.completeSave = resolve; });
+        return response;
+      };
+      void flush();
+    });
+    await getPage().waitForFunction(() => Boolean(window.completeSave));
+    const pending = downloaded('Stáhnout zálohu');
+    await visible('Připravuji zálohu…');
+    await getPage().evaluate(() => window.completeSave());
+    const fresh = readArchive(await pending, config);
     assert.equal(fresh.catalogue.items.at(-1).name, 'Péče o oči');
     assert.deepEqual(fresh.all, restored.all);
     // A later failure without an attempted download also needs attention.
@@ -176,8 +225,7 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
       for (let i = 0; i < 3; i++) await flush();
     });
     await visible('Změny ještě nejsou zálohované. Ověřte připojení.');
-    await getPage().waitForFunction(key => localStorage.getItem(key) === null, key);
-    assert.equal(backupFailures.length, 3);
+    await delivered(3);
     assert.deepEqual(backupFailures[2], backupFailures[0]);
     interruptBook(false);
     await getPage().evaluate(async () => (await import('./report.js')).flush());

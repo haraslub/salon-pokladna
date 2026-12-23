@@ -9,10 +9,11 @@ import { signedAmount } from './model.js';
 import { download } from './download.js';
 import { diagnostics, trace } from './diagnostics.js';
 import { validPeriod, newYear } from './period.js';
+import { paymentDate } from './payment-time.js';
 import { back, box, button, h, heading, notice, reviewed, span, text, title } from './ui.js';
 
 let current;
-let running = false;
+let flushing;
 let polling = false;
 let pollAfter = 0;
 let again = false;
@@ -28,6 +29,12 @@ const waiting = entry => answers.get(entry.id)?.status !== 'accepted';
 const copied = entry => answers.get(entry.id)?.sequence === entry.id;
 const stopped = entry => ['rejected', 'conflict', 'review'].includes(answers.get(entry.id)?.status);
 const pending = entry => waiting(entry) && !stopped(entry);
+// The journal can still protect earlier offline sales when signing is
+// unavailable. A pause, a discrepancy or a closed period forbids submission.
+const canUpload = () => validPeriod(stage, Date.now()) &&
+  ['ready', 'connection', 'certificate'].includes(profile.condition);
+const canRetry = () => canUpload() && current.entries.some(entry =>
+  ['retry', 'waiting'].includes(answers.get(entry.id)?.status));
 const attention = entry => stopped(entry) ||
   (waiting(entry) && Date.now() >= entry.createdAt + 24 * hour);
 
@@ -146,7 +153,7 @@ function updateSummary(node) {
   node.hidden = !message || (!home && !entries.length);
   if (node.textContent !== message) node.textContent = message;
   node.className = 'notice ' + (warning || urgent || (home && bookError) ? 'danger' :
-    noticed || pendingCount || expiring || (home && reportedUpload) ? 'attention' : 'positive');
+    noticed || pendingCount || expiring || (home && (reportedUpload || profile.renewal === 'review')) ? 'attention' : 'positive');
 }
 
 export function summary(home = false, date) {
@@ -166,10 +173,12 @@ export function paint() {
   });
   document.querySelectorAll('[data-report-summary]').forEach(updateSummary);
   document.querySelectorAll('[data-reconnect]').forEach(node => {
-    node.hidden = !current.entries.some(entry => ['retry', 'waiting'].includes(answers.get(entry.id)?.status));
+    node.hidden = !canRetry();
   });
   document.querySelectorAll('[data-copy]').forEach(node => {
     const message = bookError ? 'Zálohu nelze dokončit. Zavolejte podpoře.' :
+      !canUpload() && current.entries.some(entry => !copied(entry)) ?
+      'Některé prodeje jsou jen v telefonu. Zavolejte podpoře. Nic nemažte.' :
       current.entries.some(entry => !copied(entry)) || bookDirty ?
       'Některé údaje čekají na zálohu. Připojte telefon k internetu.' :
       'Prodeje i ceník jsou uložené také na serveru.';
@@ -184,10 +193,14 @@ export function paint() {
 function updateLocal(node) {
   const entry = current.entries[Number(node.dataset.localSale) - 1];
   node.hidden = !entry || copied(entry) || ['sending', 'conflict'].includes(answers.get(entry.id)?.status);
+  const message = canUpload() ?
+    'Připojte telefon k internetu. Nechte Salon otevřený, dokud se prodej neuloží i na serveru.' :
+    'Prodej je jen v telefonu. Zavolejte podpoře. Nic nemažte.';
+  if (node.textContent !== message) node.textContent = message;
 }
 
 export function localNotice(id) {
-  const node = text('Připojte telefon k internetu. Nechte Salon otevřený, dokud se prodej neuloží i na serveru.');
+  const node = text('');
   node.dataset.localSale = id;
   updateLocal(node);
   return node;
@@ -196,7 +209,7 @@ export function localNotice(id) {
 export function reconnect() {
   const control = button('Zkusit spojení znovu', flush);
   control.dataset.reconnect = '';
-  control.hidden = !current.entries.some(entry => ['retry', 'waiting'].includes(answers.get(entry.id)?.status));
+  control.hidden = !canRetry();
   return control;
 }
 
@@ -274,7 +287,7 @@ async function poll(entries) {
     const start = Math.max(0, entries.findIndex(entry => entry.id > pollAfter));
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[(start + i) % entries.length];
-      if (trial.session.locked() || unavailable()) break;
+      if (trial.session.locked() || !canUpload()) break;
       if (!pending(entry)) continue;
       pollAfter = entry.id;
       if (!await send(entry)) break;
@@ -286,37 +299,48 @@ async function poll(entries) {
 
 // Only the first missing receipt can close a gap. Stop on a disconnected
 // phone, then resume immediately on returning or when the network returns.
-export async function flush() {
-  if (!current || trial.session.locked()) return;
-  if (running) { again = true; return; }
-  clearTimeout(wake);
-  running = true;
+async function upload() {
   void backupNotice();
-  try {
-    const refresh = [];
-    if (!unavailable()) {
-      for (const entry of current.entries.filter(pending)) {
-        if (copied(entry)) refresh.push(entry);
-        else if (trial.session.locked() || unavailable() || !await send(entry)) break;
-      }
+  const refresh = [];
+  if (canUpload()) {
+    for (const entry of current.entries.filter(pending)) {
+      if (copied(entry)) refresh.push(entry);
+      else if (trial.session.locked() || !canUpload() || !await send(entry)) break;
     }
-    if (refresh.length) void poll(refresh);
-    if (bookDirty && !bookError && !trial.session.locked() && profile.count === current.entries.length) {
-      try { await copyBook(current); }
-      catch {
-        // A brief outage can recover in the next sync. Keep retrying and
-        // report a sustained failure just once until the upload succeeds.
-        if (!trial.session.locked() && ++failedUploads >= 3) reportUploadFailure();
-      }
-    }
-  } finally {
-    running = false;
-    paint();
-    if (again) {
-      again = false;
-      wake = setTimeout(flush, 0);
-    } else if ((bookDirty && !bookError) || current.entries.some(pending)) wake = setTimeout(flush, 10000);
   }
+  if (refresh.length) void poll(refresh);
+  if (bookDirty && !bookError && !trial.session.locked() && profile.count === current.entries.length) {
+    try { await copyBook(current); }
+    catch {
+      // A brief outage can recover in the next sync. Keep retrying and
+      // report a sustained failure just once until the upload succeeds.
+      if (!trial.session.locked() && ++failedUploads >= 3) reportUploadFailure();
+    }
+  }
+}
+
+// Backups wait for the in-flight write and any newer changes that arrived
+// during it. A status poll never holds up a new sale or a backup.
+export function flush() {
+  if (!current || trial.session.locked()) return;
+  if (flushing) { again = true; return flushing; }
+  clearTimeout(wake);
+  flushing = Promise.resolve().then(async () => {
+    try {
+      do {
+        again = false;
+        await upload();
+      } while (again && !trial.session.locked());
+    } finally {
+      flushing = null;
+      paint();
+      const needsBook = bookDirty && !bookError && profile.count === current.entries.length;
+      if (!trial.session.locked() && (needsBook || (canUpload() && current.entries.some(pending)))) {
+        wake = setTimeout(flush, profile.condition === 'certificate' ? 60000 : 10000);
+      }
+    }
+  });
+  return flushing;
 }
 
 export function sync(state) {
@@ -467,15 +491,21 @@ export function backup({ state, go, current: unchanged }) {
     if (save.disabled) return;
     save.disabled = true;
     message.replaceChildren(text('Připravuji zálohu…'));
+    const changed = () => message.replaceChildren(notice('Stav EET se změnil. Stáhněte zálohu znovu.', 'attention'));
     try {
       const missing = () => bookDirty || profile.count !== state.entries.length || state.entries.some(e => !copied(e));
       if (missing()) {
         await flush();
+        if (!save.isConnected || trial.session.locked()) return;
         if (bookError) {
           message.replaceChildren(notice('Zálohu nelze dokončit. Zavolejte podpoře.', 'danger'));
           return;
         }
         if (missing()) {
+          if (!canUpload() && profile.count !== state.entries.length) {
+            message.replaceChildren(notice('Některé prodeje jsou jen v telefonu. Zavolejte podpoře. Nic nemažte.', 'danger'));
+            return;
+          }
           if (failedUploads) {
             reportUploadFailure();
             message.replaceChildren(notice('Změny ještě nejsou zálohované. Ověřte připojení a zkuste to znovu.', 'attention'));
@@ -491,20 +521,23 @@ export function backup({ state, go, current: unchanged }) {
       let after = 0;
       let version;
       do {
-        const reply = await post('./api/archive', { count, revision, register, after, nonce });
+        let reply;
+        try { reply = await post('./api/archive', { count, revision, register, after, nonce }); }
+        catch {
+          message.replaceChildren(notice('Připojte se k internetu a stáhněte zálohu znovu.', 'attention'));
+          return;
+        }
+        if (reply.status === 409) return changed();
         if (!reply.ok) throw new Error();
         const { sealed, next, resultRevision } = await reply.json();
         if (!Number.isSafeInteger(resultRevision) || resultRevision < 0) throw new Error();
         version ??= resultRevision;
-        if (version !== resultRevision) {
-          message.replaceChildren(notice('Stav EET se změnil. Stáhněte zálohu znovu.', 'attention'));
-          return;
-        }
+        if (version !== resultRevision) return changed();
         if (!sealed || !Number.isSafeInteger(next) || next > count || (next <= after && count)) throw new Error();
         pages.push(sealed);
         after = next;
       } while (after < count);
-      if (!save.isConnected || !await unchanged()) throw new Error();
+      if (!save.isConnected || !await unchanged()) return changed();
       const file = new Blob([JSON.stringify({ format: 'salon-journal-1', nonce, pages })],
         { type: 'application/octet-stream' });
       if (file.size > MAX_ARCHIVE_BYTES) {
@@ -513,7 +546,7 @@ export function backup({ state, go, current: unchanged }) {
         return;
       }
       download(file,
-        (live ? 'salon-' : 'zkouska-') + new Date().toISOString().slice(0, 10) + '.salon');
+        (live ? 'salon-' : 'zkouska-') + paymentDate(Date.now()) + '.salon');
       message.replaceChildren(notice('Záloha je připravená. Najdete ji ve stažených souborech.'));
     } catch {
       if (save.isConnected) void backupNotice(true);
