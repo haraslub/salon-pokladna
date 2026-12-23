@@ -68,6 +68,12 @@ export class SalonRegister extends DurableObject {
     return (details.review || this.audit.review()) && ['ready', 'connection'].includes(condition) ? 'review' : condition;
   }
 
+  async phoneStatus(details) {
+    const { register, generation } = this.store.config;
+    const condition = await this.phoneCondition(details);
+    return { register, generation, condition, expires: this.store.channel.expires, now: Date.now() };
+  }
+
   async arm(when, replace = false) {
     const before = await this.ctx.storage.getAlarm();
     if (replace || before === null || before > when) await this.ctx.storage.setAlarm(when);
@@ -121,16 +127,15 @@ export class SalonRegister extends DurableObject {
       if (input?.register !== config.register) throw new Conflict();
       if (path === '/api/readiness' && exact(input, ['register'])) {
         // A foreground payment screen needs no catalogue or transfer history.
-        return ok({ register: config.register, generation: config.generation, condition: await this.phoneCondition(),
-          expires: this.store.channel?.expires ?? 0, now: Date.now() });
+        return ok(await this.phoneStatus());
       }
       if (path === '/api/operations' && exact(input, ['register'])) {
         const details = {};
-        const condition = await this.phoneCondition(details);
+        const status = await this.phoneStatus(details);
         const { summary } = this.audit.state();
         const last = summary && JSON.parse(summary);
         const checked = last && { at: last.at, through: last.through, changed: last.changed };
-        return ok({ ...details, condition, checked, review: Boolean(details.review || this.audit.review()) });
+        return ok({ ...details, ...status, checked, review: Boolean(details.review || this.audit.review()) });
       }
       if (path === '/api/history' && exact(input, ['register', 'after'])) {
         return ok(this.store.history(input.after));

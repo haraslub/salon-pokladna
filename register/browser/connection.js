@@ -16,6 +16,7 @@ export const answers = new Map();
 export let profile;
 let token;
 let fresh = false;
+let stops = 0;
 let installPrompt;
 
 window.addEventListener('beforeinstallprompt', event => {
@@ -104,11 +105,25 @@ const answerKey = id => prefix + profile.register + ':' + id;
 // A hold received with a receipt must survive an offline restart just
 // like one received during the pre-payment check.
 function hold(condition, expires = profile.expires) {
+  stops++;
   Object.assign(profile, { condition, expires });
   const cached = JSON.parse(localStorage.getItem(profileKey));
   if (cached?.register === profile.register && cached.generation === profile.generation) {
     localStorage.setItem(profileKey, JSON.stringify({ ...cached, condition, expires }));
   }
+}
+
+const restricted = condition => condition !== 'ready' && condition !== 'connection';
+
+// Other tabs can stop checkout. Only a fresh full opening can release it.
+export function adoptHold(key) {
+  if (key !== profileKey) return false;
+  const cached = JSON.parse(localStorage.getItem(key));
+  if (!checkProfile(cached) || cached.register !== profile.register ||
+      cached.generation !== profile.generation || !restricted(cached.condition)) return false;
+  stops++;
+  Object.assign(profile, { condition: cached.condition, expires: cached.expires });
+  return true;
 }
 
 export async function remember(entry, result) {
@@ -207,12 +222,13 @@ async function readOnly(url, body, timeout) {
 
 // Only a transport outage can use the existing time-limited offline
 // permission. A server pause, changed pairing or invalid reply fails closed.
-export async function readiness() {
+async function readStatus(path, timeout) {
   const start = profile;
   try {
-    const response = await readOnly('./api/readiness', { register: start.register }, 3000);
+    const response = await readOnly(path, { register: start.register }, timeout);
     if (!response.ok) throw new Error();
-    const { register, generation, condition, expires, now } = await response.json();
+    const result = await response.json();
+    const { register, generation, condition, expires, now } = result;
     if (register !== start.register || generation !== start.generation ||
         !checkProfile({ ...start, condition, expires })) throw new Error();
     if (!Number.isSafeInteger(now) || Math.abs(Date.now() - now) > 120000) {
@@ -222,13 +238,16 @@ export async function readiness() {
     if (trial.session.locked()) return false;
     // A concurrent full refresh can supersede this request. A late
     // positive reply must never undo a pause or certificate warning.
-    if (condition !== 'ready' && condition !== 'connection') hold(condition, expires);
-    return true;
+    if (restricted(condition)) hold(condition, expires);
+    return result;
   } catch (error) {
     if (!(error instanceof Disconnected) && !trial.session.locked()) trial.session.lock('register');
     return false;
   }
 }
+
+export const readiness = async () => Boolean(await readStatus('./api/readiness', 3000));
+export const operationStatus = () => readStatus('./api/operations', 6000);
 
 async function obtain(join) {
   const response = await readOnly('./api/open', { join });
@@ -353,6 +372,7 @@ export async function prepare(online) {
 
 export async function refresh(online) {
   if (!online || !profile || trial.session.locked()) return;
+  const before = stops;
   const { count, revision } = profile;
   let next;
   try {
@@ -377,6 +397,7 @@ export async function refresh(online) {
     catch { return trial.session.lock('register'); }
   }
   if (next.count < profile.count || next.revision < profile.revision) return;
+  if (before !== stops && !restricted(next.condition)) return;
   profile = next;
   try { cacheSettings(next); } catch { /* The online session is still valid. */ }
 }

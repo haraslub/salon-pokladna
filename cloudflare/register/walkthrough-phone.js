@@ -10,7 +10,7 @@ import { audit } from './audit.js';
 const amounts = [800, 250, 150, 199, -150, -50];
 
 export async function walkthroughJourney({ suite, stage, tap, visible, confirmed, confirmation,
-  downloaded, getPage, reopen, tiles, backupFailures, interruptBackup }) {
+  downloaded, getPage, reopen, tiles, backupFailures, interruptBackup, interruptBook, disconnect }) {
   assert.equal(stage, 'rehearsal');
   const { service } = suite;
   const price = value => getPage().locator('#price').fill(String(value));
@@ -130,5 +130,79 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
   const comparison = audit(restored, config, restored.rows[0].day, csvCopy).comparison;
   assert.ok(comparison.matches);
   assert.equal(comparison.external, 119900);
+  if (tiles) {
+    // Break only the catalogue upload. A backup must not report success
+    // for the previous list when the edited item is still on the phone.
+    interruptBook(true);
+    await tap('Zpět k prodeji');
+    await tap('Nastavení');
+    await tap('Ceník');
+    await tap('Přidat službu');
+    await getPage().locator('#name').fill('Péče o oči');
+    await price(330);
+    await tap('Uložit');
+    await visible('Uloženo');
+    await tap('Zpět na nastavení');
+    await tap('Správa');
+    await tap('Záloha dat');
+    await tap('Stáhnout zálohu');
+    await visible('Změny ještě nejsou zálohované. Ověřte připojení a zkuste to znovu.');
+    const key = 'salon:' + stage + ':' + config.register + ':backup-failed';
+    await getPage().waitForFunction(key => localStorage.getItem(key) === null, key);
+    assert.equal(backupFailures.length, 2);
+    assert.deepEqual(backupFailures[1], backupFailures[0]);
+    // Repeated background attempts during the same failure are quiet.
+    await getPage().evaluate(async () => {
+      const { flush } = await import('./report.js');
+      for (let i = 0; i < 3; i++) await flush();
+    });
+    assert.equal(backupFailures.length, 2);
+    interruptBook(false);
+    const fresh = readArchive(await downloaded('Stáhnout zálohu'), config);
+    assert.equal(fresh.catalogue.items.at(-1).name, 'Péče o oči');
+    assert.deepEqual(fresh.all, restored.all);
+    // A later failure without an attempted download also needs attention.
+    interruptBook(true);
+    await tap('Zpět k prodeji');
+    await tap('Nastavení');
+    await tap('Ceník');
+    await tap(/Péče o oči.*Upravit/);
+    await price(340);
+    await tap('Uložit');
+    await visible('Uloženo');
+    await tap('Zpět na nastavení');
+    await getPage().evaluate(async () => {
+      const { flush } = await import('./report.js');
+      for (let i = 0; i < 3; i++) await flush();
+    });
+    await visible('Změny ještě nejsou zálohované. Ověřte připojení.');
+    await getPage().waitForFunction(key => localStorage.getItem(key) === null, key);
+    assert.equal(backupFailures.length, 3);
+    assert.deepEqual(backupFailures[2], backupFailures[0]);
+    interruptBook(false);
+    await getPage().evaluate(async () => (await import('./report.js')).flush());
+    assert.equal(await getPage().getByText(/Změny ještě nejsou zálohované/).count(), 0);
+  } else {
+    // Stay in a foreground tab throughout the stop. Diagnostics is the
+    // only request that tells this phone about the administrator's pause.
+    await tap('Zpět k prodeji');
+    await tap('Nastavení');
+    await tap('Správa');
+    await suite.change({ SALON_GATE: 'closed' });
+    await tap('Diagnostika');
+    await visible('Obnovu teď nelze ověřit.');
+    const key = 'salon:' + stage + ':settings';
+    assert.equal(await getPage().evaluate(key => JSON.parse(localStorage.getItem(key)).condition, key), 'closed');
+    const warning = 'Pokladna je pozastavená. Zavolejte podpoře.';
+    await visible(warning);
+    await disconnect(true);
+    await getPage().reload();
+    await visible(warning);
+    await tap(/Ošetření/);
+    await tap('Hotově');
+    await visible(warning);
+    assert.equal(await getPage().getByRole('button', { name: confirmation }).count(), 0);
+  }
+  assert.equal(service.requests.length, 6);
   console.log('Six rehearsal receipts matched acknowledgements, cash, CSV, Excel, backup and simulated DIS+ at 1 199 Kč.');
 }

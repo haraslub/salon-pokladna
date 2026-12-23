@@ -47,6 +47,7 @@ let loggedIn = true;
 let loseReply = false;
 let failOpen = false;
 let failBackup = false;
+let failBook = false;
 const backupFailures = [];
 const server = createServer(async (req, res) => {
   try {
@@ -59,6 +60,7 @@ const server = createServer(async (req, res) => {
     if (req.url === '/signin') loggedIn = true;
     if (!online || (failOpen && req.url === '/api/open')) return res.writeHead(503).end();
     if (failBackup && req.url === '/api/archive') return res.writeHead(503).end();
+    if (failBook && req.url === '/api/book') return res.writeHead(503).end();
     const headers = loggedIn ? { ...login } : {};
     for (const name of ['x-salon', 'x-salon-profile', 'x-salon-device', 'content-type']) {
       if (req.headers[name]) headers[name] = req.headers[name];
@@ -241,6 +243,23 @@ async function cashOnly(active) {
   await visible(confirmed);
   assert.equal(service.requests.length, 1);
   assert.equal(service.requests[0].sale.celk_trzba, '320.00');
+  // Two real-looking sales, one conflicting issuer code. Do not offer
+  // the rejection retry, infer settlement or ask for another payment.
+  const [firstCode] = service.results.values();
+  service.plans.push({ pok: firstCode.toUpperCase() });
+  await tap('Nový prodej');
+  await tap(/Péče o oči/);
+  await tap('Hotově');
+  await tap(confirmation);
+  await visible('Záznam nesouhlasí. Prodej neopakujte. Zavolejte podpoře.');
+  await tap('Pomoc');
+  await visible('Záznamy nesouhlasí. Prodej neopakujte. Zavolejte podpoře.');
+  assert.equal(await page.getByText('Po opravě nastavení').count(), 0);
+  assert.equal(await page.getByText('Zkusit spojení znovu').isVisible(), false);
+  await inspect('confirmation-review');
+  await page.reload();
+  await visible('Záznamy nesouhlasí. Prodej neopakujte. Zavolejte podpoře.');
+  assert.equal(service.requests.length, 2);
   assert.deepEqual(errors, []);
   console.log('Empty register, first service, automatic favourite and cash-only checkout passed.');
 }
@@ -531,6 +550,7 @@ try {
     await run({
       suite, stage, tap, visible, confirmed, confirmation, downloaded, inspect, printReceipt,
       tiles, backupFailures, interruptBackup(value) { failBackup = value; },
+      interruptBook(value) { failBook = value; },
       getPage: () => page,
       async reopen() {
         const context = page.context();

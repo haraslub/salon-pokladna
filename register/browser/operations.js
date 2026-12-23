@@ -1,8 +1,8 @@
 import { stage } from './release.js';
 import { trial } from './mode.js';
-import { post, profile } from './connection.js';
+import { operationStatus, post, profile } from './connection.js';
 import { day, clock } from './money.js';
-import { box, h, heading, text } from './ui.js';
+import { box, h, heading, notice, text } from './ui.js';
 
 let sendingNotice = false;
 export async function backupNotice(failed = false) {
@@ -25,15 +25,15 @@ export async function backupNotice(failed = false) {
 
 // Visible only under Správa → Diagnostika. Do not copy these details
 // into the optional support message or cache a successful inspection.
-export function operations() {
+export function operations(unavailable) {
   const panel = box('sheet stack', heading('Kontrola evidence'));
   const result = h('div', { class: 'stack', role: 'status' }, text('Ověřuji stav…'));
   panel.append(result);
   async function check() {
     try {
-      const reply = await post('./api/operations', { register: profile.register }, 6000);
-      if (!reply.ok) throw new Error();
-      const { renewal, alerts, checked, review } = await reply.json();
+      const state = await operationStatus();
+      if (!state) throw new Error();
+      const { renewal, alerts, checked, review, expires } = state;
       const certificate = {
         manual: 'Certifikát obnovuje správce.', automatic: 'Automatická obnova je zapnutá.',
         working: 'Probíhá obnova certifikátu.', review: 'Obnovu certifikátu musí prověřit správce.'
@@ -47,9 +47,14 @@ export function operations() {
           'Poslední kontrola ' + day(checked.at) + ' v ' + clock(checked.at) + ' · ' + checked.through +
           (checked.through === 1 ? ' záznam.' : checked.through >= 2 && checked.through <= 4 ? ' záznamy.' : ' záznamů.') +
           (checked.changed ? ' Změny ještě ověříme.' : '');
-      result.replaceChildren(text(status), text(certificate ?? 'Obnovu teď nelze ověřit.'),
-        text(delivery ?? 'Zprávy teď nelze ověřit.'));
-    } catch { result.replaceChildren(text('Stav nelze zjistit. Ověřte připojení.')); }
+      const issue = unavailable();
+      result.replaceChildren(...(issue ? [notice(issue, 'danger')] : []),
+        ...(!issue || !review ? [text(status)] : []),
+        ...(!issue && expires > 0 ? [text('Pokladna platí do ' + day(expires) + '.', 'hint')] : []),
+        text(certificate ?? 'Obnovu teď nelze ověřit.'), text(delivery ?? 'Zprávy teď nelze ověřit.'));
+    } catch {
+      result.replaceChildren(notice(unavailable() || 'Stav nelze zjistit. Ověřte připojení.', 'attention'));
+    }
   }
   void check();
   return panel;

@@ -3,7 +3,7 @@ import { helpOptions } from './assistance.js';
 import { stage } from './release.js';
 import { MAX_ARCHIVE_BYTES } from './evidence.js';
 import { trial } from './mode.js';
-import { adoptAcceptance, answers, catalogue, live, post, profile, readiness, remember, rememberBook } from './connection.js';
+import { adoptAcceptance, adoptHold, answers, catalogue, live, post, profile, readiness, remember, rememberBook } from './connection.js';
 import { InputError, MAX_RECEIPT, day, money, total } from './money.js';
 import { signedAmount } from './model.js';
 import { download } from './download.js';
@@ -20,6 +20,8 @@ let wake;
 let loaded = false;
 let bookDirty = false;
 let bookError = false;
+let failedUploads = 0;
+let reportedUpload = false;
 const helpViews = new WeakMap();
 const hour = 3600000;
 const waiting = entry => answers.get(entry.id)?.status !== 'accepted';
@@ -136,6 +138,7 @@ function updateSummary(node) {
     noticed ? 'EET je potvrzené s upozorněním. Zavolejte podpoře.' :
     home ? '' : 'EET potvrzeno u všech záznamů.');
   const message = [status, home && bookError && 'Záloha se nezdařila. Zavolejte podpoře.',
+    home && !bookError && reportedUpload && 'Změny ještě nejsou zálohované. Ověřte připojení.',
     !warning && home && profile.renewal === 'review' && 'Obnovu pokladny musí prověřit podpora. Zavolejte jí.',
     expiring && !warning && profile.renewal !== 'review' &&
       'Do ' + day(profile.expires) + ' je třeba obnovit pokladnu. Ozvěte se podpoře.']
@@ -143,7 +146,7 @@ function updateSummary(node) {
   node.hidden = !message || (!home && !entries.length);
   if (node.textContent !== message) node.textContent = message;
   node.className = 'notice ' + (warning || urgent || (home && bookError) ? 'danger' :
-    noticed || pendingCount || expiring ? 'attention' : 'positive');
+    noticed || pendingCount || expiring || (home && reportedUpload) ? 'attention' : 'positive');
 }
 
 export function summary(home = false, date) {
@@ -227,6 +230,12 @@ async function send(entry) {
   } finally { paint(); }
 }
 
+function reportUploadFailure() {
+  if (reportedUpload) return;
+  reportedUpload = true;
+  void backupNotice(true);
+}
+
 async function copyBook(state) {
   const { register, revision, paymentChecks = [] } = state;
   // Every manual check consumed its own revision. A large offline backlog
@@ -238,16 +247,20 @@ async function copyBook(state) {
     const response = await post('./api/book', { register, revision: through, catalogue: catalogue(state),
       offset, paymentChecks: paymentChecks.slice(offset, end), count: state.entries.length });
     if ([409, 413, 422].includes(response.status)) {
-      bookError = current === state;
-      if (bookError) void backupNotice(true);
+      if (current === state) {
+        bookError = true;
+        reportUploadFailure();
+      }
       return;
     }
-    if (!response.ok || (await response.json()).revision !== through) return;
+    if (!response.ok || (await response.json()).revision !== through) throw new Error('Unconfirmed upload');
     rememberBook({ ...state, revision: through, paymentChecks: paymentChecks.slice(0, end) });
     if (current !== state) return;
     offset = end;
   } while (offset < paymentChecks.length);
   bookDirty = false;
+  failedUploads = 0;
+  reportedUpload = false;
 }
 
 // An older receipt already in the server queue only needs a status
@@ -289,7 +302,12 @@ export async function flush() {
     }
     if (refresh.length) void poll(refresh);
     if (bookDirty && !bookError && !trial.session.locked() && profile.count === current.entries.length) {
-      await copyBook(current).catch(() => {});
+      try { await copyBook(current); }
+      catch {
+        // A brief outage can recover in the next sync. Keep retrying and
+        // report a sustained failure just once until the upload succeeds.
+        if (!trial.session.locked() && ++failedUploads >= 3) reportUploadFailure();
+      }
     }
   } finally {
     running = false;
@@ -316,7 +334,7 @@ export function sync(state) {
     addEventListener('storage', async event => {
       if (trial.session.locked() || !event.newValue) return;
       try {
-        if (await adoptAcceptance(current, event.key)) paint();
+        if (adoptHold(event.key) || await adoptAcceptance(current, event.key)) paint();
       } catch { trial.session.lock('register'); }
     });
     addEventListener('online', flush);
@@ -437,10 +455,9 @@ export function help(ctx) {
   return [
     ...helpOptions(ctx, () => diagnostics(profile.condition, answers.values())),
     route.technical && intro,
-    unavailable() && notice(unavailable(), 'danger'),
+    !route.technical && unavailable() && notice(unavailable(), 'danger'),
     route.technical && done, reconnect(), list, more,
-    route.technical && [copy, profile.expires > 0 && text('Pokladna platí do ' + day(profile.expires) + '.', 'hint'),
-      operations()]
+    route.technical && [copy, operations(unavailable)]
   ];
 }
 
@@ -459,6 +476,11 @@ export function backup({ state, go, current: unchanged }) {
           return;
         }
         if (missing()) {
+          if (failedUploads) {
+            reportUploadFailure();
+            message.replaceChildren(notice('Změny ještě nejsou zálohované. Ověřte připojení a zkuste to znovu.', 'attention'));
+            return;
+          }
           message.replaceChildren(notice('Čekám na uložení všech údajů. Zkuste to znovu za chvíli.', 'attention'));
           return;
         }
