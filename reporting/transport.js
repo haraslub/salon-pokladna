@@ -19,7 +19,10 @@ export async function postXml(url, body) {
     },
     body
   });
-  required(response.ok && /^text\/xml\b/i.test(response.headers.get('content-type')));
+  if (!response.ok || !/^text\/xml\b/i.test(response.headers.get('content-type'))) {
+    await response.body?.cancel();
+    throw new Error('Unexpected reporting response');
+  }
   const trace = response.headers.get('x-global-transaction-id');
   const chunks = [];
   let size = 0;

@@ -37,7 +37,7 @@ function date(bytes, offset) {
 const normal = serial => serial.toLowerCase().replace(/^0+/, '');
 export function checkList(input, issuer, now) {
   required(input.byteLength <= maxBytes);
-  const bytes = Buffer.from(input);
+  const bytes = Buffer.isBuffer(input) ? input : Buffer.from(input);
   const outer = part(bytes, 0, 0x30);
   required(outer.end === bytes.length);
   const signed = part(outer.value, 0, 0x30);
@@ -83,7 +83,10 @@ export function checkList(input, issuer, now) {
 export async function publicFile(url, limit = maxBytes) {
   const response = await fetch(url, { signal: AbortSignal.timeout(6000), redirect: 'manual',
     credentials: 'omit', headers: { 'cache-control': 'no-cache' } });
-  required(response.status === 200 && !response.redirected);
+  if (response.status !== 200 || response.redirected) {
+    await response.body?.cancel();
+    throw new Error('Public certificate data unavailable');
+  }
   const chunks = [];
   let size = 0;
   for await (const chunk of response.body) {
@@ -97,13 +100,25 @@ export class Revoked extends Error {}
 
 export function revocationLists(trust) {
   const cache = new Map();
+  const loading = new Map();
+  async function update(name, list, now) {
+    const verified = checkList(await publicFile(list), trust[name], now);
+    const previous = cache.get(name);
+    required(!previous || verified.issued >= previous.issued);
+    cache.set(name, verified);
+  }
   return async function refresh(now = Date.now()) {
     await Promise.all(Object.entries(authorities).map(async ([name, { list }]) => {
       const previous = cache.get(name);
       if (previous?.until > now && previous.issued <= now) return;
-      const verified = checkList(await publicFile(list), trust[name], now);
-      required(!previous || verified.issued >= previous.issued);
-      cache.set(name, verified);
+      // Share only the verified result inside this channel. A failed
+      // download must not poison later readiness checks.
+      if (!loading.has(name)) {
+        loading.set(name, update(name, list, now).finally(() => loading.delete(name)));
+      }
+      await loading.get(name);
+      const current = cache.get(name);
+      required(current.issued <= now && now < current.until);
     }));
     function clear(name, cert) {
       if (cache.get(name).revoked.has(normal(cert.serialNumber))) throw new Revoked();

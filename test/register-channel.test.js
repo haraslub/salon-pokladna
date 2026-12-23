@@ -101,6 +101,32 @@ test('only an error can omit the original message ID, and an explicit mismatch i
   await assert.rejects(agent.checkFormat());
 });
 
+test('concurrent readiness checks share one refresh and a failed refresh can be retried', async t => {
+  const agent = channel();
+  const requests = [];
+  let outage = true, cancelled = false;
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    requests.push(url);
+    if (outage && url === authorities.cashIssuer.list) {
+      return new Response(new ReadableStream({ cancel() { cancelled = true; } }), { status: 503 });
+    }
+    return server.fetch(url, opts);
+  });
+  const batch = () => Promise.allSettled(Array.from({ length: 5 }, () => agent.ready()));
+  assert.ok((await batch()).every(r => r.status === 'rejected'));
+  assert.equal(requests.length, 4);
+  assert.equal(cancelled, true);
+  outage = false;
+  assert.ok((await batch()).every(r => r.status === 'fulfilled'));
+  assert.equal(requests.length, 5);
+  now += 301000;
+  server.lists.cashIssuer = data.cashRevoked;
+  const stopped = await batch();
+  assert.ok(stopped.every(r => r.status === 'rejected' && r.reason instanceof Revoked));
+  assert.equal(requests.length, 9);
+  assert.equal(server.requests.length, 0);
+});
+
 test('stale, malformed, tampered, revoked and substituted public lists stop acceptance', async () => {
   const corrupted = decode(data.cashIssuerList);
   corrupted[corrupted.length - 1] ^= 1;
