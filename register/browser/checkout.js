@@ -2,7 +2,7 @@
 // actions and previously saved receipts have different availability rules.
 import { stage } from './release.js';
 import { trial } from './mode.js';
-import { live, profile, readiness } from './connection.js';
+import { adoptHold, live, profile, readiness } from './connection.js';
 import { InputError, MAX_RECEIPT, total } from './money.js';
 import { signedAmount } from './model.js';
 import { validPeriod } from './period.js';
@@ -11,6 +11,10 @@ import { box, h, notice, text } from './ui.js';
 const paymentViews = new WeakMap();
 
 export function unavailable() {
+  // Storage events can arrive after a tap or an offline readiness check.
+  // Read the stop synchronously before showing or accepting a payment.
+  adoptHold();
+  if (trial.session.locked()) return 'Pokladna je uzamčená.';
   if (profile.condition === 'closed') return 'Pokladna je pozastavená. Zavolejte podpoře.';
   if (profile.condition === 'review') return 'Záznamy nesouhlasí. Prodej neopakujte. Zavolejte podpoře.';
   if (!validPeriod(stage, Date.now()) || profile.condition === 'period') {

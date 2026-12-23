@@ -156,6 +156,8 @@ export function reconnect() {
 }
 
 async function send(entry) {
+  adoptHold();
+  if (trial.session.locked() || !canUpload()) return false;
   const next = current.entries[entry.id];
   const pair = entry.type === 'reverse' && next?.corrects === entry.refunds && next.createdAt === entry.createdAt;
   const previous = answers.get(entry.id);
@@ -303,6 +305,9 @@ export function sync(state) {
         if (adoptHold(event.key) || await adoptAcceptance(current, event.key)) paint();
       } catch { trial.session.lock('register'); }
     });
+    // Reconciliation can take long enough to miss a storage event
+    // between restoring settings and attaching this listener.
+    adoptHold();
     addEventListener('online', flush);
     document.addEventListener('visibilitychange', () => {
       updatePayments(true);

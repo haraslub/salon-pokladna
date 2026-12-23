@@ -69,7 +69,8 @@ export class SalonRegister extends DurableObject {
 
   async phoneCondition(details = {}) {
     const condition = await this.condition(details);
-    return (details.review || this.audit.review()) && ['ready', 'connection'].includes(condition) ? 'review' : condition;
+    if (condition === 'closed' || condition === 'period') return condition;
+    return details.review || this.audit.review() ? 'review' : condition;
   }
 
   async phoneStatus(details) {

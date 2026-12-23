@@ -48,3 +48,23 @@ test('only a new ready opening can release a stop on the same register and phone
   first.record(ready, 'certificate', 25);
   assert.equal(page().restore(profile()), true);
 });
+
+test('a late signing outage cannot turn a pause or evidence review into permission to upload', () => {
+  for (const reason of ['closed', 'period', 'review']) {
+    const { page, profile } = setup();
+    const other = page();
+    const current = profile();
+    other.record(profile(), reason, 450);
+    const observed = other.observe(current);
+    page().record(current, 'certificate', 0);
+    assert.equal(current.condition, reason);
+    const delayed = profile();
+    other.apply(delayed, observed);
+    assert.equal(delayed.condition, reason);
+    const fresh = profile();
+    other.apply(fresh, other.observe(delayed));
+    assert.equal(fresh.condition, 'ready');
+    page().record(fresh, 'certificate', 0);
+    assert.equal(fresh.condition, 'certificate');
+  }
+});

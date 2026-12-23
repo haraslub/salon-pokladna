@@ -23,6 +23,13 @@ export function phoneHolds(storage, prefix) {
   }
 
   function record(profile, condition, expires) {
+    // An expired certificate still allows backing up previous sales.
+    // Keep an active stronger stop, with a new ID so an earlier opening
+    // cannot clear either restriction.
+    if (condition === 'certificate' && restore(profile) && profile.condition !== 'certificate') {
+      condition = profile.condition;
+      expires = profile.expires;
+    }
     Object.assign(profile, { condition, expires });
     const { register, generation } = profile;
     storage.setItem(key, JSON.stringify({ register, generation, condition, expires, id: crypto.randomUUID() }));

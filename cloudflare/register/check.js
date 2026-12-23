@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { sandbox, token } from './sandbox.js';
 import { activation, settings, targets } from '../../register/settings.js';
+import { closedSigner } from '../../register/signing.js';
 import { readArchive } from './recovery.js';
 import { randomUUID } from 'node:crypto';
 import { validRegister } from '../../register/period.js';
@@ -228,6 +229,8 @@ try {
     settings(stage, env));
   assert.equal(disputed.rows[0].evidence.pok, receipt.pok);
   assert.equal(disputed.rows[6].evidence.pok, '');
+  await test.change({}, closedSigner());
+  assert.equal((await call('readiness', { register }, 200, second)).condition, 'review');
   assert.equal(service.requests.length, sent + 2);
   console.log(stage + ' · protected register, signed receipts, alarm retry, corrections, review and replacement passed.');
 } finally { await test.close(); }

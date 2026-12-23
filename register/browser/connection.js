@@ -110,14 +110,16 @@ function hold(condition, expires = profile.expires) {
     holds.record(profile, condition, expires);
     const cached = JSON.parse(localStorage.getItem(profileKey));
     if (cached?.register === profile.register && cached.generation === profile.generation) {
-      localStorage.setItem(profileKey, JSON.stringify({ ...cached, condition, expires }));
+      localStorage.setItem(profileKey, JSON.stringify({ ...cached, condition: profile.condition, expires: profile.expires }));
     }
   } catch { trial.session.lock('storage'); }
 }
 
 // Other tabs can stop checkout. Only a fresh full opening can release it.
-export function adoptHold(key) {
-  return (key === profileKey || key === holds.key) && holds.restore(profile);
+export function adoptHold(key = holds.key) {
+  if (key !== profileKey && key !== holds.key) return false;
+  try { return holds.restore(profile); }
+  catch { trial.session.lock('storage'); return false; }
 }
 
 export async function remember(entry, result) {
