@@ -5,6 +5,7 @@ import { validPeriod } from '../../register/period.js';
 import { Cashbook, DifferentPhone, NotOpen, SnapshotChanged } from '../../register/journal.js';
 import { Reconciliation } from '../../register/reconciliation.js';
 import { alarmScheduler } from './alarms.js';
+import { Administration } from '../../register/administration.js';
 import { AwaitingRecord, InvalidSale, Conflict } from '../../reporting/ledger.js';
 
 // The build injects one literal. Neither a route nor an environment
@@ -13,7 +14,7 @@ const stage = SALON_RELEASE;
 const endpoints = new Map([
   ['/api/open', 64], ['/api/history', 128], ['/api/confirmations', 128], ['/api/report', 128 * 1024],
   ['/api/book', 512 * 1024], ['/api/resume', 256], ['/api/archive', 256], ['/api/readiness', 64],
-  ['/api/backup-failed', 64], ['/api/operations', 64]
+  ['/api/backup-failed', 64], ['/api/operations', 64], ['/api/support', 768], ['/api/proposal', 128], ['/api/decision', 256]
 ]);
 const offline = status => ({ status, body: { error: 'Unavailable' } });
 const ok = body => ({ status: 200, body });
@@ -39,6 +40,33 @@ export class SalonRegister extends DurableObject {
     };
     this.store = new Cashbook(storage, config, channel);
     this.audit = new Reconciliation(this.store);
+    if (config.administrator) this.office = new Administration(this.store, this.audit);
+  }
+
+  async admin(action, text) {
+    if (!this.office) return offline(403);
+    try {
+      const input = JSON.parse(text);
+      const { config } = this.store;
+      // Reading the dashboard must never activate the signer.
+      if (action === 'access' && exact(input, [])) {
+        return ok({ operator: this.env.ACCESS_USERS, administrator: config.administrator });
+      }
+      if (action === 'overview') {
+        let signing = null;
+        if (this.store.open()) {
+          try { signing = await this.env.FISCAL.monitor(config.reference); }
+          catch { /* Show the journal even if signing is unavailable. */ }
+        }
+        return ok({ ...this.office.run(action, input), signing, period: validPeriod(stage, Date.now()) });
+      }
+      const result = this.office.run(action, input);
+      return ok(result);
+    } catch (error) {
+      if (error instanceof Conflict) return offline(409);
+      if (error instanceof SyntaxError || error instanceof InvalidSale) return offline(422);
+      return offline(503);
+    }
   }
 
   async condition(details) {
@@ -64,11 +92,12 @@ export class SalonRegister extends DurableObject {
     const condition = await this.phoneCondition(details);
     return { stage, condition, renewal: details.renewal, now: Date.now(), expires: channel?.expires ?? 0,
       register: config.register, seller: config.seller, iban: config.iban,
-      generation: config.generation, count: this.store.count(), ...this.store.book() };
+      generation: config.generation, count: this.store.count(), ...this.store.book(), ...this.office?.phone() };
   }
 
   async phoneCondition(details = {}) {
     const condition = await this.condition(details);
+    if (this.office?.blocked()) return 'closed';
     if (condition === 'closed' || condition === 'period') return condition;
     return details.review || this.audit.review() ? 'review' : condition;
   }
@@ -76,7 +105,8 @@ export class SalonRegister extends DurableObject {
   async phoneStatus(details) {
     const { register, generation } = this.store.config;
     const condition = await this.phoneCondition(details);
-    return { register, generation, condition, expires: this.store.channel.expires, now: Date.now() };
+    return { register, generation, condition, expires: this.store.channel.expires, now: Date.now(),
+      ...(this.office && { settingsVersion: this.office.phone().settingsVersion }) };
   }
 
   async schedule(condition = 'ready', watchdog) {
@@ -121,12 +151,22 @@ export class SalonRegister extends DurableObject {
       const opening = path === '/api/open';
       if (opening && (!exact(input, ['join']) || typeof input.join !== 'boolean')) return offline(422);
       this.store.pair(token, opening && input.join);
+      this.office?.contact();
       const { config, ledger } = this.store;
       if (opening) {
         await this.schedule();
         return ok(await this.inspect());
       }
       if (input?.register !== config.register) throw new Conflict();
+      if (this.office && path === '/api/support' && exact(input, ['register', 'events'])) {
+        return ok(this.office.support(input.events));
+      }
+      if (this.office && path === '/api/proposal' && exact(input, ['register'])) {
+        return ok({ offer: this.office.proposal() });
+      }
+      if (this.office && path === '/api/decision' && exact(input, ['register', 'id', 'count', 'accept'])) {
+        return ok(this.office.decide(input));
+      }
       if (path === '/api/readiness' && exact(input, ['register'])) {
         // A foreground payment screen needs no catalogue or transfer history.
         return ok(await this.phoneStatus());
@@ -150,18 +190,23 @@ export class SalonRegister extends DurableObject {
       }
       const bookFields = ['register', 'count', 'revision', 'catalogue', 'paymentChecks'];
       if (path === '/api/book' && (exact(input, bookFields) || exact(input, [...bookFields, 'offset']))) {
-        return ok(this.store.saveBook(input));
+        const saved = this.store.saveBook(input);
+        this.office?.bookSaved();
+        this.office?.put('sync', Date.now());
+        return ok(saved);
       }
       if (path === '/api/backup-failed' && exact(input, ['register'])) {
         if (!this.store.open()) return ok({ recorded: false });
         await this.issue('backup');
         return ok({ recorded: true });
       }
-      if (!this.store.open()) throw new NotOpen();
+      if (!this.store.open() || this.office?.blocked()) throw new NotOpen();
       if (path === '/api/report' && exact(input, ['register', 'entries'])) {
         // Arm before the write in case the browser or isolate disappears.
         await this.#arm(Date.now() + 31000);
+        if (this.office?.blocked()) throw new NotOpen();
         const first = this.store.append(input.entries);
+        this.office?.put('sync', Date.now());
         return await this.deliver(first);
       }
       if (path === '/api/resume' && exact(input, ['register', 'sequence', 'attempts']) &&
@@ -169,6 +214,7 @@ export class SalonRegister extends DurableObject {
         await this.#arm(Date.now() + 31000);
         // Only a rejected, still-current attempt can be released after
         // review. Success, an in-flight job or a stale tap do nothing.
+        if (this.office?.blocked()) throw new NotOpen();
         const rows = this.store.sql("UPDATE sale SET status='waiting',due=? WHERE register=? AND sequence=? AND status='rejected' AND attempts=? RETURNING sequence",
           Date.now(), config.register, input.sequence, input.attempts);
         if (!rows.length) throw new Conflict();
@@ -176,6 +222,10 @@ export class SalonRegister extends DurableObject {
       }
       return offline(422);
     } catch (error) {
+      try {
+        if (this.office && !(error instanceof DifferentPhone)) this.office.log(error instanceof Conflict ?
+          'journal.changed' : error instanceof InvalidSale ? 'request.invalid' : 'request.failed');
+      } catch { /* Diagnostics cannot change the response to a failed write. */ }
       if (error instanceof DifferentPhone) return offline(423);
       if (error instanceof NotOpen) return offline(412);
       if (error instanceof SnapshotChanged) return offline(409);
@@ -220,8 +270,14 @@ export default {
     try {
       const url = new URL(request.url);
       if (url.protocol !== 'https:' || url.host !== env.SALON_HOST || env.SUPPORT_USER) return response(403);
-      const session = await allowed(request, env);
+      const administrator = JSON.parse(env.REGISTER).administrator;
+      const session = await allowed(request, env, administrator);
+      if (session?.profile === 'admin') {
+        if (!administrator || settings(stage, env).administrator !== administrator) return response(403);
+        return await adminRoute(request, env, url, session);
+      }
       if (session?.profile !== 'operator') return response(403);
+      if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return response(403);
       if (url.pathname === '/session') {
         return request.method === 'GET' ? Response.json({ ...session, stage }, { headers: policy }) : response(405);
       }
@@ -247,3 +303,32 @@ export default {
     } catch { return response(503); }
   }
 };
+
+// The role is determined by the verified Access assertion. A presentation
+// switch changes only which static app the administrator sees.
+async function adminRoute(request, env, url, session) {
+  const path = url.pathname;
+  if (url.search) return response(404);
+  if (['/', '/admin', '/signin'].includes(path) && request.method === 'GET') {
+    return new Response(null, { status: 303, headers: { ...policy, location: url.origin + '/admin/' } });
+  }
+  if (!path.startsWith('/admin/')) return response(403);
+  if (path === '/admin/session') {
+    return request.method === 'GET' ? Response.json({ ...session, stage }, { headers: policy }) : response(405);
+  }
+  if (!path.startsWith('/admin/api/')) {
+    if (path.endsWith('/')) url.pathname += 'index.html';
+    return staticAsset(request, url, env);
+  }
+  const action = path.slice('/admin/api/'.length);
+  if (!['overview', 'access', 'history', 'book', 'pause', 'events', 'attempts', 'archive', 'propose'].includes(action)) return response(404);
+  if (request.method !== 'POST' || request.headers.get('origin') !== url.origin ||
+      request.headers.get('x-salon') !== 'admin-v1' || request.headers.get('content-type') !== 'application/json') {
+    return response(403);
+  }
+  const text = await bodyText(request, action === 'propose' ? 192 * 1024 : 1024);
+  if (text === null) return response(413);
+  const object = env.REGISTER_DB.getByName('salon-register');
+  const result = await object.admin(action, text);
+  return Response.json(result.body, { status: result.status, headers: policy });
+}

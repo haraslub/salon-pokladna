@@ -115,10 +115,21 @@ function hold(condition, expires = profile.expires) {
   } catch { trial.session.lock('storage'); }
 }
 
+// A lost settings acknowledgement must never leave the old QR destination
+// available for offline payments. Only an online opening releases the hold.
+export function changingSettings() {
+  hold('closed');
+  if (trial.session.locked()) throw new Error('Storage unavailable');
+}
+
 // Other tabs can stop checkout. Only a fresh full opening can release it.
 export function adoptHold(key = holds.key) {
   if (key !== profileKey && key !== holds.key) return false;
-  try { return holds.restore(profile); }
+  try {
+    const saved = JSON.parse(localStorage.getItem(profileKey));
+    if (saved?.settingsVersion > (profile?.settingsVersion ?? 0)) trial.session.lock('register');
+    return holds.restore(profile);
+  }
   catch { trial.session.lock('storage'); return false; }
 }
 
@@ -196,6 +207,8 @@ function checkBook(state, remote) {
 }
 
 function cacheSettings({ catalogue, paymentChecks, ...small }) {
+  const previous = JSON.parse(localStorage.getItem(profileKey));
+  if ((previous?.settingsVersion ?? 0) > (small.settingsVersion ?? 0)) throw new Error('Older settings');
   localStorage.setItem(profileKey, JSON.stringify({ ...small, checkCount: paymentChecks.length }));
 }
 
@@ -233,7 +246,7 @@ async function readStatus(path, timeout) {
     if (!response.ok) throw new Error();
     const result = await response.json();
     const { register, generation, condition, expires, now } = result;
-    if (register !== start.register || generation !== start.generation ||
+    if (register !== start.register || generation !== start.generation || result.settingsVersion !== start.settingsVersion ||
         !checkProfile({ ...start, condition, expires })) throw new Error();
     if (!Number.isSafeInteger(now) || Math.abs(Date.now() - now) > 120000) {
       trial.session.lock('clock');
@@ -253,7 +266,7 @@ async function readStatus(path, timeout) {
 export const readiness = async () => Boolean(await readStatus('./api/readiness', 3000));
 export const operationStatus = () => readStatus('./api/operations', 6000);
 
-async function obtain(join) {
+async function obtain(join, opening = false) {
   const response = await readOnly('./api/open', { join });
   if (response.status === 409) trial.session.lock('register');
   if (!response.ok) throw new Error('Register unavailable');
@@ -264,7 +277,8 @@ async function obtain(join) {
     throw new Error('Clock');
   }
   if (profile && (next.register !== profile.register || next.generation !== profile.generation ||
-      profile.iban !== next.iban)) {
+      ((profile.iban !== next.iban || profile.settingsVersion !== next.settingsVersion) &&
+        !(opening && next.managed && next.settingsVersion > (profile.settingsVersion ?? 0))))) {
     trial.session.lock('register');
     throw new Error('Changed register');
   }
@@ -354,7 +368,7 @@ export async function prepare(online) {
   try {
     if (online) {
       const observed = holds.observe(profile);
-      const next = await obtain(join);
+      const next = await obtain(join, true);
       if (profile && next.revision < profile.revision) throw new Error('Older server copy');
       profile = next;
       // Remember a pause even if fetching the paged history later fails.

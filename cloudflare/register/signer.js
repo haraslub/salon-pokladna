@@ -7,7 +7,7 @@ import { Revoked } from '../../register/lists.js';
 import { notifications, registerAlerts } from '../../register/alerts.js';
 import { custody, EvidenceConflict } from './custody.js';
 import { alarmScheduler } from './alarms.js';
-import { day, renew, renewalNotice } from './renewal.js';
+import { day, expiry, renew, renewalNotice } from './renewal.js';
 
 const stage = SALON_RELEASE;
 const unavailable = () => ({ condition: 'certificate', expires: 0 });
@@ -19,6 +19,10 @@ export default {
 };
 
 export class FiscalService extends WorkerEntrypoint {
+  async monitor(ref) {
+    try { return await this.env.KEYSTORE.getByName('signer').monitor(ref); }
+    catch { return null; }
+  }
   async readiness(ref) {
     try { return await this.env.KEYSTORE.getByName('signer').readiness(ref); }
     catch { return unavailable(); }
@@ -50,12 +54,31 @@ export class SigningOffice extends DurableObject {
     this.#arm = alarmScheduler(ctx.storage);
     this.owner = signerSettings(stage, env);
     const sql = (query, ...values) => ctx.storage.sql.exec(query, ...values).toArray();
+    this.sql = sql;
+    sql('CREATE TABLE IF NOT EXISTS renewal_log (id INTEGER PRIMARY KEY, at INTEGER, phase TEXT, expires INTEGER)');
     this.alerts = notifications(sql, stage, env.ALERT_URL);
     this.store = custody(sql, this.owner, env.VAULT_KEY);
   }
 
   #allow(ref) {
     required(this.owner && this.owner.reference === ref && validPeriod(stage, Date.now()));
+  }
+
+  #record(phase, state) {
+    this.sql('INSERT INTO renewal_log(at,phase,expires) VALUES(?,?,?)', Date.now(), phase, expiry(state.pair));
+    this.sql('DELETE FROM renewal_log WHERE id<=(SELECT MAX(id)-100 FROM renewal_log)');
+  }
+
+  monitor(ref) {
+    this.#allow(ref);
+    if (!this.store.active()) return null;
+    const { state } = this.store.read();
+    const channel = this.#current();
+    return { ...this.#status(channel), usable: channel.usable(), automatic: this.owner.automatic,
+      phase: state.phase, next: this.owner.automatic ? state.due : null, failures: state.failures,
+      certificateExpiry: channel.certificateExpiry,
+      history: this.sql('SELECT at,phase,expires FROM renewal_log ORDER BY id DESC'),
+      deliveries: this.env.ALERT_URL === 'off' ? [] : this.sql('SELECT code,due,failures,quiet FROM notification') };
   }
 
   #channel(pair) {
@@ -97,6 +120,7 @@ export class SigningOffice extends DurableObject {
     if (this.store.active()) return;
     this.ctx.storage.transactionSync(() => {
       this.store.initialize({ cert, key });
+      this.#record('activation', this.store.read().state);
       this.alerts.activate();
     });
     this.active = { cert: pair.cert, channel };
@@ -164,7 +188,10 @@ export class SigningOffice extends DurableObject {
       await renew(this.store.read().state, {
         stage, automatic: this.owner.automatic, now: Date.now,
         save: async state => {
-          this.store.save(state);
+          this.ctx.storage.transactionSync(() => {
+            this.store.save(state);
+            this.#record(state.phase, state);
+          });
           await this.ctx.storage.sync();
         },
         validate: pair => this.#channel(pair).ready()

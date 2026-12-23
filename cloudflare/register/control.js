@@ -43,7 +43,8 @@ async function verifySigner(data, account, secrets) {
 
 function releasePlan(data) {
   const { stage } = data;
-  return { ...targets[stage], name: stage === 'live' ? 'Salon · Pokladna' : 'Salon · Zkouška s úřadem',
+  return { ...targets[stage], administrator: data.register.administrator,
+    name: stage === 'live' ? 'Salon · Pokladna' : 'Salon · Zkouška s úřadem',
     async guard(api, account, connected) {
       await checkAdministrators(api, account);
       if (connected) await checkServices(api, account, stage);

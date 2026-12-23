@@ -31,7 +31,7 @@ export function assetsFor(playground = false, { cloud = false, register = null }
   if (register) {
     const file = (source, name) => readFileSync(new URL('../' + source + '/' + name, import.meta.url));
     const phone = ['mode.js', 'connection.js', 'holds.js', 'checkout.js', 'report.js',
-      'operations.js', 'diagnostics.js', 'recover-payment.js'];
+      'operations.js', 'diagnostics.js', 'recover-payment.js', 'proposal.js', 'phrases.js'];
     for (const name of phone) {
       assets.set('/' + name, file('register/browser', name));
     }

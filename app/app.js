@@ -408,6 +408,7 @@ function setOffline(status) {
 }
 
 async function prepareOffline() {
+  if (document.body.dataset.demo) return;
   const workers = navigator.serviceWorker;
   if (!workers) return setOffline('unavailable');
   // An existing worker can still be ready when there's no network for an

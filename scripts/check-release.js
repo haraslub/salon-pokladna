@@ -45,6 +45,7 @@ for (const name of engines) {
   steps.push([cloud, 'node', 'register/check-phone.js', '--rehearsal', '--walkthrough', ...engine]);
   steps.push([cloud, 'node', 'register/check-phone.js', '--rehearsal', '--tiles', ...engine]);
   steps.push([cloud, 'node', 'register/check-phone.js', '--volume', ...engine]);
+  steps.push([cloud, 'node', 'register/check-dashboard.js', ...engine]);
 }
 
 for (const [index, [cwd, command, ...args]] of steps.entries()) {

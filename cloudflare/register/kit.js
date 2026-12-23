@@ -54,7 +54,8 @@ export function kit(stage, fields) {
   const result = {
     stage, site: { host: trialHost(host), team: siteSettings({ host, team }).team },
     operator: ownerSettings({ host, operator }).users[0],
-    register: { stage, eic, unit, seller, register, iban: number?.iban ?? null },
+    register: { stage, eic, unit, seller, register, iban: number?.iban ?? null,
+      ...(fields.administrator && { administrator: fields.administrator }) },
     prices: catalogue, generation: 1, recovery: randomBytes(32).toString('hex'),
     // Independent of the journal key. Never sent to the web Worker.
     custody: randomBytes(32).toString('hex')
@@ -75,8 +76,13 @@ export function initialValues(data, bindings) {
     RECOVERY_KEY: data.recovery, PHONE_GENERATION: String(data.generation), SALON_GATE: 'closed',
     SIGNER_REF: 'unconfigured'
   };
-  ensure(['SALON_HOST', 'ACCESS_TEAM', 'ACCESS_USERS'].every(key => !bindings[key] || bindings[key] === values[key]) &&
-    !bindings.SUPPORT_USER, 'Přístup Google neodpovídá nastavené pokladně.');
+  const admin = data.register.administrator;
+  const users = [data.operator, admin].filter(Boolean).join(',');
+  // The shared Access policy builder calls the second identity a helper.
+  // Never write a trial helper binding to a dedicated register.
+  ensure(['SALON_HOST', 'ACCESS_TEAM'].every(key => !bindings[key] || bindings[key] === values[key]) &&
+    (bindings.ACCESS_USERS ? bindings.ACCESS_USERS === users && (bindings.SUPPORT_USER || '') === (admin || '') :
+      !bindings.SUPPORT_USER), 'Přístup Google neodpovídá nastavené pokladně.');
   return values;
 }
 

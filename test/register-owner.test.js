@@ -151,6 +151,22 @@ function control(t, owner = make(), fixture = data, now = current) {
   return { owner, run, opts, server, saved, messages, writes, replacement: () => replacement };
 }
 
+test('an optional dashboard receives its own approved Google identity without a second operator', async t => {
+  const admin = 'manager@example.invalid';
+  const site = { host: 'other.example.invalid', team };
+  await assert.rejects(collect('rehearsal', answers(operator, operator, operator, operator),
+    () => {}, site, undefined, true), SetupError);
+  const owner = await collect('rehearsal', answers(operator, operator, admin, admin, 'SPRAVCE',
+    config.eic, config.unit, config.unit, seller.name, seller.ico, seller.address), () => {}, site, undefined, true);
+  const { run, saved } = control(t, owner);
+  await run('install', 'INSTALOVAT');
+  await run('status');
+  assert.deepEqual(saved.policies[0].include, [operator, admin].map(email => ({ email: { email } })));
+  assert.equal(saved.values.ACCESS_USERS, operator);
+  assert.equal(saved.values.SUPPORT_USER, undefined);
+  assert.equal(settings(owner.stage, saved.values).administrator, admin);
+});
+
 test('simulated installation is closed, requires Google, verifies format separately and has an emergency stop', async t => {
   const { run, saved, writes, messages, server, owner, replacement } = control(t);
   await assert.rejects(run('install', 'no'), SetupError);

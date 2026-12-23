@@ -43,7 +43,7 @@ export async function activeZone(api, zoneName) {
 export function hostingAccount(site, operator, token, request, release) {
   const script = release?.worker ?? workerName;
   ensure(site?.team, 'Save the trial hostname and team domain before connecting.');
-  const settings = ownerSettings({ host: site.host, operator });
+  const settings = ownerSettings({ host: site.host, operator, helper: release?.administrator });
   if (release) {
     ensure(script !== workerName && site.host.startsWith(release.prefix), 'Check the dedicated register address.');
     settings.displayName = release.name;

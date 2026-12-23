@@ -42,7 +42,11 @@ export function settings(stage, env) {
     /^[a-z0-9-]+$/.test(env.ACCESS_TEAM) && /^[a-f0-9]{64}$/.test(env.ACCESS_AUD) &&
     !env.SUPPORT_USER && accounts(env.ACCESS_USERS)?.operator &&
     /^[1-9]\d{0,8}$/.test(env.PHONE_GENERATION) && /^[a-f0-9]{64}$/.test(env.RECOVERY_KEY));
-  const { eic, unit, register, seller, iban, stage: configured } = JSON.parse(env.REGISTER);
+  const { eic, unit, register, seller, iban, stage: configured, administrator = '' } = JSON.parse(env.REGISTER);
+  // The optional administrator is covered by the activation gate, but never
+  // changes the journal identity or becomes a second cashier.
+  required(typeof administrator === 'string' && (!administrator ||
+    accounts(env.ACCESS_USERS + ',' + administrator, administrator)?.helper === administrator));
   required(stage === configured && validRegister(stage, register) && sellerInfo(seller) &&
     validUnit(unit) && validEic(eic) && (iban === null || (iban && receivingAccount(iban)?.iban === iban)));
   const prices = JSON.parse(env.PRICES);
@@ -50,7 +54,7 @@ export function settings(stage, env) {
   const recoveryKey = Buffer.from(env.RECOVERY_KEY, 'hex');
   const scope = createHmac('sha256', recoveryKey)
     .update(JSON.stringify([stage, eic, unit, register, seller.ico, env.SALON_HOST, env.ACCESS_USERS])).digest('hex');
-  return { stage, eic, unit, register, seller, iban, prices, scope, recoveryKey,
+  return { stage, eic, unit, register, seller, iban, prices, scope, recoveryKey, administrator,
     generation: Number(env.PHONE_GENERATION), reference: env.SIGNER_REF,
     armed: env.SIGNER_REF !== 'unconfigured' && env.SALON_GATE === activation(env) };
 }
