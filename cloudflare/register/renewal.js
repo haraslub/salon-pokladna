@@ -44,7 +44,11 @@ export async function renew(state, { stage, automatic, now, save, validate, call
     if (!Number.isSafeInteger(due) || due >= expiry(authorizer)) return review();
     return save({ ...state, phase: next, failures: state.failures + 1, due });
   };
-  const step = (phase, delay = 1000) => save({ ...state, phase, due: now() + delay, failures: 0 });
+  const step = (phase, delay = 1000) => {
+    const due = now() + delay;
+    if (!Number.isSafeInteger(due) || due >= expiry(authorizer)) return review();
+    return save({ ...state, phase, due, failures: 0 });
+  };
   if (now() >= expiry(pair)) return review();
   if (phase === 'idle') {
     try { await validate(pair); } catch (error) { return retry(error); }

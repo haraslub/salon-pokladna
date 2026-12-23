@@ -23,7 +23,8 @@ function retryAfter(response, now) {
   if (value === null) return 0;
   if (/^\d+$/.test(value)) return Number(value);
   const at = Date.parse(value);
-  if (!Number.isFinite(at) || new Date(at).toUTCString() !== value) return NaN;
+  // A malformed optional header cannot shorten a valid polling interval.
+  if (!Number.isFinite(at) || new Date(at).toUTCString() !== value) return 0;
   return Math.max(0, Math.ceil((at - now) / 1000));
 }
 
@@ -72,7 +73,6 @@ export async function authorityCall(pair, operation, id, now = Date.now(), reque
   if (body.state === 'INPROCESS') {
     required(Number.isSafeInteger(body.pollAfterSeconds) && body.pollAfterSeconds > 0);
     status.seconds = Math.max(body.pollAfterSeconds, retryAfter(response, now));
-    required(Number.isSafeInteger(status.seconds) && status.seconds <= 86400);
   }
   return status;
 }

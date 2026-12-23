@@ -68,7 +68,7 @@ test('CA protocol binds the request ID, response type, bounds, JWT lifetime and 
   assert.deepEqual(await status(waiting, { headers: { 'Retry-After': later } }), { state: 'INPROCESS', seconds: 120 });
   for (const change of [{ state: 'UNKNOWN' }, { reqId: randomUUID() }, { pollAfterSeconds: 0 },
     { pollAfterSeconds: 0.1 }, { details: 'x'.repeat(4096) }]) await assert.rejects(status({ ...waiting, ...change }));
-  for (const options of [{ status: 201 }, { headers: { 'retry-after': '-1' } },
+  for (const options of [{ status: 201 },
     { headers: { 'content-type': 'text/plain' } }]) await assert.rejects(status(waiting, options));
   let attempts = 0;
   const send = async () => { attempts++; return Response.json({ reqId: id }, { status: 201 }); };
@@ -78,6 +78,24 @@ test('CA protocol binds the request ID, response type, bounds, JWT lifetime and 
   }
   await assert.rejects(authorityCall(pair, 'renew', null, expiry(pair), send));
   assert.equal(attempts, 1);
+});
+
+test('a valid status delay survives a malformed header or a requested wait of more than one day', async t => {
+  for (const [header, expected] of [['-1', 3600], ['not a date', 3600], ['90000', 90000],
+    [new Date(at + 25 * 3600000).toUTCString(), 90000], ['9999999999999999999', null]]) {
+    const { state, step } = setup(t, 'poll');
+    let messages = 0;
+    const call = (...args) => authorityCall(...args, async () => {
+      messages++;
+      return Response.json({ state: 'INPROCESS', reqId: id, pollAfterSeconds: 3600 },
+        { headers: { 'Retry-After': header } });
+    });
+    await step(null, { call });
+    assert.equal(state().phase, expected === null ? 'review' : 'poll');
+    if (expected !== null) assert.equal(state().due, at + expected * 1000);
+    await step(null, { call, now: () => at + 61000 });
+    assert.equal(messages, 1);
+  }
 });
 
 test('known renewal requests respect the longer of server delay and local backoff across restart', async t => {
