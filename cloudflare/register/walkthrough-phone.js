@@ -10,7 +10,7 @@ import { audit } from './audit.js';
 const amounts = [800, 250, 150, 199, -150, -50];
 
 export async function walkthroughJourney({ suite, stage, tap, visible, confirmed, confirmation,
-  downloaded, getPage, reopen, tiles, backupFailures, interruptBackup, interruptBook, disconnect }) {
+  downloaded, getPage, reopen, secondTab, tiles, backupFailures, interruptBackup, interruptBook, disconnect }) {
   assert.equal(stage, 'rehearsal');
   const { service } = suite;
   const price = value => getPage().locator('#price').fill(String(value));
@@ -183,9 +183,9 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
     await getPage().evaluate(async () => (await import('./report.js')).flush());
     assert.equal(await getPage().getByText(/Změny ještě nejsou zálohované/).count(), 0);
   } else {
+    await overlappingUpdates(getPage(), secondTab, stage, disconnect);
     // Stay in a foreground tab throughout the stop. Diagnostics is the
     // only request that tells this phone about the administrator's pause.
-    await tap('Zpět k prodeji');
     await tap('Nastavení');
     await tap('Správa');
     await suite.change({ SALON_GATE: 'closed' });
@@ -205,4 +205,58 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
   }
   assert.equal(service.requests.length, 6);
   console.log('Six rehearsal receipts matched acknowledgements, cash, CSV, Excel, backup and simulated DIS+ at 1 199 Kč.');
+}
+
+// Keep two real views of the same phone, delaying the storage event in
+// the second one until an older book response has finished writing.
+async function overlappingUpdates(page, secondTab, stage, disconnect) {
+  const key = 'salon:' + stage + ':settings';
+  const revision = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).revision, key);
+  const other = await secondTab();
+  await other.getByText('Co přidat?').waitFor();
+  try {
+    await other.evaluate(() => {
+      addEventListener('storage', event => event.stopImmediatePropagation(), true);
+    });
+    const result = await page.evaluate(async () => {
+      const client = await import('./connection.js');
+      const saved = window.fetch;
+      try {
+        window.fetch = async (...args) => {
+          const reply = await saved(...args);
+          if (args[0] !== './api/open') return reply;
+          const snapshot = await reply.json();
+          // A catalogue upload finished after the server took its snapshot.
+          const { catalogue, revision, paymentChecks } = client.profile;
+          client.rememberBook({ ...catalogue, revision: revision + 1, paymentChecks });
+          return Response.json({ ...snapshot, condition: 'closed' });
+        };
+        const before = client.profile.revision;
+        await client.refresh(true);
+        return [client.profile.condition, client.profile.revision - before];
+      } finally { window.fetch = saved; }
+    });
+    assert.deepEqual(result, ['closed', 1]);
+    const later = await other.evaluate(async key => {
+      const client = await import('./connection.js');
+      const { catalogue, revision, paymentChecks } = client.profile;
+      client.rememberBook({ ...catalogue, revision, paymentChecks });
+      client.adoptHold(key);
+      return client.profile.condition;
+    }, key);
+    assert.equal(later, 'closed');
+  } finally { await other.close(); }
+  // The synthetic catalogue acknowledgement never reached the journal.
+  // Restore that one field before reopening the actual paired register.
+  await page.evaluate(({ key, revision }) => {
+    const data = JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key, JSON.stringify({ ...data, revision }));
+  }, { key, revision });
+  await disconnect(true);
+  await page.reload();
+  await page.getByText('Pokladna je pozastavená. Zavolejte podpoře.').waitFor();
+  await disconnect(false);
+  await page.reload();
+  await page.getByText('Co přidat?').waitFor();
+  assert.equal(await page.evaluate(async () => (await import('./connection.js')).profile.condition), 'ready');
 }

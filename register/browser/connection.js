@@ -1,5 +1,6 @@
 import { stage } from './release.js';
 import { trial } from './mode.js';
+import { phoneHolds, restricted } from './holds.js';
 import { validPeriod, validRegister } from './period.js';
 import { checksum, validResult } from './evidence.js';
 import { validSnapshot } from './schema.js';
@@ -16,7 +17,7 @@ export const answers = new Map();
 export let profile;
 let token;
 let fresh = false;
-let stops = 0;
+let holds;
 let installPrompt;
 
 window.addEventListener('beforeinstallprompt', event => {
@@ -105,25 +106,18 @@ const answerKey = id => prefix + profile.register + ':' + id;
 // A hold received with a receipt must survive an offline restart just
 // like one received during the pre-payment check.
 function hold(condition, expires = profile.expires) {
-  stops++;
-  Object.assign(profile, { condition, expires });
-  const cached = JSON.parse(localStorage.getItem(profileKey));
-  if (cached?.register === profile.register && cached.generation === profile.generation) {
-    localStorage.setItem(profileKey, JSON.stringify({ ...cached, condition, expires }));
-  }
+  try {
+    holds.record(profile, condition, expires);
+    const cached = JSON.parse(localStorage.getItem(profileKey));
+    if (cached?.register === profile.register && cached.generation === profile.generation) {
+      localStorage.setItem(profileKey, JSON.stringify({ ...cached, condition, expires }));
+    }
+  } catch { trial.session.lock('storage'); }
 }
-
-const restricted = condition => condition !== 'ready' && condition !== 'connection';
 
 // Other tabs can stop checkout. Only a fresh full opening can release it.
 export function adoptHold(key) {
-  if (key !== profileKey) return false;
-  const cached = JSON.parse(localStorage.getItem(key));
-  if (!checkProfile(cached) || cached.register !== profile.register ||
-      cached.generation !== profile.generation || !restricted(cached.condition)) return false;
-  stops++;
-  Object.assign(profile, { condition: cached.condition, expires: cached.expires });
-  return true;
+  return (key === profileKey || key === holds.key) && holds.restore(profile);
 }
 
 export async function remember(entry, result) {
@@ -131,8 +125,7 @@ export async function remember(entry, result) {
   if (answers.get(entry.id)?.status === 'accepted' && result.status !== 'accepted') return;
   profile.count = Math.max(profile.count, entry.id);
   if (result.status === 'review' || result.hold === 'certificate') {
-    try { hold(result.status === 'review' ? 'review' : 'certificate'); }
-    catch { trial.session.lock('storage'); }
+    hold(result.status === 'review' ? 'review' : 'certificate');
   }
   // A cache miss triggers read-only reconciliation on the next opening.
   // Never infer acceptance from a downloaded file or a bank check.
@@ -207,7 +200,16 @@ function cacheSettings({ catalogue, paymentChecks, ...small }) {
 export function rememberBook(state) {
   if (profile.revision > state.revision) return;
   Object.assign(profile, { revision: state.revision, catalogue: catalogue(state), paymentChecks: state.paymentChecks ?? [] });
-  try { cacheSettings(profile); } catch { /* Reconcile on the next online start. */ }
+  // Only update book metadata. Another window may have received a newer
+  // pause, expiry or renewal notice while this upload was in flight.
+  try {
+    holds.restore(profile);
+    const cached = JSON.parse(localStorage.getItem(profileKey));
+    if (cached?.register !== profile.register || cached.generation !== profile.generation ||
+        cached.revision > profile.revision) return;
+    localStorage.setItem(profileKey, JSON.stringify({ ...cached, revision: profile.revision,
+      count: Math.max(cached.count, profile.count), checkCount: profile.paymentChecks.length }));
+  } catch { trial.session.lock('storage'); }
 }
 
 class Disconnected extends Error {}
@@ -331,6 +333,7 @@ export async function prepare(online) {
   document.body.classList.add('register', stage);
   let join = false;
   try {
+    holds = phoneHolds(localStorage, prefix);
     token = localStorage.getItem(deviceKey);
     const cachedSettings = JSON.parse(localStorage.getItem(profileKey));
     if (!token || !checkProfile(cachedSettings)) {
@@ -344,13 +347,16 @@ export async function prepare(online) {
     }
     if (!/^[a-f0-9]{64}$/.test(token) || localStorage.getItem(deviceKey) !== token) throw new Error();
     profile = cachedSettings;
+    if (profile) holds.restore(profile);
   } catch { return trial.session.lock('storage'); }
   try {
     if (online) {
+      const observed = holds.observe(profile);
       const next = await obtain(join);
       if (profile && next.revision < profile.revision) throw new Error('Older server copy');
       profile = next;
       // Remember a pause even if fetching the paged history later fails.
+      holds.apply(profile, observed);
       cacheSettings(profile);
     }
     if (!checkProfile(profile) || trial.session.locked()) return false;
@@ -365,14 +371,18 @@ export async function prepare(online) {
     }
     return true;
   } catch (error) {
-    trial.session.lock(!online || error instanceof Disconnected ? 'unavailable' : 'register');
+    if (!trial.session.locked()) {
+      const storage = error?.name === 'QuotaExceededError' || error?.name === 'SecurityError';
+      trial.session.lock(storage ? 'storage' : !online || error instanceof Disconnected ? 'unavailable' : 'register');
+    }
     return false;
   }
 }
 
 export async function refresh(online) {
   if (!online || !profile || trial.session.locked()) return;
-  const before = stops;
+  let observed;
+  try { observed = holds.observe(profile); } catch { return trial.session.lock('storage'); }
   const { count, revision } = profile;
   let next;
   try {
@@ -383,6 +393,10 @@ export async function refresh(online) {
     return;
   }
   if (trial.session.locked()) return;
+  // A slow snapshot can be behind a just-finished catalogue upload.
+  // Its stop still applies independently of the book revision.
+  if (restricted(next.condition)) hold(next.condition, next.expires);
+  if (next.renewal === 'review') profile.renewal = 'review';
   if (next.count < count || next.revision < revision) return trial.session.lock('register');
   if (next.count > count || next.revision > revision || !profile.catalogue) {
     // A reply may have been lost, or another window may have saved the
@@ -397,7 +411,9 @@ export async function refresh(online) {
     catch { return trial.session.lock('register'); }
   }
   if (next.count < profile.count || next.revision < profile.revision) return;
-  if (before !== stops && !restricted(next.condition)) return;
-  profile = next;
-  try { cacheSettings(next); } catch { /* The online session is still valid. */ }
+  try {
+    if (!restricted(next.condition)) holds.apply(next, observed);
+    profile = next;
+    cacheSettings(next);
+  } catch { trial.session.lock('storage'); }
 }
