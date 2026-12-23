@@ -231,9 +231,12 @@ export class Cashbook {
               !this.matches(this.ledger.find(item.register, item.sequence), prior)) throw new Conflict();
           continue;
         }
-        // Account availability governs new entries. It cannot change a
-        // previously accepted receipt or prevent an identical replay.
-        assert(this.config.iban || entry.method === 'cash');
+        // Disabling QR stops new collections. Returns still use the
+        // original method, checked below. A price adjustment is allowed
+        // only alongside its validated reversal of that same QR sale.
+        if (entry.type === 'sale' && entry.method === 'qr') {
+          assert(this.config.iban || (i === 1 && entries[0].method === 'qr'));
+        }
         if (item.sequence !== this.count() + 1) throw new AwaitingRecord();
         if (item.kind === 'reverse' || item.kind === 'refund') {
           const linked = this.sql('SELECT sequence FROM sale WHERE register=? AND parent=? ORDER BY sequence',

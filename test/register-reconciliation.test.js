@@ -86,6 +86,36 @@ test('stored QR receipts remain verifiable after a manual match and disabling ne
   assert.deepEqual(alert(), []);
 });
 
+test('a cash-only register can adjust historical QR receipts without enabling new QR sales', async t => {
+  const { book, advance, audit, compare, alert } = setup(t);
+  const model = (...actions) => actions.reduce((state, action) => change(state, action, at),
+    { ...samples(), register, cashRounding: true });
+  const pay = method => [{ type: 'add', id: 1 }, { type: 'method', method }, { type: 'confirm' }];
+  const { entries } = model(...pay('qr'), ...pay('qr'), ...pay('cash'),
+    { type: 'refund', id: 1, amounts: [12345] }, { type: 'reverse', id: 1 },
+    { type: 'correctPrice', id: 2, index: 0, price: '750,75' },
+    { type: 'correctPrice', id: 3, index: 0, price: '750' });
+  for (const entry of entries.slice(0, 3)) book.append([entry]);
+  await book.ledger.drain();
+  book.config.iban = null;
+  for (const entry of entries.slice(3, 5)) book.append([entry]);
+  assert.throws(() => book.append([{ ...entries[6], id: 6, corrects: 1 }]), InvalidSale);
+  assert.equal(book.append(entries.slice(5, 7)), 6);
+  assert.equal(book.append(entries.slice(5, 7)), 6);
+  assert.throws(() => book.append([entries[7], { ...entries[8], method: 'qr' }]), InvalidSale);
+  assert.equal(book.count(), 7);
+  book.append(entries.slice(7));
+  await book.ledger.drain();
+  advance(minute);
+  await audit().scan(compare);
+  assert.deepEqual(book.history(0).entries, entries);
+  assert.equal(audit().review(), false);
+  assert.deepEqual(JSON.parse(audit().state().summary), {
+    at: at + minute, through: 9, net: 150075, accepted: 9, confirmed: 150075, changed: false
+  });
+  assert.deepEqual(alert(), []);
+});
+
 test('a genuine rejection is consistent with the signer but still notifies the owner', async t => {
   const { book, privateStore, advance, audit, compare, alert } = setup(t);
   book.append([purchase]);
