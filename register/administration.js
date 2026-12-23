@@ -1,7 +1,7 @@
 // The dashboard has its own capability set. No pairing, submission,
 // manual retry, transfer confirmation or signing operation is exposed here.
 import { phrases } from './browser/phrases.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Conflict, InvalidSale } from '../reporting/ledger.js';
 import { sellerInfo } from './settings.js';
 import { validCatalogue } from './records.js';
@@ -14,6 +14,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const exact = (obj, ...names) => obj && typeof obj === 'object' && !Array.isArray(obj) &&
   names.length === Object.keys(obj).length && names.every(k => Object.hasOwn(obj, k));
 const pageSize = 100;
+// Phone revisions include draft and settlement edits. Compare the actual
+// catalogue when those unrelated changes arrive during price editing.
+const catalogueTag = catalogue => createHash('sha256').update(JSON.stringify(catalogue)).digest('hex');
 
 export class Administration {
   constructor(store, audit) {
@@ -91,14 +94,19 @@ export class Administration {
   decide({ id, accept, count }) {
     const offer = this.proposal();
     requireInput(typeof accept === 'boolean');
-    check(offer && id === offer.id && count === this.store.count());
+    check(offer && id === offer.id);
     if (!accept) {
+      check(!offer.applying);
       this.put('proposal', null);
       this.log('proposal.declined');
       return {};
     }
+    check(count === this.store.count());
     if (offer.kind === 'prices') {
       check(same(this.store.book().catalogue, offer.before));
+      // The phone persists prices locally, then syncs through saveBook.
+      // Until then only the same phone can resume this exact approval.
+      if (!offer.applying) this.put('proposal', { ...offer, applying: true });
       return offer;
     }
     // A changed destination needs confirmation from the paired phone.
@@ -173,35 +181,61 @@ export class Administration {
         (input.sequence ? ' AND sequence=?' : '') + ' ORDER BY rowid DESC LIMIT ?',
       input.before, ...input.sequence ? [input.sequence] : [], pageSize);
     }
-    check(same(input?.version, this.version()));
+    if ((action === 'pending' || action === 'withdraw') && exact(input, 'id')) {
+      const offer = this.proposal();
+      check(offer && offer.id === input.id);
+      if (action === 'pending') return offer;
+      check(!offer.applying);
+      this.put('proposal', null);
+      this.log('proposal.withdrawn');
+      return {};
+    }
+    const version = this.version();
+    // Exports and archives require a complete snapshot. A proposal only
+    // depends on the paired register and the fields being edited.
+    if (action !== 'propose') check(same(input?.version, version));
     this.store.checkJournal();
+    if (action === 'fresh' && exact(input, 'version')) return { at: this.store.now() };
+    if (action === 'verify-backup' && exact(input, 'version', 'nonce')) {
+      const prepared = this.get('backup');
+      check(prepared && prepared.nonce === input.nonce && same(prepared.version, version));
+      if (!prepared.verified) {
+        this.put('backup', { ...prepared, verified: this.store.now() });
+        this.log('backup.verified');
+      }
+      return {};
+    }
     if (action === 'book' && exact(input, 'version')) {
       const { seller, iban, eic, unit } = config;
-      return { ...this.store.book(), seller, iban, eic, unit };
+      const book = this.store.book();
+      return { ...book, seller, iban, eic, unit, catalogueTag: catalogueTag(book.catalogue) };
     }
     if (action === 'history' && exact(input, 'version', 'after')) {
       const page = this.store.history(input.after);
-      const due = this.sql('SELECT due FROM sale WHERE sequence>? ORDER BY sequence LIMIT 40', input.after);
+      const due = this.sql('SELECT due FROM sale WHERE sequence>? ORDER BY sequence LIMIT ?', input.after, page.entries.length);
       return { ...page, results: page.results.map((result, index) => ({ ...result, due: due[index].due })) };
     }
     if (action === 'archive' && exact(input, 'version', 'after', 'nonce')) {
       const page = this.store.archive({ ...input.version, after: input.after, nonce: input.nonce });
       if (page.next === input.version.count) {
-        this.put('backup', { at: this.store.now(), version: input.version });
+        this.put('backup', { at: this.store.now(), nonce: input.nonce, version: input.version });
         this.log('backup.generated');
       }
       return page;
     }
     if (action === 'propose' && exact(input, 'version', 'kind', 'after')) {
       const { after, kind } = input;
-      check(!this.proposal());
+      const base = input.version;
+      check(!this.proposal() && base?.register === version.register && base.generation === version.generation);
       let before;
       if (kind === 'prices') {
         before = this.store.book().catalogue;
+        check(base.revision === version.revision || base.catalogueTag === catalogueTag(before));
         requireInput(validCatalogue(after) && after.nextItem >= before.nextItem);
         const ids = new Set(before.items.map(item => item.id));
         requireInput(after.items.every(item => item.id >= before.nextItem || ids.has(item.id)));
       } else {
+        check(base.settings === version.settings);
         before = { seller: config.seller, iban: config.iban };
         requireInput(kind === 'settings' && exact(after, 'seller', 'iban') && sellerInfo(after.seller) &&
           after.seller.ico === before.seller.ico && (after.iban === null ||
