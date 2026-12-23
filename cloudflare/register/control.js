@@ -119,27 +119,7 @@ export async function operate(action, data, { token, ask, info, save, request = 
     }
   }
   if (action === 'pause' || action === 'replace') {
-    info('Odesílání se pozastaví. Existující účtenky zůstanou v evidenci.');
-    const pause = { SALON_GATE: 'closed', SIGNER_REF: 'unconfigured' };
-    if (action === 'replace') {
-      info('Nejdřív dořešte neodeslané prodeje. Odpojte ztracený telefon v účtech Google i Access.');
-      await permission(ask, 'NOVY TELEFON');
-      // Remember the intent first. If the reply is lost on either side of
-      // the remote write, repeating the command uses the same generation.
-      const { replacing, ...original } = data;
-      const next = { ...original, generation: data.generation + 1 };
-      validateKit(next, stage);
-      if (!replacing) await save({ ...original, replacing: true });
-      pause.PHONE_GENERATION = String(next.generation);
-      pause[phoneMarker(next.generation)] = 'replaced';
-      await change(pause, next);
-      await save(next);
-    } else {
-      await permission(ask, 'POZASTAVIT');
-      await change(pause);
-    }
-    info('Ověřte na telefonu pozastavení. Obnovte chráněnou kopii nastavení.');
-    return;
+    return pauseRegister(action, data, { ask, info, save, change });
   }
   await checkLogin(site, request);
   await release.guard(api, account, true);
@@ -149,6 +129,46 @@ export async function operate(action, data, { token, ask, info, save, request = 
     return;
   }
 
+  const { values, keys, channel } = await prepareActivation(data, bindings,
+    { ask, info, getCertificate, now, preferences });
+  await recheck();
+  await release.guard(api, account, true);
+  await verifySigner(data, account, deploy.signerSecrets);
+  ensure(validPeriod(stage, now()) && channel.usable(), cancelled);
+  // Only consented, validated signer fields go to the private target.
+  // Until both releases match, the new pairing cannot submit a sale.
+  await deploy.signerSecrets(account, keys);
+  await change(values);
+  info('Ověřte stav v telefonu po novém otevření. Potvrzení tržby zkontrolujte i v DIS+.');
+}
+
+async function pauseRegister(action, data, { ask, info, save, change }) {
+  const { stage } = data;
+  info('Odesílání se pozastaví. Existující účtenky zůstanou v evidenci.');
+  const pause = { SALON_GATE: 'closed', SIGNER_REF: 'unconfigured' };
+  if (action === 'replace') {
+    info('Nejdřív dořešte neodeslané prodeje. Odpojte ztracený telefon v účtech Google i Access.');
+    await permission(ask, 'NOVY TELEFON');
+    // Remember the intent first. If the reply is lost on either side of
+    // the remote write, repeating the command uses the same generation.
+    const { replacing, ...original } = data;
+    const next = { ...original, generation: data.generation + 1 };
+    validateKit(next, stage);
+    if (!replacing) await save({ ...original, replacing: true });
+    pause.PHONE_GENERATION = String(next.generation);
+    pause[phoneMarker(next.generation)] = 'replaced';
+    await change(pause, next);
+    await save(next);
+  } else {
+    await permission(ask, 'POZASTAVIT');
+    await change(pause);
+  }
+  info('Ověřte na telefonu pozastavení. Obnovte chráněnou kopii nastavení.');
+}
+
+// Collect consent and validate the certificate before updating either Worker.
+async function prepareActivation(data, bindings, { ask, info, getCertificate, now, preferences }) {
+  const { stage } = data;
   ensure(validPeriod(stage, now()), 'Mimo období této pokladny. Zkontrolujte verzi a čas v Praze.');
   info('Připravte samostatný pokladní certifikát. Před pokračováním musí vlastnice souhlasit.');
   const { values, signer, channel } = await getCertificate(data, bindings, ask);
@@ -174,13 +194,5 @@ export async function operate(action, data, { token, ask, info, save, request = 
   await permission(ask, stage === 'live' ? 'SPUSTIT EET' : 'SPUSTIT ZKOUSKU');
   ensure(validPeriod(stage, now()) && channel.usable(), cancelled);
   await channel.ready();
-  await recheck();
-  await release.guard(api, account, true);
-  await verifySigner(data, account, deploy.signerSecrets);
-  ensure(validPeriod(stage, now()) && channel.usable(), cancelled);
-  // Only consented, validated signer fields go to the private target.
-  // Until both releases match, the new pairing cannot submit a sale.
-  await deploy.signerSecrets(account, keys);
-  await change(values);
-  info('Ověřte stav v telefonu po novém otevření. Potvrzení tržby zkontrolujte i v DIS+.');
+  return { values, keys, channel };
 }

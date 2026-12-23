@@ -30,7 +30,7 @@ export function assetsFor(playground = false, { cloud = false, register = null }
   }
   if (register) {
     const file = (source, name) => readFileSync(new URL('../' + source + '/' + name, import.meta.url));
-    for (const name of ['mode.js', 'connection.js', 'report.js', 'diagnostics.js', 'recover-payment.js']) {
+    for (const name of ['mode.js', 'connection.js', 'report.js', 'operations.js', 'diagnostics.js', 'recover-payment.js']) {
       assets.set('/' + name, file('register/browser', name));
     }
     assets.set('/checks.js', file('playground', 'checks.js'));
