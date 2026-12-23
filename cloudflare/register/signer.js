@@ -38,6 +38,10 @@ export class FiscalService extends WorkerEntrypoint {
 }
 
 export class SigningOffice extends DurableObject {
+  #sending = new Set();
+  #processing = false;
+  #renewAfter = 0;
+
   constructor(ctx, env) {
     super(ctx, env);
     if (!env.SIGNER_GATE || env.SIGNER_GATE === 'unconfigured') return;
@@ -75,39 +79,48 @@ export class SigningOffice extends DurableObject {
   }
 
   async #schedule(replace = false) {
+    if (this.#processing || (!this.owner.automatic && this.env.ALERT_URL === 'off')) return;
     const before = await this.ctx.storage.getAlarm();
     const now = Date.now();
     const { state } = this.store.read();
-    if (!this.owner.automatic && this.env.ALERT_URL === 'off') return;
     const running = this.owner.automatic && !['uncertain', 'review'].includes(state.phase);
     const when = Math.max(now + 1000, Math.min(this.alerts.next() ?? Infinity,
-      running ? state.due : Infinity, now + day / 2));
+      running ? Math.max(this.#renewAfter, state.due) : Infinity, now + day / 2));
     if (replace || before === null || before > when) await this.#arm(when);
+  }
+
+  async #activate() {
+    const { cert, key } = material(this.env);
+    const { pair } = this.store.candidate({ cert, key });
+    const channel = this.#channel(pair);
+    await channel.ready();
+    // Concurrent first opens may have finished during list retrieval.
+    if (this.store.active()) return;
+    this.ctx.storage.transactionSync(() => {
+      this.store.initialize({ cert, key });
+      this.alerts.activate();
+    });
+    this.active = { cert: pair.cert, channel };
   }
 
   async readiness(ref) {
     this.#allow(ref);
-    // Installing the private half alone cannot start unattended work.
-    if (!this.store.active()) {
-      const { cert, key } = material(this.env);
-      this.ctx.storage.transactionSync(() => {
-        this.store.initialize({ cert, key });
-        this.alerts.record('enabled');
-      });
-    }
     let channel;
     try {
+      // Installing the private half alone cannot start unattended work.
+      if (!this.store.active()) await this.#activate();
       channel = this.#current();
       if (!channel.usable()) throw new Revoked();
       await channel.ready();
       return { condition: 'ready', ...this.#status(channel) };
     } catch (error) {
+      if (!this.store.active()) return unavailable();
       if (!channel || error instanceof Revoked) {
         this.alerts.record('certificate');
-        return unavailable();
+        return { ...unavailable(), renewal: 'review', alerts: this.alerts.status(), review: this.store.review() };
       }
       return { condition: 'connection', ...this.#status(channel) };
-    } finally { await this.#schedule(); }
+    } finally { if (this.store.active()) await this.#schedule(); }
   }
 
   async submit(ref, sale, attempt) {
@@ -116,9 +129,12 @@ export class SigningOffice extends DurableObject {
     try {
       const previous = this.store.claim(sale, attempt, Date.now());
       if (previous) return previous;
+      if (this.#sending.has(sale.sequence)) return { status: 'retry' };
+      this.#sending.add(sale.sequence);
       let result;
       try { result = await this.#current().send(sale, attempt); }
       catch { return { status: 'retry' }; }
+      finally { this.#sending.delete(sale.sequence); }
       if (result.status !== 'accepted') return result;
       return this.store.confirm(sale, result);
     } catch (error) {
@@ -144,30 +160,45 @@ export class SigningOffice extends DurableObject {
     return true;
   }
 
-  async alarm() {
-    if (!this.owner || !validPeriod(stage, Date.now()) || !this.store.active()) return;
-    if (!this.owner.automatic && this.env.ALERT_URL === 'off') return;
-    // Keep a wakeup even if execution stops during external I/O.
-    await this.#arm(Date.now() + 300000);
+  async #rotate() {
+    if (Date.now() < this.#renewAfter) return;
     try {
-      const { automatic } = this.owner;
       await renew(this.store.read().state, {
-        stage, automatic, now: Date.now,
+        stage, automatic: this.owner.automatic, now: Date.now,
         save: async state => {
           this.store.save(state);
           await this.ctx.storage.sync();
         },
         validate: pair => this.#channel(pair).ready()
       });
-      const notice = renewalNotice(this.store.read().state, Date.now(), automatic);
+      const notice = renewalNotice(this.store.read().state, Date.now(), this.owner.automatic);
       if (notice) this.alerts.record(notice);
+    } catch {
+      // A failure in certificate maintenance must not starve notifications.
+      this.#renewAfter = Date.now() + 300000;
+      this.alerts.record('renewal');
+    }
+  }
+
+  async alarm() {
+    if (!this.owner || !validPeriod(stage, Date.now()) || !this.store.active() || this.#processing) return;
+    if (!this.owner.automatic && this.env.ALERT_URL === 'off') return;
+    this.#processing = true;
+    try {
+      // Keep a wakeup even if execution stops during external I/O.
+      await this.#arm(Date.now() + 300000);
+      await this.#rotate();
       try {
         const channel = this.#current();
-        if (channel.expires < channel.certificateExpiry && channel.expires - Date.now() <= 30 * day) {
+        if (!channel.usable()) this.alerts.record('certificate');
+        else if (channel.expires < channel.certificateExpiry && channel.expires - Date.now() <= 30 * day) {
           this.alerts.record('expiry');
         }
       } catch { this.alerts.record('certificate'); }
       await this.alerts.send();
-    } finally { await this.#schedule(true); }
+    } finally {
+      this.#processing = false;
+      await this.#schedule(true);
+    }
   }
 }

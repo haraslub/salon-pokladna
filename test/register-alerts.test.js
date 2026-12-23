@@ -11,7 +11,7 @@ function setup(t, transmission, stage = 'live') {
   t.after(() => db.close());
   let at = 0;
   const sql = (query, ...values) => db.prepare(query).all(...values);
-  const open = () => notifications(sql, stage, endpoint, () => at, transmission);
+  const open = (destination = endpoint) => notifications(sql, stage, destination, () => at, transmission);
   return { sql, open, advance: interval => { at += interval; } };
 }
 
@@ -82,4 +82,41 @@ test('notification delivery is retried after failure, survives restart and limit
   await open().send();
   assert.equal(attempts, 4);
   assert.equal(queue.next(), null);
+});
+
+test('recipient changes start with a clean delivery test and never forward an older queue', async t => {
+  const sent = [];
+  const other = 'https://other.example.invalid/private';
+  const { open, advance, sql } = setup(t, async (url, opts) => {
+    if (url === endpoint && opts.body.includes('backup')) throw new Error();
+    sent.push([url === other ? 'new' : 'old', JSON.parse(opts.body).text]);
+    return new Response(null, { status: 204 });
+  });
+  const first = open();
+  first.activate();
+  await first.send();
+  first.record('certificate');
+  await first.send();
+  first.record('backup');
+  await first.send();
+  assert.equal(open().status(), 'retry');
+  const next = open(other);
+  next.activate();
+  assert.equal(next.status(), 'waiting');
+  await next.send();
+  assert.equal(next.status(), 'sent');
+  next.record('certificate');
+  await next.send();
+  advance(hour);
+  await open(other).send();
+  assert.deepEqual(sent.map(([who]) => who), ['old', 'old', 'new', 'new']);
+  assert.match(sent[2][1], /notifications are enabled/);
+  assert.match(sent[3][1], /Reporting is unavailable/);
+  next.record('backup');
+  open('off').activate();
+  open(other).activate();
+  await open(other).send();
+  await open(other).send();
+  assert.equal(sent.length, 5);
+  assert.ok(!JSON.stringify(sql('SELECT * FROM notification_target')).includes(other));
 });

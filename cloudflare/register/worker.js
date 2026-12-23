@@ -43,13 +43,13 @@ export class SalonRegister extends DurableObject {
     if (!validPeriod(stage, Date.now())) return 'period';
     try {
       const { condition, expires, renewal, alerts, review } = await this.env.FISCAL.readiness(config.reference);
-      if (!Number.isSafeInteger(expires) || expires <= Date.now()) return 'certificate';
+      channel.expires = Number.isSafeInteger(expires) && expires > Date.now() ? expires : 0;
       if (details) {
         if (review === true) details.review = true;
         if (['review', 'manual', 'automatic', 'working'].includes(renewal)) details.renewal = renewal;
         if (['retry', 'waiting', 'sent', 'off'].includes(alerts)) details.alerts = alerts;
       }
-      channel.expires = expires;
+      if (!channel.expires) return 'certificate';
       return condition === 'ready' || condition === 'connection' ? condition : 'certificate';
     } catch { return 'connection'; }
   }

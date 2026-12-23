@@ -52,23 +52,25 @@ export function custody(sql, owner, key) {
     const sealed = box.seal('renewal', { seed, state });
     sql('INSERT OR REPLACE INTO custody VALUES(1,?)', sealed);
   }
+  // Select without writing. The signer validates this exact pair, including
+  // a replacement key for the same certificate, before activating it.
+  function candidate(pair) {
+    const current = read();
+    if (!current) return idle(pair);
+    if (current.state.pair.cert === pair.cert) return { ...current.state, pair };
+    if (current.seed === digest(pair.cert)) return current.state;
+    required(expiry(pair) > expiry(current.state.pair));
+    return idle(pair);
+  }
   return {
-    read, review,
+    read, review, candidate,
     active() {
       return sql('SELECT reference FROM activation WHERE id=1')[0]?.reference === owner.reference;
     },
     // Returning after a pause with the same bootstrap must never replace
     // an automatically renewed certificate with an older one.
     initialize(pair) {
-      const current = read();
-      const seed = digest(pair.cert);
-      if (current?.seed !== seed) {
-        if (current?.state.pair.cert === pair.cert) write(seed, current.state);
-        else {
-          if (current) required(expiry(pair) > expiry(current.state.pair));
-          write(seed, idle(pair));
-        }
-      }
+      write(digest(pair.cert), candidate(pair));
       sql('INSERT OR REPLACE INTO activation VALUES(1,?)', owner.reference);
     },
     save(state) {

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 // Deliberately fixed messages. No arbitrary text from a phone, certificate
 // authority, exception, transaction or Access identity reaches the webhook.
 const messages = Object.freeze({
@@ -23,11 +25,30 @@ export function alertDestination(value) {
 }
 
 const hour = 3600000;
+const schema = 'CREATE TABLE IF NOT EXISTS notification (code TEXT PRIMARY KEY, due INTEGER, failures INTEGER NOT NULL, quiet INTEGER NOT NULL)';
+
+// Run only with an approved activation, inside the signer's transaction.
+// Retry and quiet windows belong to the recipient who agreed to them.
+function selectRecipient(sql, url) {
+  const digest = createHash('sha256').update(url).digest('hex');
+  sql(schema);
+  sql('CREATE TABLE IF NOT EXISTS notification_target (id INTEGER PRIMARY KEY CHECK(id=1), digest TEXT NOT NULL)');
+  if (sql('SELECT digest FROM notification_target WHERE id=1')[0]?.digest === digest) return;
+  sql('DELETE FROM notification');
+  sql('INSERT OR REPLACE INTO notification_target VALUES(1,?)', digest);
+}
+
 export function notifications(sql, stage, url, now = Date.now, request = fetch) {
-  if (url === 'off') return { record() {}, next: () => null, status: () => 'off', async send() {} };
+  if (url === 'off') return {
+    activate: () => selectRecipient(sql, url), record() {}, next: () => null, status: () => 'off', async send() {}
+  };
   if (!alertDestination(url)) throw new Error('Invalid notification destination');
-  sql('CREATE TABLE IF NOT EXISTS notification (code TEXT PRIMARY KEY, due INTEGER, failures INTEGER NOT NULL, quiet INTEGER NOT NULL)');
+  sql(schema);
   return {
+    activate() {
+      selectRecipient(sql, url);
+      this.record('enabled');
+    },
     record(code) {
       if (!isAlert(code)) return;
       const at = now();

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID, verify, X509Certificate } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { synthetic } from '../../scripts/register-test/simulator.js';
-import { activation } from '../../register/settings.js';
-import { closedSigner } from '../../register/signing.js';
+import { activation, settings, targets } from '../../register/settings.js';
+import { closedSigner, signerValues } from '../../register/signing.js';
 import { sandbox, simulated } from './sandbox.js';
 
 const fixture = synthetic(simulated.live, { renewal: true });
@@ -65,7 +65,19 @@ async function until(done, seconds = 22) {
 }
 try {
   assert.ok(!env.CERTIFICATE && !env.SIGNING_KEY && !env.VAULT_KEY && !env.ALERT_URL);
-  const opened = await call('open', { join: true });
+  const active = { ...test.privateEnv };
+  const invalid = signerValues(settings('live', env), active.VAULT_KEY,
+    { ...active, SIGNING_KEY: fixture.renewedKey }, { automatic: true, alert });
+  const pair = async signer => {
+    const values = { ...env, SIGNER_REF: signer.SIGNER_GATE };
+    await test.change({ SIGNER_REF: values.SIGNER_REF, SALON_GATE: activation(values) }, signer);
+  };
+  // A mismatched initial pair must not poison future attempts to activate
+  // the same certificate with its correct key, or start a renewal.
+  await pair(invalid);
+  assert.equal((await call('open', { join: true })).condition, 'certificate');
+  await pair(active);
+  const opened = await call('open', { join: false });
   assert.equal(opened.condition, 'ready');
   assert.equal(opened.renewal, 'automatic');
   assert.equal(opened.expires, Date.parse(original.validTo));
@@ -86,7 +98,6 @@ try {
   assert.match(messages[0], /^Salon · Administrator notifications are enabled/);
   const after = await call('readiness', { register });
   assert.ok(after.expires > opened.expires);
-  const active = { ...test.privateEnv };
   await test.change({ SALON_GATE: 'closed' }, closedSigner());
   assert.equal((await call('open', { join: false })).condition, 'closed');
   await test.change({ SALON_GATE: activation(env) });
@@ -124,5 +135,25 @@ try {
   assert.equal(health.alerts, 'sent');
   assert.ok(!Object.hasOwn(health.checked, 'net'));
   assert.equal(messages.length, 3);
+  // Exercise the private RPC itself. Even if a register retry overlaps
+  // another request, only one authority call may be in flight per receipt.
+  const ns = await test.mf.getDurableObjectNamespace('KEYSTORE', targets.live.signer);
+  const office = ns.get(ns.idFromName('signer'));
+  const saleAt = now();
+  const fourth = { register, sequence: 4, kind: 'sale', parent: null, cents: 80000, at: saleAt };
+  const attempt = first => office.submit(env.SIGNER_REF, fourth, { sent: saleAt, id: randomUUID(), first, check: false });
+  const total = service.requests.length;
+  const gate = Promise.withResolvers();
+  service.plans.push({ hold: gate.promise });
+  const pending = attempt(true);
+  try {
+    await until(() => service.requests.length > total, 4);
+    assert.equal(service.requests.length, total + 1);
+    assert.equal((await attempt(false)).status, 'retry');
+  } finally { gate.resolve(); }
+  const answer = await pending;
+  assert.equal(answer.status, 'accepted');
+  assert.equal((await attempt(false)).pok, answer.pok);
+  assert.equal(service.requests.length, total + 1);
   console.log('Isolated signer · unattended renewal, durable switch, restart, delivery and original confirmation passed.');
 } finally { await test.close(); }
