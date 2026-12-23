@@ -80,7 +80,7 @@ test('cash then QR, original prices, one cream back, reversal of remainder and l
   const pdf = await page.pdf();
   expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
   await page.emulateMedia({ media: 'screen' });
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Vrátit část');
   await tap(/1 × 250.*Krém/);
   await sum('−250');
@@ -88,7 +88,7 @@ test('cash then QR, original prices, one cream back, reversal of remainder and l
   await tap('Účtenky');
   await sum('1 850');
   await tap(/Prodej č. 2/);
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Stornovat zbytek');
   await sum('−1 050');
   await tap('Potvrdit storno');
@@ -145,7 +145,7 @@ test('category choices, custom amount, additional methods and part of one servic
   await tap('Potvrdit prodej');
   await tap('Účtenky');
   await tap(/Prodej č. 1.*Převodem/);
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Vrátit část');
   await tap('Jiná částka · Masáž obličeje');
   await fill('Kolik Kč vrátit?', '350,01');

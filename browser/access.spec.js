@@ -58,7 +58,7 @@ test('200% text keeps checkout, corrections, training and the price list in boun
   await fits(page);
   await tap('Účtenka č. 1');
   await fits(page);
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Vrátit část');
   await fits(page);
   await tap(/250.*Krém/);
@@ -166,7 +166,7 @@ test('axe checks critical screens, including errors and pending recovery', async
   await audit();
   await tap('Účtenka č. 1');
   await audit();
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Vrátit část');
   await audit();
   await tap('Účtenky');

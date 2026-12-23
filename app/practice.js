@@ -114,7 +114,7 @@ function guide({ go }) {
       h('section', { class: 'stack' },
         heading('Když se spletete'),
         h('p', {}, 'Před potvrzením zvolte ', label('Upravit prodej'), '.'),
-        h('p', {}, 'Po uložení otevřete ', label('Účtenky'), ' a vyberte prodej. Zvolte ', label('Opravit nebo zrušit'), '.'))),
+        h('p', {}, 'Po uložení otevřete ', label('Účtenky'), ' a vyberte prodej. Zvolte ', label('Další'), '.'))),
     button('Vyzkoušet prodej', () => go('sale'), 'primary'),
     button([icon('print'), 'Vytisknout návod'], () => window.print())
   ];

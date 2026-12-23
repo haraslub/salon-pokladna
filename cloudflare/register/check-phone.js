@@ -183,7 +183,7 @@ async function printReceipt(number, ...expected) {
     for (const field of required) assert.ok(compact(text).includes(compact(field)), 'Missing ticket field ' + field);
     assert.equal(compact(text).includes('ZKOUŠKA·NEPLATNÉ'), !live);
     for (const field of ['Opravit cenu', 'Sdílet účtenku', 'Vytisknout', 'Uloženo', 'Účtenky', 'CZ369999',
-      'example.invalid', 'Přijetí ověřeno ručně', 'Opravit kontrolu', confirmed, ...service.results.values()]) {
+      'example.invalid', 'Přijetí ověřeno ručně', 'Kontrola', 'Další', confirmed, ...service.results.values()]) {
       assert.ok(!compact(text).includes(compact(field)), 'An internal control or private detail was printed');
     }
   };
@@ -375,7 +375,10 @@ async function journey() {
   await tap('Kontrola převodu');
   await inspect('bank');
   await tap('Ano, přišly');
+  await tap('Další');
+  await tap('Kontrola');
   await visible('Přijetí ověřeno ručně');
+  await tap('Zpět');
   await printReceipt(2, 'Ošetření', 'Krém', '1 300 Kč', 'QR platba', 'Převod ověřte v bance.');
   assert.equal(service.requests.length, 2);
   await tap('Účtenky');

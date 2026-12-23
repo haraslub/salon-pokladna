@@ -78,7 +78,7 @@ function guide({ go, route }) {
         step('3. Vyzkoušejte prodej', 'Vyberte způsob platby. Nepřijímejte peníze. Klepněte na „Potvrdit zkoušku“.'),
       live && profile.iban && step('Přišly peníze?', '„EET potvrzeno“ znamená, že úřad prodej přijal. Příchozí platbu ověřte ve své bance.'),
       live && step('Zákaznice chce účtenku', 'Otevřete účtenku. Zvolte „Sdílet účtenku“ a ověřte příjemce. Na papír zvolte „Vytisknout“.'),
-      step('Když se spletete', 'V části „Účtenky“ vyberte prodej. Zvolte „Opravit nebo zrušit“.'),
+      step('Když se spletete', 'V části „Účtenky“ vyberte prodej. Zvolte „Další“.'),
       notice('Když EET čeká, prodej neopakujte. Připojte telefon k internetu a otevřete Salon. ' +
         'Když čeká dál, zavolejte podpoře. Dole klepněte na „Pomoc“.', 'attention')),
     button('Zpět k prodeji', () => go('sale'), 'primary'),

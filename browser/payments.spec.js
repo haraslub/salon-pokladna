@@ -88,8 +88,9 @@ test('a discounted QR code survives reload, one confirmation and a separate manu
     await expect(button(/Převody ke kontrole/)).toHaveCount(0);
     await sum('1 259,50');
     await tap(/Prodej č. 1/);
+    await tap('Další');
+    await tap('Kontrola');
     await expect(page.getByText('Přijetí ověřeno ručně')).toBeVisible();
-    await tap('Opravit kontrolu');
     await tap('Vrátit ke kontrole');
     await tap('Účtenky');
     await expect(button('Převody ke kontrole · 1')).toBeVisible();
@@ -126,6 +127,48 @@ test('a discounted QR code survives reload, one confirmation and a separate manu
       expect(payload).not.toContain(iban);
       expect(payload).not.toContain(fictional);
     }
+  });
+});
+
+test('manual transfer notes stay inside the check, including after a reversal', async ({ page }) => {
+  await phone(page, async ({ tap, button, heading }, access) => {
+    await tap(/Ošetření/);
+    await tap('QR platba');
+    await tap('Zpět ke kontrole');
+    await tap('Potvrdit prodej');
+    await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeVisible();
+    await tap('Účtenka č. 1');
+    await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeHidden();
+    await expect(button('Kontrola')).toBeHidden();
+    await tap('Další');
+    await tap('Kontrola');
+    await tap('Bez převodu');
+    await heading('Účtenka č. 1');
+    const reminder = page.getByText(/Pokud prodej neproběhl/);
+    await expect(page.getByText('Bez převodu')).toBeHidden();
+    await expect(reminder).toBeHidden();
+    await tap('Další');
+    await tap('Kontrola');
+    await expect(page.getByText('Bez převodu')).toBeVisible();
+    await expect(reminder).toBeVisible();
+    await expect(page.getByText('Poslední kontrola').locator('..')).toContainText(/· \d+:\d{2}/);
+    await fits(page);
+    expect(access.accepted).toHaveLength(1);
+    await tap('Zpět');
+    await tap('Další');
+    await tap('Stornovat prodej');
+    await tap('Potvrdit storno');
+    await tap('Účtenka č. 2');
+    await tap('Další');
+    await expect(button('Vrátit část')).toHaveCount(0);
+    await tap('Kontrola');
+    await heading('Peníze odešly?');
+    await tap('Zpět');
+    await tap('Původní prodej č. 1');
+    await tap('Další');
+    await expect(button('Stornovat prodej')).toHaveCount(0);
+    await tap('Kontrola');
+    await expect(page.getByText('Bez převodu')).toBeVisible();
   });
 });
 

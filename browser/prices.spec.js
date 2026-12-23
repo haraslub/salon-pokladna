@@ -30,7 +30,7 @@ test('type a service and price with Enter, discount just that line, keep the lis
   await tap('Účtenka č. 1');
   await expect(page.locator('.ticket')).toContainText('Masáž rukou');
   await expect(page.locator('.ticket')).toContainText('Sleva 50,50 Kč');
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Vrátit část');
   await tap(/299,50.*Masáž rukou/);
   await tap('Potvrdit vrácení');
@@ -62,7 +62,7 @@ test('identical product names have distinct spoken quantity and refund controls'
   await tap('Hotově');
   await tap('Potvrdit prodej');
   await tap('Účtenka č. 1');
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Vrátit část');
   await distinct('Jiná částka');
 });
@@ -137,7 +137,7 @@ test('fix a price from a receipt, review it and save both sides without editing 
   await tap('Hotově');
   await tap('Potvrdit prodej');
   await tap('Účtenka č. 1');
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Opravit cenu');
   await fill('Správná cena v Kč', '900');
   await tap('Zkontrolovat opravu');

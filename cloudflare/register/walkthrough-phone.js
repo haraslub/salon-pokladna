@@ -50,14 +50,14 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
   }
   await tap('Účtenky');
   await tap(/Prodej č\. 3\b/);
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Stornovat prodej');
   await visible('−150 Kč');
   await tap('Potvrdit storno');
   await check(5);
   await tap('Účtenky');
   await tap(/Prodej č\. 2\b/);
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Vrátit část');
   await tap('Jiná částka · Krém');
   await price(50);

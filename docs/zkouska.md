@@ -38,11 +38,11 @@ Choose **QR platba** (QR payment). In practice mode you can confirm a simulated 
 
 **Přijetí neověřeno** means you still need to check the bank. An EET acknowledgement tells you nothing about whether the funds arrived.
 
-Open **Účtenky → Převody ke kontrole** (receipts → transfers to check). This list includes earlier days. Select a transfer to practise confirming receipt or choose **Nechat na později** (leave for later). Use **Bez převodu** (no transfer) when no funds moved. This keeps the sale. To change the decision, open the receipt and tap **Opravit kontrolu** (correct the check).
+Open **Účtenky → Převody ke kontrole** (receipts → transfers to check). This list includes earlier days. Select a transfer to practise confirming receipt or choose **Nechat na později** (leave for later). Use **Bez převodu** (no transfer) when no funds moved. This keeps the sale. To change the decision, open the receipt and choose **Další → Kontrola** (more → transfer check).
 
 ## Correct a mistake
 
-Before confirming, tap **Upravit prodej** (edit sale). After confirmation, open **Účtenky**, select the receipt and choose **Opravit nebo zrušit** (correct or cancel).
+Before confirming, tap **Upravit prodej** (edit sale). After confirmation, open **Účtenky**, select the receipt and choose **Další** (more).
 
 - For an incorrect price, choose **Opravit cenu** (correct price). Enter the correct unit price, tap **Zkontrolovat opravu** (review correction) and check the amounts. Tap **Potvrdit opravu** (confirm correction). Changing 900 Kč to 800 Kč leaves three linked records. The original 900 Kč, a reversal of −900 Kč and the corrected 800 Kč add up to **800 Kč**.
 - For a partial return or refund, choose **Vrátit část** (return part). Apply each adjustment once. Salon records the change. You handle any refund separately.

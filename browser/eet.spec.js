@@ -60,7 +60,7 @@ test('only signed-channel outcomes count, no customer text goes to the test API'
     await tap('Účtenky');
     expect(db.sql('SELECT * FROM attempt')).toHaveLength(1);
     await tap(/Prodej č. 1/);
-    await tap('Opravit nebo zrušit');
+    await tap('Další');
     await tap('Stornovat prodej');
     await tap('Potvrdit storno');
     await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeVisible();
@@ -109,6 +109,11 @@ test('rejection stays separate from a saved exercise, warning does not resubmit 
     await tap('Účtenky');
     await expect(page.getByText(/potřebuje kontrolu/)).toBeVisible();
     await expect(page.locator('.history-item')).toHaveCount(2);
+    for (const [id, message] of [[1, /Test EET se nezdařil/], [2, /Test EET přijat s upozorněním/]]) {
+      await tap(new RegExp('Prodej č. ' + id));
+      await expect(page.getByText(message)).toBeVisible();
+      await tap('Zpět na účtenky');
+    }
     expect(db.sql('SELECT * FROM attempt')).toHaveLength(2);
     const result = await new AxeBuilder({ page }).analyze();
     expect(result.violations.map(v => v.id)).toEqual([]);
@@ -224,7 +229,8 @@ test('a dropped first sale and immediate correction reconcile as three linked re
     await tap('Potvrdit prodej');
     await expect(page.getByText(/Test EET čeká/)).toBeVisible();
     await tap('Účtenka č. 1');
-    await tap('Opravit nebo zrušit');
+    await expect(page.getByText(/Test EET čeká/)).toBeVisible();
+    await tap('Další');
     await tap('Opravit cenu');
     await page.locator('#price').fill('800');
     await tap('Zkontrolovat opravu');

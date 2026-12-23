@@ -56,12 +56,14 @@ function description(id) {
 function updateStatus(node) {
   const id = Number(node.dataset.reportId);
   const [message, style] = description(id);
+  node.hidden = node.hasAttribute('data-alerts-only') && style === 'positive';
   if (node.textContent !== message) node.textContent = message;
   node.className = 'notice ' + style;
 }
 
-function status(id) {
+function status(id, { alertsOnly = false } = {}) {
   const node = span('');
+  if (alertsOnly) node.dataset.alertsOnly = '';
   node.dataset.reportId = id;
   updateStatus(node);
   return node;

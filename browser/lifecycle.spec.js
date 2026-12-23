@@ -160,7 +160,7 @@ test('the Prague day changes while a phone with an open overview is put away', a
   await sum('0');
   await tap('Starší účtenky');
   await tap(/Prodej č. 1/);
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Stornovat prodej');
   await tap('Potvrdit storno');
   await tap('Účtenky');

@@ -72,7 +72,7 @@ For one operator, you need a Linux computer with Node.js as above, `/usr/bin/pyt
 | --- | --- |
 | Set prices and favourites | **Nastavení → Ceník** (settings → price list). Use **Jiná částka** for a one-off price. |
 | Make text larger | **Nastavení → Větší písmo**. The choice survives a restart. |
-| Share, print or correct a receipt | Open **Účtenky** and select a sale. **Opravit nebo zrušit** starts a correction or reversal. Handle any money separately. |
+| Share, print or correct a receipt | Open **Účtenky** and select a sale. Open **Další** for corrections and reversals. For transfers, **Další → Kontrola** opens the manual check. Handle any money separately. |
 | Check transfers or export records | [QR payments and Excel or CSV exports](docs/payments.md). After the first sale, open **Nastavení → Správa → Export pro účetní**. |
 | Change phones | [Back up practice or trial data](docs/recovery.md) before clearing any browser data. The [dedicated register](docs/register.md#backup-and-recovery) has its own recovery procedure. |
 | Get help | In the trial, save **Telefon na podporu** under **Nastavení → Správa**. Use **Pomoc** to call or [preview a support report](docs/support.md). |

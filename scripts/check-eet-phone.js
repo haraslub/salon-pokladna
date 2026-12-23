@@ -42,7 +42,7 @@ try {
   await confirmed();
   console.log('Mobile sale saved, confirmed by the official Playground.');
   await tap('Účtenka č. 1');
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Stornovat prodej');
   await tap('Potvrdit storno');
   await confirmed();
