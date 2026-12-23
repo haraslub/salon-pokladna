@@ -3,8 +3,9 @@ import { stage } from './release.js';
 import { change } from './model.js';
 import { failedWrites } from './retry.js';
 import { live, init, prepare, refresh, valid, installButton, profile, post } from './connection.js';
-import { reportLabel, status, checkNewEntries, summary, reconnect, sync, guard, help, resume, evidence,
-  unavailable, paint, flush, backup, localNotice, paymentReview } from './report.js';
+import { checkNewEntries, guard, unavailable, paymentReview } from './checkout.js';
+import { reportLabel, status, summary, reconnect, sync, help, resume, evidence,
+  paint, flush, backup, localNotice } from './report.js';
 import { awaitingTransfers, checkTransfer, paymentStatus, transferList } from './checks.js';
 import { receivingAccount, paymentGrid } from './qr-tools.js';
 import { money, total } from './money.js';

@@ -3,8 +3,9 @@ import { helpOptions } from './assistance.js';
 import { stage } from './release.js';
 import { MAX_ARCHIVE_BYTES } from './evidence.js';
 import { trial } from './mode.js';
-import { adoptAcceptance, adoptHold, answers, catalogue, live, post, profile, readiness, remember, rememberBook } from './connection.js';
-import { InputError, MAX_RECEIPT, day, money, total } from './money.js';
+import { adoptAcceptance, adoptHold, answers, catalogue, live, post, profile, remember, rememberBook } from './connection.js';
+import { day, money } from './money.js';
+import { unavailable, updatePayments } from './checkout.js';
 import { signedAmount } from './model.js';
 import { download } from './download.js';
 import { diagnostics, trace } from './diagnostics.js';
@@ -24,7 +25,6 @@ let bookError = false;
 let failedUploads = 0;
 let reportedUpload = false;
 const helpViews = new WeakMap();
-const paymentViews = new WeakMap();
 const hour = 3600000;
 const waiting = entry => answers.get(entry.id)?.status !== 'accepted';
 const copied = entry => answers.get(entry.id)?.sequence === entry.id;
@@ -38,71 +38,6 @@ const canRetry = () => canUpload() && current.entries.some(entry =>
   ['retry', 'waiting'].includes(answers.get(entry.id)?.status));
 const attention = entry => stopped(entry) ||
   (waiting(entry) && Date.now() >= entry.createdAt + 24 * hour);
-
-export function unavailable() {
-  if (profile.condition === 'closed') return 'Pokladna je pozastavená. Zavolejte podpoře.';
-  if (profile.condition === 'review') return 'Záznamy nesouhlasí. Prodej neopakujte. Zavolejte podpoře.';
-  if (!validPeriod(stage, Date.now()) || profile.condition === 'period') {
-    return live ? 'Prodej zatím není povolený.' : 'Zkouška skončila. Tady už neprodávejte.';
-  }
-  if (profile.condition === 'certificate' || profile.expires <= Date.now()) {
-    return 'Pokladnu je potřeba obnovit. Zavolejte podpoře.';
-  }
-  return '';
-}
-
-// Keep the amount and the way back visible. Withdrawing the instructions
-// and the button together also covers a pause while a review is open.
-function checkPayment(node) {
-  const issue = unavailable();
-  if (!issue) return;
-  delete node.dataset.paymentReview;
-  node.style.visibility = '';
-  node.setAttribute('role', 'alert');
-  node.replaceChildren(notice(issue, 'danger'), text('Peníze nevybírejte ani nevracejte. Pokud už k platbě došlo, neopakujte ji.'));
-}
-
-export function paymentReview(...contents) {
-  const node = box('stack', contents);
-  node.dataset.paymentReview = '';
-  // Keep the layout for overlapping-tap protection, but withhold the
-  // instructions and controls until the paired register has been checked.
-  node.style.visibility = 'hidden';
-  const progress = h('span', { role: 'status' }, 'Ověřuji pokladnu…');
-  progress.style.position = 'absolute';
-  progress.style.visibility = 'visible';
-  node.prepend(progress);
-  const warning = notice('Bez spojení. Stav pokladny nelze ověřit.', 'attention');
-  warning.hidden = true;
-  node.prepend(warning);
-  const active = () => node.isConnected && node.hasAttribute('data-payment-review') && !trial.session.locked();
-  let timer;
-  let version = 0;
-  async function check(resuming = false) {
-    if (!active()) return;
-    clearTimeout(timer);
-    const request = ++version;
-    if (resuming || document.hidden) {
-      // Withdraw collection instructions before the screen is restored.
-      // An older poll cannot make the controls visible while away.
-      node.style.visibility = 'hidden';
-      node.prepend(progress);
-    }
-    if (document.hidden) return;
-    const connected = await readiness();
-    if (!active() || document.hidden || request !== version) return;
-    checkPayment(node);
-    if (!active()) return;
-    progress.remove();
-    warning.hidden = connected;
-    node.style.visibility = '';
-    timer = setTimeout(check, 5000);
-  }
-  paymentViews.set(node, check);
-  checkPayment(node);
-  queueMicrotask(check);
-  return node;
-}
 
 function description(id) {
   const result = answers.get(id);
@@ -192,7 +127,7 @@ export function paint() {
     if (node.textContent !== message) node.textContent = message;
   });
   document.querySelectorAll('[data-local-sale]').forEach(updateLocal);
-  document.querySelectorAll('[data-payment-review]').forEach(checkPayment);
+  updatePayments();
   const help = document.querySelector('[data-help-list]');
   if (help) helpViews.get(help)?.();
 }
@@ -370,7 +305,7 @@ export function sync(state) {
     });
     addEventListener('online', flush);
     document.addEventListener('visibilitychange', () => {
-      document.querySelectorAll('[data-payment-review]').forEach(node => paymentViews.get(node)?.(true));
+      updatePayments(true);
       if (!document.hidden) { paint(); flush(); }
     });
     function tick() {
@@ -382,48 +317,6 @@ export function sync(state) {
     tick();
   }
   if (added || changed) flush();
-}
-
-function checkAmount(cents) {
-  if (Math.abs(cents) > MAX_RECEIPT) throw new InputError('Částka je příliš vysoká. Upravte prodej.');
-}
-
-function checkClock(state, parent, at) {
-  if (parent && at < state.entries[parent - 1].createdAt) {
-    throw new InputError('Zkontrolujte čas v telefonu. Zavolejte podpoře.');
-  }
-}
-
-export function guard(state, action) {
-  if (action.type === 'beginCashRefund') checkClock(state, action.refund.id, Date.now());
-  if (['recover', 'simulate', 'reset', 'restore'].includes(action.type)) throw new InputError('To zde nelze provést.');
-  if (action.type === 'custom' && !action.name?.trim()) throw new InputError('Doplňte název na účtenku.', 'name');
-  if (['saveItem', 'custom'].includes(action.type) && /\p{C}/u.test(action.name)) {
-    throw new InputError('Použijte běžné znaky.', 'name');
-  }
-  if (action.type === 'saveItem' && !action.id && state.items.length >= 500) throw new InputError('Ceník je plný.');
-  if (action.type === 'method' && action.method && (!['cash', 'qr'].includes(action.method) ||
-      (action.method === 'qr' && !profile.iban))) throw new InputError('Vyberte hotovost.');
-  if (action.type === 'method' && action.method === 'qr' && total(state.draft.lines) > 999_999_999) {
-    throw new InputError('Částka je pro QR platbu příliš vysoká. Zkontrolujte prodej.');
-  }
-  if (action.type === 'method' && action.method) {
-    checkAmount(total(state.draft.lines));
-    checkClock(state, state.draft.corrects, Date.now());
-  }
-  if (['confirm', 'reverse', 'refund', 'correctPrice'].includes(action.type) ||
-      (action.type === 'method' && action.method)) {
-    const issue = unavailable();
-    if (issue) throw new InputError(issue);
-  }
-}
-
-export function checkNewEntries(before, after) {
-  if (after.draft.lines.length > 100) throw new InputError('V jednom prodeji může být nejvýše 100 položek.');
-  for (const entry of after.entries.slice(before.entries.length)) {
-    checkAmount(signedAmount(entry));
-    checkClock(before, entry.refunds ?? entry.corrects, entry.createdAt);
-  }
 }
 
 export const reportLabel = id => description(id)[0];
