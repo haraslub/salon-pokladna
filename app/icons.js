@@ -16,6 +16,8 @@ const paths = {
   stats: 'M4 3v18h17M9 16v-5M14 16V4M19 16V8',
   plus: 'M5 12h14M12 5v14',
   minus: 'M5 12h14',
+  percent: 'M5 19 19 5M9 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M20 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
+  close: 'M5 5l14 14M19 5 5 19',
   next: 'M9 5l7 7-7 7',
   back: 'M10 5l-7 7 7 7M3 12h18',
   down: 'M5 9l7 7 7-7',

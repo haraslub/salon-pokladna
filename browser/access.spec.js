@@ -13,7 +13,7 @@ async function doubleText(page) {
 
 test('removing a line returns focus to the total instead of another removal button', async ({ salon, page }) => {
   const { tap, button, sum } = salon;
-  for (const step of [/Ošetření/, 'Přidat položku', /Krém/, 'Upravit nebo dát slevu', 'Více · Krém']) await tap(step);
+  for (const step of [/Ošetření/, 'Přidat další položku', /Krém/, 'Upravit', 'Více · Krém']) await tap(step);
   await expect(page.locator('#announcement')).toContainText('Krém · 2×. Celkem 1 300 Kč');
   await expect(button('Více · Krém')).toHaveAccessibleDescription('2×');
   await tap('Odebrat · Ošetření');
@@ -45,9 +45,9 @@ test('200% text keeps checkout, corrections, training and the price list in boun
   for (const method of ['Hotově', 'QR platba']) {
     await expect(salon.button(method)).toBeInViewport({ ratio: 1 });
   }
-  await tap('Přidat položku');
+  await tap('Přidat další položku');
   await tap(/Krém/);
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   await tap('Více · Krém');
   await sum('1 300');
   await fits(page);

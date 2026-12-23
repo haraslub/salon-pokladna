@@ -186,15 +186,14 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   // neither rendering nor scanning either code may send anything.
   await tap('Prodej');
   await tap(/Ošetření/);
-  await tap('Přidat položku');
+  await tap('Přidat další položku');
   await tap(/Krém/);
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   await tap('Více · Krém');
   await tap('QR platba');
   await decoded(getPage(), '1300.00');
   const second = await secondTab();
   await second.getByRole('button', { name: 'Upravit prodej' }).tap();
-  await second.getByRole('button', { name: 'Upravit nebo dát slevu' }).tap();
   await second.getByRole('button', { name: 'Sleva' }).tap();
   await second.getByRole('button', { name: /Krém/ }).tap();
   await second.locator('#price').fill('19,99');
@@ -281,7 +280,6 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await visible('Už není co vrátit.');
   assert.equal(await getPage().getByText('Vrátit část').count(), 0);
   await tap('Zadat opravený prodej');
-  await tap('Upravit nebo dát slevu');
   await tap('Sleva');
   await tap(/Krém/);
   await price('25');
@@ -342,7 +340,7 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await getPage().locator('#name').fill('Maska');
   await price('99,50');
   await tap('Přidat k prodeji');
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   await tap('Více · Maska');
   await tap('Hotově');
   await visible('199 Kč');

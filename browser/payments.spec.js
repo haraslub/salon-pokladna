@@ -53,9 +53,9 @@ test('a discounted QR code survives reload, one confirmation and a separate manu
     const { tap, fill, sum, button } = actions;
     await setup(page, actions);
     await tap(/Ošetření/);
-    await tap('Přidat položku');
+    await tap('Přidat další položku');
     await tap(/Krém/);
-    await tap('Upravit nebo dát slevu');
+    await tap('Upravit');
     await tap('Více · Krém');
     await tap('Sleva');
     await tap(/Krém/);
@@ -175,7 +175,7 @@ test('manual transfer notes stay inside the check, including after a reversal', 
 test('a pending transfer shows the sale, date and amount separately on one line', async ({ page }) => {
   await phone(page, async ({ tap, button, heading }) => {
     await tap(/Ošetření/);
-    await tap('Přidat položku');
+    await tap('Přidat další položku');
     await tap(/Krém/);
     await tap('QR platba');
     await tap('Zpět ke kontrole');
@@ -335,7 +335,7 @@ test('changing a sale in another window withdraws its open QR immediately', asyn
       await other.goto(page.url());
       const { tap: edit } = controls(other);
       await edit('Upravit prodej');
-      await edit('Upravit nebo dát slevu');
+      await edit('Upravit');
       await edit('Více · Krém');
       await edit('QR platba');
       await expect(page.locator('canvas')).toHaveCount(0);
@@ -359,7 +359,7 @@ test('returning to the code checks the price even when browser tab messages are 
     try {
       await other.goto(page.url());
       await controls(other).tap('Upravit prodej');
-      await controls(other).tap('Upravit nebo dát slevu');
+      await controls(other).tap('Upravit');
       await controls(other).tap('Více · Krém');
       await controls(other).sum('500');
       await page.bringToFront();

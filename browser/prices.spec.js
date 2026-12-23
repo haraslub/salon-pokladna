@@ -10,9 +10,8 @@ test('type a service and price with Enter, discount just that line, keep the lis
   await fill('Kolik Kč?', '350');
   await page.locator('#price').press('Enter');
   await sum('350');
-  await tap('Přidat položku');
+  await tap('Přidat další položku');
   await tap(/Krém/);
-  await tap('Upravit nebo dát slevu');
   await tap('Sleva');
   await heading('Na co dát slevu?');
   await tap(/Masáž rukou/);
@@ -44,13 +43,12 @@ test('type a service and price with Enter, discount just that line, keep the lis
 test('identical product names have distinct spoken quantity and refund controls', async ({ salon, page }) => {
   const { tap, fill } = salon;
   await tap(/Krém/);
-  await tap('Upravit nebo dát slevu');
   await tap('Sleva');
   await fill('Sleva v Kč', '20');
   await tap('Použít slevu');
-  await tap('Přidat položku');
+  await tap('Přidat další položku');
   await tap(/Krém/);
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   const distinct = async action => {
     for (const [price, number] of [[230, 1], [250, 2]]) {
       const name = action + ' · Krém · ' + price + ' Kč za kus · položka ' + number;
@@ -70,18 +68,16 @@ test('identical product names have distinct spoken quantity and refund controls'
 test('discount applies per piece, can be removed, and leaves regular prices alone', async ({ salon, page }) => {
   const { tap, fill, sum } = salon;
   await tap(/Krém/);
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   await tap('Více · Krém');
   await tap('Sleva');
   await fill('Sleva na jeden kus v Kč', '20');
   await expect(page.locator('output')).toHaveText('Po slevě 460 Kč');
   await tap('Použít slevu');
   await sum('460');
-  await tap('Upravit nebo dát slevu');
   await tap('Sleva');
   await tap('Zrušit slevu');
   await sum('500');
-  await tap('Upravit nebo dát slevu');
   await tap('Sleva');
   await fill('Sleva na jeden kus v Kč', '25');
   await tap('Použít slevu');
@@ -117,7 +113,6 @@ test('make a variant with its own price, including enlarged text and safe one-of
   await tap('Přidat k prodeji');
   await expect(page.locator('main b')).toHaveCount(0);
   await expect(page.getByText('<b>Maska</b>')).toBeVisible();
-  await tap('Upravit nebo dát slevu');
   await tap('Sleva');
   await fits(page);
   await fill('Sleva v Kč', '10');

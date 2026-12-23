@@ -21,14 +21,19 @@ Tap **Přihlásit znovu** (sign in again) and choose your usual Google account. 
 ## Change a price
 
 - **One sale only.** Choose **Jiná částka** (other amount). Enter a price and, optionally, a description. Tap **Přidat k prodeji** (add to sale) or press Enter in the price field. The price list stays the same.
-- **Discount.** Add the item, tap **Upravit nebo dát slevu → Sleva** (edit or discount → discount) and select the item if necessary. Enter the amount to deduct in crowns per unit. Two creams at 250 Kč each with 20 Kč off each cost 460 Kč.
+- **Discount.** Add the item, tap **Sleva** (discount) and select the item if necessary. Enter the amount to deduct in crowns per unit. Two creams at 250 Kč each with 20 Kč off each cost 460 Kč.
 - **Permanent change.** Open **Nastavení → Ceník** (settings → price list). Choose **Upravit** (edit), change the price and tap **Uložit** (save). For a similar service, choose **Vytvořit kopii** (make a copy) first. Give it a new name and price.
 
 ## Add two creams to a treatment
 
-After choosing the treatment, tap **Přidat položku → Krém** (add item → cream). Choose **Upravit nebo dát slevu** and tap **Více** (more) next to the cream. Check that the total is **1 300 Kč**.
+After choosing the treatment, tap **Přidat další položku → Krém** (add item → cream). Choose **Upravit** and tap **Více** (more) next to the cream. Check that the total is **1 300 Kč**.
 
 Choose **QR platba** (QR payment). In practice mode you can confirm a simulated payment without a code.
+
+## Other checkout actions
+
+- In practice and the trial, open **Další způsoby platby** (other payment methods) for **Kartou** (card), **Převodem** (bank transfer) or **Jiné** (other).
+- To discard the entire unfinished sale, tap **Zrušit prodej** and check the amount. **Pokračovat v prodeji** keeps the order. **Ano, zrušit prodej** clears it. Saved receipts stay unchanged.
 
 ## Try a QR payment
 

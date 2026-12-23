@@ -79,7 +79,7 @@ test('phone without PDF sharing can save a discounted receipt offline and still 
   await openReceipt(salon);
   await salon.tap('Prodej');
   await salon.tap(/Krém/);
-  await salon.tap('Upravit nebo dát slevu');
+  await salon.tap('Upravit');
   await salon.tap('Více · Krém');
   await salon.tap('Sleva');
   await salon.fill('Sleva na jeden kus v Kč', '20,25');

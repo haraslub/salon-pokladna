@@ -26,7 +26,7 @@ For the first three sales tap the matching favourite if its name and price agree
 | 1 | Ošetření, 800 Kč | +800 | 800 |
 | 2 | Krém, 250 Kč | +250 | 1,050 |
 | 3 | Obočí, 150 Kč | +150 | 1,200 |
-| 4 | Maska, 249 Kč. Before choosing cash, tap **Upravit nebo dát slevu → Sleva**, enter 50 and tap **Použít slevu**. Check 199 Kč. | +199 | 1,399 |
+| 4 | Maska, 249 Kč. Before choosing cash, tap **Sleva**, enter 50 and tap **Použít slevu**. Check 199 Kč. | +199 | 1,399 |
 | 5 | **Účtenky → Prodej č. 3 → Další → Stornovat prodej → Potvrdit storno** | −150 | 1,249 |
 | 6 | **Účtenky → Prodej č. 2 → Další → Vrátit část**. Under **Krém** choose **Jiná částka**, enter 50, then **Zkontrolovat → Potvrdit vrácení**. | −50 | 1,199 |
 

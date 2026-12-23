@@ -83,7 +83,7 @@ test('close Chromium, reopen offline after a long break, recover a pending sale 
   await visit(true, '2026-06-11T13:00Z', async ({ tap, sum, heading }, page) => {
     await expect(page.getByText('Rozdělaný prodej')).toBeVisible();
     await sum('290');
-    await tap('Přidat položku');
+    await tap('Přidat další položku');
     await tap(/Ošetření/);
     await sum('1 090');
     await tap('QR platba');

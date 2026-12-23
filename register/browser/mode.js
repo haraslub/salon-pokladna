@@ -71,7 +71,7 @@ function guide({ go, route }) {
       box('guide-logo', icon('lotus'), live ? 'Salon' : 'Salon · zkouška bez plateb'),
       title('Jak na prodej'),
       step('1. Vyberte položku', 'Klepněte na službu nebo výrobek. Chybí v ceníku? Zvolte „Jiná částka“ a napište název a cenu.'),
-      step('2. Zkontrolujte částku', 'Další výrobek přidejte přes „Přidat položku“. Pro slevu zvolte „Upravit nebo dát slevu“ a pak „Sleva“.'),
+      step('2. Zkontrolujte částku', 'Zvolte „Přidat další položku“, „Upravit“ pro změnu množství nebo „Sleva“ pro snížení ceny.'),
       live ? step('3. Zvolte platbu a potvrďte jen jednou',
         'Hotově · Vezměte peníze. Pak klepněte na „Peníze jsem převzala“.',
         ...(profile.iban ? ['QR platba · Ukažte kód. Až zákaznice zadá platbu v bance, klepněte na „Platba zadána“.'] : [])) :

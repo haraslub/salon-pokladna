@@ -36,7 +36,6 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
     }
     if (tiles) assert.equal(await getPage().getByText('QR platba').count(), 0);
     if (i === 3) {
-      await tap('Upravit nebo dát slevu');
       await tap('Sleva');
       await visible('Sleva v Kč');
       await price(50);

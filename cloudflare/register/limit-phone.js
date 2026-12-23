@@ -50,7 +50,6 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   await page.locator('#alert .notice, main .sheet .item-line').first().waitFor();
   check(await page.getByText(unready).isVisible() && !await button(confirmation).count(), 'cash limit before collection');
   if (await button('Upravit prodej').count()) await tap('Upravit prodej');
-  await tap('Upravit nebo dát slevu');
   await tap('Zrušit prodej');
   await tap('Ano, zrušit prodej');
   await tap(/Ošetření/);
@@ -58,7 +57,7 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   await visible(confirmation);
   const second = await secondTab();
   await second.getByRole('button', { name: 'Upravit prodej' }).tap();
-  await second.getByRole('button', { name: 'Upravit nebo dát slevu' }).tap();
+  await second.getByRole('button', { name: 'Upravit' }).tap();
   await second.getByRole('button', { name: 'Více · Ošetření' }).tap();
   await second.getByText('1 600 Kč', { exact: true }).first().waitFor();
   await second.close();
@@ -136,7 +135,6 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   check(!await button(confirmation).isVisible() && !await page.getByText('Potvrďte po převzetí peněz.').isVisible(),
     'paused cash collection');
   await tap('Upravit prodej');
-  await tap('Upravit nebo dát slevu');
   await tap('Zrušit prodej');
   await tap('Ano, zrušit prodej');
   await tap('Účtenky');

@@ -49,7 +49,7 @@ try {
   console.log('Mobile reversal confirmed.');
   await tap('Původní prodej č. 1');
   await tap('Zadat opravený prodej');
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   await tap(/Odebrat · Jiná částka/);
   await tap(/Ošetření.*800/);
   await tap('Hotově');

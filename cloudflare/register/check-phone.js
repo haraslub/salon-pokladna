@@ -286,6 +286,8 @@ async function cashOnly(active) {
   await inspect('cash-only');
   await tap(/Péče o oči/);
   assert.equal(await page.getByText('QR platba').count(), 0);
+  assert.ok(await page.locator('.payments .cash').evaluate(button =>
+    button.offsetWidth === button.parentElement.clientWidth));
   await tap('Hotově');
   await tap(confirmation);
   await visible(confirmed);
@@ -357,9 +359,9 @@ async function journey() {
   await printReceipt(1, 'Ošetření', '800 Kč', 'Hotově');
   await tap('Prodej');
   await tap(/Ošetření/);
-  await tap('Přidat položku');
+  await tap('Přidat další položku');
   await tap(/Krém/);
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   await tap('Více · Krém');
   await tap('QR platba');
   const pixelData = await page.locator('canvas').evaluate(canvas => canvas.toDataURL().split(',')[1]);

@@ -218,7 +218,13 @@ main > .center.hint { margin-top: 0.2rem; }
 .basket-line { padding-block: 0.7rem; border-bottom: 1px solid var(--line); }
 .checkout-total { display: grid; gap: 0.45rem; }
 .checkout-total > * + h1 { padding-top: 0.5rem; border-top: 1px solid var(--line); }
+.payments .payment:only-child { grid-column: 1 / -1; }
 .payments .qr { background: #e2f3ed; color: var(--leaf); border-color: #9dcbb9; }
+.other-payments summary { background: white; border: 1px solid var(--edge); }
+.other-payments .stack { margin-top: var(--gap); }
+.order-actions { border-top: 1px solid var(--line); margin-top: 0.35rem; padding-top: 1rem; }
+.order-actions .pair button { padding-inline: 0.35rem; }
+.order-actions .cancel-sale { background: transparent; border-color: #dab7b6; }
 .discount { color: var(--leaf); font-weight: 650; }
 .basket-line:last-child { padding-bottom: 0; border: 0; }
 .quantities { display: grid; grid-template-columns: 1.3fr auto 1fr; align-items: center; gap: 0.45rem; margin-top: 0.55rem; }
@@ -306,6 +312,12 @@ details[open] .icon { transform: rotate(180deg); }
   .item-line { padding-block: 0.42rem; }
   .item-line:last-child { margin-bottom: 0.5rem; }
   .pay-label { margin-top: 0.5rem; }
+  main:has(.order-actions) { --gap: 0.32rem; padding-block: 0.4rem; }
+  .checkout-total { padding-block: 0.5rem; gap: 0.25rem; }
+  .checkout-total > * + h1 { padding-top: 0.25rem; }
+  button.payment { min-height: 2.8rem; }
+  .order-actions { margin-top: 0; padding-top: var(--gap); }
+  .order-actions button, .other-payments summary { min-height: 2.4rem; padding-block: 0.3rem; }
 }
 @container (width < 16.5rem) {
   header .logo .icon, .settings .icon { display: none; }
@@ -326,6 +338,10 @@ details[open] .icon { transform: rotate(180deg); }
   .history-item > .icon { display: none; }
   .sum strong, .amount { font-size: 1.5rem; }
   .row { align-items: flex-start; }
+}
+@container (12.5rem <= width < 15rem) {
+  .payments, .order-actions .pair { grid-template-columns: 1fr 1fr; }
+  .payments .icon, .order-actions .pair .icon { display: none; }
 }
 @container (width < 11rem) {
   header { padding-block: 0.12rem; }
