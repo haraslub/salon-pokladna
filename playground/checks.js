@@ -2,7 +2,7 @@ import { trial } from './mode.js';
 import { entryById, METHODS, recentEntries, signedAmount } from './model.js';
 import { clock, day, money } from './money.js';
 import { isTransfer, lastChecks, transferLabel } from './transfers.js';
-import { back, box, button, heading, notice, reviewed, row, text, title } from './ui.js';
+import { back, box, button, heading, notice, reviewed, row, span, text, title } from './ui.js';
 
 function stamp(at) {
   return day(at) + ' · ' + clock(at);
@@ -19,8 +19,11 @@ export function transferList({ state, go }) {
     back(() => go('overview')), title('Ke kontrole'),
     waiting.length ? text('Zkontrolujte převody v bance. Prodej už nezadávejte znovu.') :
       notice('Hotovo. Další převody tu nejsou.'),
-    waiting.map(e => button([textId(e), stamp(e.savedAt), money(signedAmount(e))],
-      () => go('checkTransfer', { id: e.id, list: true }), 'select-row'))
+    waiting.map(e => button([
+      span('', textId(e)),
+      span('hint', day(e.savedAt).replace(/\s/g, '') + ' ' + clock(e.savedAt)),
+      span('cost', money(signedAmount(e)))
+    ], () => go('checkTransfer', { id: e.id, list: true }), 'select-row transfer-row'))
   ];
 }
 

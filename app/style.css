@@ -203,7 +203,7 @@ main > h1 + .date { margin-top: -0.45rem; }
 .tile-action { width: 1.36rem; height: 1.36rem; padding: 0.15rem; border-radius: 50%; background: #ffffffc9; }
 .tile-name { color: var(--ink); font-size: 1.09rem; font-weight: 680; }
 .tile-price { font-size: 1.13rem; font-weight: 730; }
-.category { text-align: left; padding-inline: 0.72rem; }
+.category { padding-inline: 0.72rem; }
 .category .icon { width: 1rem; }
 .last-sale { display: grid; gap: 0.25rem; background: transparent; padding: 0.4rem; border-color: var(--edge); font-size: 0.95rem; }
 .last-sale .notice { justify-content: center; }
@@ -212,6 +212,9 @@ main > .center.hint { margin-top: 0.2rem; }
 .select-row { flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; }
 .select-row .line-name { color: var(--ink); flex: 1 1 40%; text-align: left; }
 .select-row .cost { margin-left: auto; }
+.transfer-row { gap: 0.3rem; padding-inline: 0.5rem; font-size: 0.9rem; }
+.transfer-row .hint { margin-left: auto; font-size: 0.8rem; }
+.transfer-row .cost { font-size: 1rem; text-align: right; }
 .basket-line { padding-block: 0.7rem; border-bottom: 1px solid var(--line); }
 .checkout-total { display: grid; gap: 0.45rem; }
 .checkout-total > * + h1 { padding-top: 0.5rem; border-top: 1px solid var(--line); }
@@ -280,6 +283,10 @@ details[open] .icon { transform: rotate(180deg); }
 .guide h2 { color: var(--plum); }
 .guide strong { font-weight: 740; }
 
+@container (width < 18rem) {
+  .transfer-row { padding-inline: 0.35rem; font-size: 0.8rem; letter-spacing: -0.02em; }
+  .transfer-row .cost { font-size: inherit; }
+}
 @container (width < 17rem) {
   nav:has(:nth-child(3)) .icon { display: none; }
   .logo { font-size: 1.25rem; }

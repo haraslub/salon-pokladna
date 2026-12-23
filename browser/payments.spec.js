@@ -129,6 +129,33 @@ test('a discounted QR code survives reload, one confirmation and a separate manu
   });
 });
 
+test('a pending transfer shows the sale, date and amount separately on one line', async ({ page }) => {
+  await phone(page, async ({ tap, button, heading }) => {
+    await tap(/Ošetření/);
+    await tap('Přidat položku');
+    await tap(/Krém/);
+    await tap('QR platba');
+    await tap('Zpět ke kontrole');
+    await tap('Potvrdit prodej');
+    await expect(button('Kontrola převodu')).toBeVisible();
+    await tap('Nový prodej');
+    await tap('Převody ke kontrole · 1');
+    const transfer = button(/Prodej č. 1/);
+    await expect(transfer).toHaveAccessibleName(/^Prodej č\. 1 \d+\.\d+\.\d{4} \d+:\d{2} 1 050 Kč$/);
+    await page.evaluate(() => document.fonts.ready);
+    const fields = await transfer.evaluate(el => [...el.children].map(field => field.getBoundingClientRect()));
+    expect(fields).toHaveLength(3);
+    for (const [left, right] of [[fields[0], fields[1]], [fields[1], fields[2]]]) {
+      expect(right.left - left.right).toBeGreaterThanOrEqual(5);
+      expect(Math.abs((left.top + left.height / 2) - (right.top + right.height / 2))).toBeLessThan(1);
+    }
+    await page.evaluate(() => { document.documentElement.style.fontSize = '40px'; });
+    await fits(page);
+    await tap(/Prodej č. 1/);
+    await heading('Peníze přišly?');
+  });
+});
+
 test('checking one of two equal QR payments leaves the other pending after reopening', async ({ page }) => {
   await phone(page, async ({ tap, button, sum }) => {
     for (let i = 0; i < 2; i++) {

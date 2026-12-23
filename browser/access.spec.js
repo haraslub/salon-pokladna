@@ -186,6 +186,7 @@ test('four familiar tiles, help, receipts and the saved larger text setting', as
   for (const label of ['Nastavení', 'Další služby a produkty', 'Účtenky', 'Pomoc']) {
     await expect(button(label)).toBeInViewport({ ratio: 1 });
   }
+  await expect(button('Další služby a produkty').locator('.grow')).toHaveCSS('text-align', 'center');
   await expect(button('Ceník')).toHaveCount(0);
   await tap('Nastavení');
   await tap('Větší písmo');
