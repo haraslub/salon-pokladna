@@ -563,7 +563,9 @@ async function journey() {
   const resolving = page;
   await openTab(resolving.context());
   const watching = page;
-  await watching.waitForFunction(async () => (await import('./connection.js')).answers.get(6)?.status === 'rejected');
+  // Resolve the import once. A Promise is truthy even when it resolves to false.
+  const answers = await watching.evaluateHandle(async () => (await import('./connection.js')).answers);
+  await watching.waitForFunction(map => map.get(6)?.status === 'rejected', answers);
   await tap('Pomoc');
   await tap('Po opravě nastavení');
   await visible('Zkusit stejný záznam znovu');
@@ -572,7 +574,8 @@ async function journey() {
   await tap('Zkusit stejný záznam znovu');
   await visible('EET potvrzeno u všech záznamů.');
   await watching.bringToFront();
-  await watching.waitForFunction(async () => !!(await import('./connection.js')).answers.get(6)?.pok);
+  await watching.waitForFunction(map => !!map.get(6)?.pok, answers);
+  await answers.dispose();
   await watching.getByRole('status').filter({ hasText: confirmed }).first().waitFor();
   assert.equal(await watching.getByRole('button', { name: 'Zkusit stejný záznam znovu' }).isVisible(), false);
   await watching.close();

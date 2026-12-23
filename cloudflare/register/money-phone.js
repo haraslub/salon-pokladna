@@ -464,7 +464,9 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await visible(confirmed);
   await getPage().waitForFunction(() => window.order.includes(1));
   await getPage().evaluate(async () => (await import('./report.js')).flush());
-  await getPage().waitForFunction(async () => (await import('./connection.js')).answers.get(2).status === 'accepted');
+  const savedAnswers = await getPage().evaluateHandle(async () => (await import('./connection.js')).answers);
+  await getPage().waitForFunction(map => map.get(2)?.status === 'accepted', savedAnswers);
+  await savedAnswers.dispose();
   assert.equal(service.requests.length, 12);
   await reopen();
   await visible(confirmed);
