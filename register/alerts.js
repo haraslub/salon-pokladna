@@ -26,31 +26,37 @@ export function alertDestination(value) {
 
 const hour = 3600000;
 const schema = 'CREATE TABLE IF NOT EXISTS notification (code TEXT PRIMARY KEY, due INTEGER, failures INTEGER NOT NULL, quiet INTEGER NOT NULL)';
+const recipient = 'CREATE TABLE IF NOT EXISTS notification_target (id INTEGER PRIMARY KEY CHECK(id=1), digest TEXT NOT NULL)';
 
 // Run only with an approved activation, inside the signer's transaction.
 // Retry and quiet windows belong to the recipient who agreed to them.
-function selectRecipient(sql, url) {
-  const digest = createHash('sha256').update(url).digest('hex');
+function selectRecipient(sql, digest) {
   sql(schema);
-  sql('CREATE TABLE IF NOT EXISTS notification_target (id INTEGER PRIMARY KEY CHECK(id=1), digest TEXT NOT NULL)');
+  sql(recipient);
   if (sql('SELECT digest FROM notification_target WHERE id=1')[0]?.digest === digest) return;
   sql('DELETE FROM notification');
   sql('INSERT OR REPLACE INTO notification_target VALUES(1,?)', digest);
 }
 
 export function notifications(sql, stage, url, now = Date.now, request = fetch) {
+  const digest = createHash('sha256').update(url).digest('hex');
   if (url === 'off') return {
-    activate: () => selectRecipient(sql, url), record() {}, next: () => null, status: () => 'off', async send() {}
+    activate: () => selectRecipient(sql, digest), record() {}, next: () => null, status: () => 'off', async send() {}
   };
   if (!alertDestination(url)) throw new Error('Invalid notification destination');
   sql(schema);
+  sql(recipient);
+  const current = () => {
+    const [target] = sql('SELECT digest FROM notification_target WHERE id=1');
+    return !target || target.digest === digest;
+  };
   return {
     activate() {
-      selectRecipient(sql, url);
+      selectRecipient(sql, digest);
       this.record('enabled');
     },
     record(code) {
-      if (!isAlert(code)) return;
+      if (!isAlert(code) || !current()) return;
       const at = now();
       if (code === 'enabled') {
         sql("INSERT OR REPLACE INTO notification VALUES('enabled',?,0,0)", at);
@@ -68,20 +74,25 @@ export function notifications(sql, stage, url, now = Date.now, request = fetch) 
       return sql("SELECT 1 FROM notification WHERE code='enabled' AND quiet>0").length ? 'sent' : 'waiting';
     },
     async send() {
+      if (!current()) return;
       const row = sql('SELECT * FROM notification WHERE due<=? ORDER BY due,code LIMIT 1', now())[0];
       if (!row || !isAlert(row.code)) return;
       // Lease before delivery. Only the private signer's alarm drains this
       // queue. The register never waits for the destination to respond.
       const delay = Math.min(6 * hour, 60000 * 2 ** Math.min(row.failures, 9));
-      sql('UPDATE notification SET failures=failures+1,due=? WHERE code=?', now() + delay, row.code);
+      const lease = now() + delay;
+      sql('UPDATE notification SET failures=failures+1,due=? WHERE code=?', lease, row.code);
       const label = stage === 'rehearsal' ? 'Salon rehearsal' : 'Salon';
       try {
         const response = await request(url, { method: 'POST', redirect: 'error', credentials: 'omit',
           headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: label + ' · ' + messages[row.code] }),
           signal: AbortSignal.timeout(6000) });
         await response.body?.cancel();
-        if (response.ok && !response.redirected) {
-          sql('UPDATE notification SET failures=0, due=NULL, quiet=? WHERE code=?', now() + 12 * hour, row.code);
+        // A different activation may have replaced this queue during the
+        // request. Only acknowledge the delivery that is still in flight.
+        if (response.ok && !response.redirected && current()) {
+          sql('UPDATE notification SET failures=0, due=NULL, quiet=? WHERE code=? AND due=? AND failures=?',
+            now() + 12 * hour, row.code, lease, row.failures + 1);
         }
       } catch { /* Retry without recording the URL or destination response. */ }
     }
