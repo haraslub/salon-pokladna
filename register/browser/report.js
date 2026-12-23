@@ -24,8 +24,9 @@ const helpViews = new WeakMap();
 const hour = 3600000;
 const waiting = entry => answers.get(entry.id)?.status !== 'accepted';
 const copied = entry => answers.get(entry.id)?.sequence === entry.id;
-const pending = entry => waiting(entry) && !['rejected', 'conflict'].includes(answers.get(entry.id)?.status);
-const attention = entry => ['rejected', 'conflict'].includes(answers.get(entry.id)?.status) ||
+const stopped = entry => ['rejected', 'conflict', 'review'].includes(answers.get(entry.id)?.status);
+const pending = entry => waiting(entry) && !stopped(entry);
+const attention = entry => stopped(entry) ||
   (waiting(entry) && Date.now() >= entry.createdAt + 24 * hour);
 
 export function unavailable() {
@@ -94,7 +95,9 @@ function description(id) {
     if (result.warnings.length) return ['EET potvrzeno s upozorněním. Zavolejte podpoře.', 'attention'];
     return [live ? 'EET potvrzeno' : 'Zkouška potvrzena úřadem', 'positive'];
   }
-  if (result?.status === 'conflict') return ['Záznam nesouhlasí. Prodej neopakujte. Zavolejte podpoře.', 'danger'];
+  if (result?.status === 'conflict' || result?.status === 'review') {
+    return ['Záznam nesouhlasí. Prodej neopakujte. Zavolejte podpoře.', 'danger'];
+  }
   if (result?.status === 'rejected') return ['EET odmítnuto. Prodej neopakujte. Zavolejte podpoře.', 'danger'];
   if (result?.hold === 'certificate') return ['EET čeká na obnovu pokladny. Zavolejte podpoře.', 'danger'];
   if (entry && Date.now() >= entry.createdAt + 48 * hour) return ['EET čeká přes 48 hodin. Hned volejte podpoře.', 'danger'];

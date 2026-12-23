@@ -6,7 +6,7 @@ import { sqlite } from '../reporting/sqlite.js';
 import { Conflict } from '../reporting/ledger.js';
 import { Cashbook } from '../register/journal.js';
 import { Reconciliation } from '../register/reconciliation.js';
-import { custody } from '../cloudflare/register/custody.js';
+import { custody, EvidenceConflict } from '../cloudflare/register/custody.js';
 
 const register = 'SAL-001122334455';
 const at = Date.parse('2027-01-03T11:00:00Z');
@@ -90,9 +90,48 @@ test('a reply lost between signer and register reuses the saved POK without anot
   advance(720 * minute);
   await audit().scan(compare);
   assert.equal(JSON.parse(audit().state().summary).accepted, 1);
-  const otherSale = { ...requests[0], sequence: 2 };
-  privateStore().claim(otherSale, { id: randomUUID(), sent: at, first: true, check: false }, at);
-  assert.throws(() => privateStore().confirm(otherSale, { ...replay, pok: replay.pok.toUpperCase() }));
+  assert.deepEqual(privateStore().confirm(requests[0], { ...replay, pok: replay.pok.toUpperCase() }), replay);
+  assert.equal(privateStore().review(), false);
+});
+
+test('conflicting private evidence survives restart, holds only that transmission and stays out of retries', async t => {
+  const { book, advance, audit, compare, requests, other, privateStore, insert } = setup(t);
+  await insert();
+  const original = book.state(1).pok;
+  book.append([{ ...purchase, id: 2 }]);
+  const job = book.ledger.claim(register, 2);
+  const { sale, attempt } = job;
+  privateStore().claim(sale, attempt, at);
+  const reply = { ...accepted(), pok: original.toUpperCase() };
+  assert.throws(() => privateStore().confirm(sale, reply), EvidenceConflict);
+  assert.equal(privateStore().review(), true);
+  assert.ok(!JSON.stringify(other.sql('SELECT * FROM dispute')).toLowerCase().includes(original));
+  assert.throws(() => privateStore().claim(sale, attempt, at), EvidenceConflict);
+  assert.throws(() => privateStore().confirm(sale, accepted()), EvidenceConflict);
+  book.ledger.finish(job, { status: 'review' });
+  assert.equal(audit().review(), true);
+  advance(720 * minute);
+  await book.ledger.drain();
+  await audit().scan(compare);
+  assert.equal(audit().review(), true);
+  assert.equal(book.state(1).pok, original);
+  assert.equal(book.state(2).status, 'review');
+  assert.equal(book.ledger.next(), undefined);
+  assert.equal(requests.length, 1);
+  await insert();
+  assert.equal(book.state(3).status, 'accepted');
+});
+
+test('a late contradictory POK cannot replace the original or escape the next review', async t => {
+  const { book, advance, audit, compare, requests, privateStore, insert } = setup(t);
+  await insert();
+  const original = book.state(1).pok;
+  assert.throws(() => privateStore().confirm(requests[0], accepted()), EvidenceConflict);
+  assert.equal(privateStore().review(), true);
+  advance(minute);
+  await audit().scan(compare);
+  assert.equal(audit().review(), true);
+  assert.equal(book.state(1).pok, original);
 });
 
 for (const [label, changeData] of [

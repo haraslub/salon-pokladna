@@ -18,6 +18,7 @@ export class Reconciliation {
     this.now = book.now;
     this.sql('CREATE INDEX IF NOT EXISTS sale_attempts ON attempt(register,sequence,status)');
     this.sql("CREATE INDEX IF NOT EXISTS waiting_reports ON sale(at) WHERE status!='accepted'");
+    this.sql("CREATE INDEX IF NOT EXISTS review_reports ON sale(sequence) WHERE status='review'");
     this.sql('CREATE TABLE IF NOT EXISTS reconciliation (id INTEGER PRIMARY KEY CHECK(id=1), due INTEGER NOT NULL, progress TEXT, summary TEXT, problem INTEGER NOT NULL)');
     this.sql('INSERT OR IGNORE INTO reconciliation VALUES(1,?,NULL,NULL,0)', this.now() + 15000);
     this.sql('CREATE TABLE IF NOT EXISTS pending_alert (code TEXT PRIMARY KEY, due INTEGER NOT NULL)');
@@ -45,7 +46,7 @@ export class Reconciliation {
   }
 
   review() {
-    return this.state().problem === 1;
+    return this.state().problem === 1 || this.sql("SELECT 1 FROM sale WHERE status='review' LIMIT 1").length !== 0;
   }
 
   next() {
@@ -56,7 +57,7 @@ export class Reconciliation {
   // Check unresolved reports after each delivery, independently of the
   // longer scan. Blocked refunds and original sale times are included.
   urgent() {
-    if (this.sql("SELECT 1 FROM sale WHERE status='conflict' LIMIT 1").length) this.alert('reconciliation');
+    if (this.review() || this.sql("SELECT 1 FROM sale WHERE status='conflict' LIMIT 1").length) this.alert('reconciliation');
     if (this.sql("SELECT 1 FROM sale WHERE status!='accepted' AND (status='rejected' OR at<=?) LIMIT 1",
       this.now() - 15 * minute).length) this.alert('reporting');
   }

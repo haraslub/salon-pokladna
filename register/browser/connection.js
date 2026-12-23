@@ -101,11 +101,24 @@ export async function post(url, body, timeout = 18000) {
 
 const answerKey = id => prefix + profile.register + ':' + id;
 
+// A hold received with a receipt must survive an offline restart just
+// like one received during the pre-payment check.
+function hold(condition, expires = profile.expires) {
+  Object.assign(profile, { condition, expires });
+  const cached = JSON.parse(localStorage.getItem(profileKey));
+  if (cached?.register === profile.register && cached.generation === profile.generation) {
+    localStorage.setItem(profileKey, JSON.stringify({ ...cached, condition, expires }));
+  }
+}
+
 export async function remember(entry, result) {
   if (!validResult(profile.register, entry.id, result)) throw new Error('Reply mismatch');
   if (answers.get(entry.id)?.status === 'accepted' && result.status !== 'accepted') return;
   profile.count = Math.max(profile.count, entry.id);
-  if (result.hold === 'certificate') profile.condition = 'certificate';
+  if (result.status === 'review' || result.hold === 'certificate') {
+    try { hold(result.status === 'review' ? 'review' : 'certificate'); }
+    catch { trial.session.lock('storage'); }
+  }
   // A cache miss triggers read-only reconciliation on the next opening.
   // Never infer acceptance from a downloaded file or a bank check.
   try {
@@ -209,13 +222,7 @@ export async function readiness() {
     if (trial.session.locked()) return false;
     // A concurrent full refresh can supersede this request. A late
     // positive reply must never undo a pause or certificate warning.
-    if (condition !== 'ready' && condition !== 'connection') {
-      Object.assign(profile, { condition, expires });
-      const cached = JSON.parse(localStorage.getItem(profileKey));
-      if (cached?.register === register && cached.generation === generation) {
-        localStorage.setItem(profileKey, JSON.stringify({ ...cached, condition, expires }));
-      }
-    }
+    if (condition !== 'ready' && condition !== 'connection') hold(condition, expires);
     return true;
   } catch (error) {
     if (!(error instanceof Disconnected) && !trial.session.locked()) trial.session.lock('register');

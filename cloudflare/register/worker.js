@@ -42,9 +42,10 @@ export class SalonRegister extends DurableObject {
     if (!config.armed) return 'closed';
     if (!validPeriod(stage, Date.now())) return 'period';
     try {
-      const { condition, expires, renewal, alerts } = await this.env.FISCAL.readiness(config.reference);
+      const { condition, expires, renewal, alerts, review } = await this.env.FISCAL.readiness(config.reference);
       if (!Number.isSafeInteger(expires) || expires <= Date.now()) return 'certificate';
       if (details) {
+        if (review === true) details.review = true;
         if (['review', 'manual', 'automatic', 'working'].includes(renewal)) details.renewal = renewal;
         if (['retry', 'waiting', 'sent', 'off'].includes(alerts)) details.alerts = alerts;
       }
@@ -62,9 +63,9 @@ export class SalonRegister extends DurableObject {
       generation: config.generation, count: this.store.count(), ...this.store.book() };
   }
 
-  async phoneCondition(details) {
+  async phoneCondition(details = {}) {
     const condition = await this.condition(details);
-    return this.audit.review() && ['ready', 'connection'].includes(condition) ? 'review' : condition;
+    return (details.review || this.audit.review()) && ['ready', 'connection'].includes(condition) ? 'review' : condition;
   }
 
   async arm(when, replace = false) {
@@ -126,10 +127,10 @@ export class SalonRegister extends DurableObject {
       if (path === '/api/operations' && exact(input, ['register'])) {
         const details = {};
         const condition = await this.phoneCondition(details);
-        const { summary, problem } = this.audit.state();
+        const { summary } = this.audit.state();
         const last = summary && JSON.parse(summary);
         const checked = last && { at: last.at, through: last.through, changed: last.changed };
-        return ok({ ...details, condition, checked, review: Boolean(problem) });
+        return ok({ ...details, condition, checked, review: Boolean(details.review || this.audit.review()) });
       }
       if (path === '/api/history' && exact(input, ['register', 'after'])) {
         return ok(this.store.history(input.after));

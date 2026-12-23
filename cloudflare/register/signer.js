@@ -5,7 +5,7 @@ import { validPeriod } from '../../register/period.js';
 import { registerChannel } from '../../register/channel.js';
 import { Revoked } from '../../register/lists.js';
 import { notifications, registerAlerts } from '../../register/alerts.js';
-import { custody } from './custody.js';
+import { custody, EvidenceConflict } from './custody.js';
 import { day, renew, renewalNotice } from './renewal.js';
 
 const stage = SALON_RELEASE;
@@ -67,7 +67,7 @@ export class SigningOffice extends DurableObject {
     const help = renewalNotice(state, Date.now(), automatic) === 'renewal' ||
       (channel.expires < channel.certificateExpiry && channel.expires - Date.now() <= 30 * day);
     const renewal = help ? 'review' : !automatic ? 'manual' : state.phase === 'idle' ? 'automatic' : 'working';
-    return { expires: channel.expires, renewal, alerts: this.alerts.status() };
+    return { expires: channel.expires, renewal, alerts: this.alerts.status(), review: this.store.review() };
   }
 
   async #arm(when) {
@@ -121,9 +121,11 @@ export class SigningOffice extends DurableObject {
       catch { return { status: 'retry' }; }
       if (result.status !== 'accepted') return result;
       return this.store.confirm(sale, result);
-    } catch {
-      await this.notify(ref, 'reconciliation');
-      return { status: 'retry' };
+    } catch (error) {
+      // The private hold survives a lost RPC reply or failed notification.
+      // Never classify conflicting evidence as a transport failure.
+      try { await this.notify(ref, 'reconciliation'); } catch { /* The journal checks independently. */ }
+      return { status: error instanceof EvidenceConflict ? 'review' : 'retry' };
     }
   }
 

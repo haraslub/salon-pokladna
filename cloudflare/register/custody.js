@@ -12,6 +12,8 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const fields = (data, names) => data && typeof data === 'object' &&
   Object.keys(data).length === names.length && names.every(k => Object.hasOwn(data, k));
 
+export class EvidenceConflict extends Error {}
+
 export function custody(sql, owner, key) {
   const recoveryKey = Buffer.from(key, 'hex');
   const box = vault({ recoveryKey, scope: 'signer/' + owner.scope });
@@ -23,6 +25,18 @@ export function custody(sql, owner, key) {
   sql('CREATE TABLE IF NOT EXISTS activation (id INTEGER PRIMARY KEY CHECK(id=1), reference TEXT NOT NULL)');
   sql('CREATE TABLE IF NOT EXISTS submitted (sequence INTEGER PRIMARY KEY, digest TEXT NOT NULL)');
   sql('CREATE TABLE IF NOT EXISTS confirmation (sequence INTEGER PRIMARY KEY, token TEXT UNIQUE NOT NULL, sealed TEXT NOT NULL)');
+  sql('CREATE TABLE IF NOT EXISTS dispute (sequence INTEGER PRIMARY KEY, sealed TEXT NOT NULL)');
+  function dispute(sale, result) {
+    // Keep the first contradictory evidence separately. The original
+    // confirmation is immutable, even when a late reply disagrees.
+    const sealed = box.seal('dispute/' + sale.sequence, { sale, result });
+    sql('INSERT OR IGNORE INTO dispute VALUES(?,?)', sale.sequence, sealed);
+    throw new EvidenceConflict();
+  }
+  const review = () => sql('SELECT 1 FROM dispute LIMIT 1').length !== 0;
+  function checkSequence(sale) {
+    if (sql('SELECT 1 FROM dispute WHERE sequence=?', sale.sequence).length) throw new EvidenceConflict();
+  }
   function accepted(sale) {
     const row = sql('SELECT * FROM confirmation WHERE sequence=?', sale.sequence)[0];
     if (!row) return null;
@@ -39,7 +53,7 @@ export function custody(sql, owner, key) {
     sql('INSERT OR REPLACE INTO custody VALUES(1,?)', sealed);
   }
   return {
-    read,
+    read, review,
     active() {
       return sql('SELECT reference FROM activation WHERE id=1')[0]?.reference === owner.reference;
     },
@@ -73,9 +87,14 @@ export function custody(sql, owner, key) {
           Number.isSafeInteger(sale.parent) && sale.parent > 0 && sale.parent < sale.sequence) &&
         (sale.cents > 0) === ['sale', 'corrected'].includes(sale.kind));
       amountText(sale.cents);
+      checkSequence(sale);
       const signature = fingerprint(sale);
-      sql('INSERT OR IGNORE INTO submitted VALUES(?,?)', sale.sequence, signature);
-      required(sql('SELECT digest FROM submitted WHERE sequence=?', sale.sequence)[0]?.digest === signature);
+      const row = sql('SELECT digest FROM submitted WHERE sequence=?', sale.sequence)[0];
+      if (row && row.digest !== signature) dispute(sale);
+      if (!row) {
+        if (sql('SELECT 1 FROM confirmation WHERE sequence=?', sale.sequence).length) dispute(sale);
+        sql('INSERT INTO submitted VALUES(?,?)', sale.sequence, signature);
+      }
       return accepted(sale);
     },
     // Called only after the private channel verified the signed reply.
@@ -86,18 +105,24 @@ export function custody(sql, owner, key) {
       required(status === 'accepted' && validResult(owner.register, sale.sequence, {
         ...summary, register: owner.register, sequence: sale.sequence, attempts: 1
       }));
+      checkSequence(sale);
+      const signature = fingerprint(sale);
+      if (sql('SELECT digest FROM submitted WHERE sequence=?', sale.sequence)[0]?.digest !== signature) {
+        dispute(sale, summary);
+      }
       const earlier = accepted(sale);
       if (earlier) {
-        required(earlier.pok === pok);
+        if (earlier.pok.toLowerCase() !== pok.toLowerCase()) dispute(sale, summary);
         return earlier;
       }
-      const signature = fingerprint(sale);
-      required(sql('SELECT digest FROM submitted WHERE sequence=?', sale.sequence)[0]?.digest === signature);
+      const token = tag(['pok', pok.toLowerCase()]);
+      if (sql('SELECT 1 FROM confirmation WHERE token=?', token).length) dispute(sale, summary);
       const sealed = box.seal('confirmation/' + signature, summary);
-      sql('INSERT INTO confirmation VALUES(?,?,?)', sale.sequence, tag(['pok', pok.toLowerCase()]), sealed);
+      sql('INSERT INTO confirmation VALUES(?,?,?)', sale.sequence, token, sealed);
       return summary;
     },
     compare(rows, through) {
+      required(!review());
       required(Array.isArray(rows) && rows.length <= 100 && Number.isSafeInteger(through) && through >= 0);
       required((sql('SELECT MAX(sequence) AS last FROM submitted')[0].last ?? 0) <= through);
       for (const { sale, pending, pok, received, warnings } of rows) {

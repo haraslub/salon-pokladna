@@ -19,7 +19,7 @@ import { ownerPath, privateFile, validateKit } from './kit.js';
 const ensure = ok => { if (!ok) throw new Error('Invalid archive'); };
 const labels = {
   accepted: 'EET potvrzeno', rejected: 'EET odmítnuto', waiting: 'Čeká na EET', sending: 'Bez potvrzení',
-  blocked: 'Čeká na předchozí záznam', retry: 'Čeká na opakování'
+  blocked: 'Čeká na předchozí záznam', retry: 'Čeká na opakování', review: 'EET vyžaduje kontrolu'
 };
 
 export function readArchive(content, config) {

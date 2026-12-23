@@ -200,5 +200,26 @@ try {
   const largeArchive = JSON.stringify({ format: 'salon-journal-1', nonce, pages: [complete.sealed] });
   assert.equal(readArchive(largeArchive, settings(stage, env)).history.length, 12001);
   assert.equal(service.requests.length, sent + 1);
+  // The issuer's signature is valid but the POK belongs to receipt one.
+  // Neither an alarm, a repeated tap nor a restart may send it again.
+  service.plans.push({ pok: receipt.pok.toUpperCase() });
+  const seventh = report([{ ...original, id: 7 }]);
+  const held = await call('report', seventh, 200, second);
+  assert.equal(held.status, 'review');
+  assert.equal(held.attempts, 1);
+  assert.equal(held.pok, undefined);
+  assert.equal((await call('readiness', { register }, 200, second)).condition, 'review');
+  await test.change({ SALON_GATE: 'closed' });
+  await test.change({ SALON_GATE: activation(replacement) });
+  assert.equal((await call('open', { join: false }, 200, second)).condition, 'review');
+  assert.equal((await call('operations', { register }, 200, second)).review, true);
+  await call('resume', { register, sequence: 7, attempts: 1 }, 409, second);
+  assert.equal((await call('report', seventh, 200, second)).status, 'review');
+  const preserved = await call('archive', { ...query, count: 7, revision: large.revision }, 200, second);
+  const disputed = readArchive(JSON.stringify({ format: 'salon-journal-1', nonce, pages: [preserved.sealed] }),
+    settings(stage, env));
+  assert.equal(disputed.rows[0].evidence.pok, receipt.pok);
+  assert.equal(disputed.rows[6].evidence.pok, '');
+  assert.equal(service.requests.length, sent + 2);
   console.log(stage + ' · protected register, signed receipts, alarm retry, corrections, review and replacement passed.');
 } finally { await test.close(); }
