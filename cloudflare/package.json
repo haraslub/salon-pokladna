@@ -31,7 +31,7 @@
     "test:eet:qr": "npm run test:eet:phone -- --qr",
     "test:eet:recovery": "npm run check && node check.js --playground --lost-reply",
     "build:register": "node register/build.js && npm run build:signer && wrangler deploy --dry-run --config register/live.jsonc --no-autoconfig --outdir dist/live/worker && wrangler deploy --dry-run --config register/rehearsal.jsonc --no-autoconfig --outdir dist/rehearsal/worker",
-    "test:register": "npm run build:register && node register/check.js && node register/check.js --rehearsal && node register/check-renewal.js",
+    "test:register": "npm run build:register && node register/check.js && node register/check.js --rehearsal && node register/check-renewal.js && node register/check-admin.js",
     "test:register:phone": "npm run build:register && PLAYWRIGHT_BROWSERS_PATH=../.playwright node register/check-phone.js",
     "register": "node register/owner.js",
     "build:signer": "wrangler deploy --dry-run --config register/sign-live.jsonc --no-autoconfig --outdir dist/live/signer && wrangler deploy --dry-run --config register/sign-rehearsal.jsonc --no-autoconfig --outdir dist/rehearsal/signer"

@@ -21,6 +21,7 @@ const help = [
   'npm run register -- live prepare          samostatná pokladna od ledna',
   'Použijte jednu verzi a jeden krok.',
   'prepare   vytvoří šifrovaná nastavení bez připojení',
+  'prepare-admin   nová pokladna s odděleným Google účtem správce',
   'check     ověří certifikát a veřejné seznamy bez hlášení tržby',
   'install   po souhlasu vytvoří uzavřenou pokladnu v Cloudflare',
   'status    ověří přístup Google a nastavení bez změn',
@@ -38,13 +39,20 @@ async function repeated(ask, label, normalize = value => value) {
   return first;
 }
 
-export async function collect(stage, ask, info, existing, pricesFrom = privateFile) {
+export async function collect(stage, ask, info, existing, pricesFrom = privateFile, withAdmin = false) {
   const domain = existing?.host?.split('.').slice(1).join('.') || await ask('Vaše doména v Cloudflare bez https');
   const host = targets[stage].prefix + domain;
   const team = existing?.team || await ask('Doména vašeho týmu Cloudflare Access');
   const site = siteSettings({ host, team });
   info('Samostatná adresa https://' + host + '/');
   const operator = await repeated(ask, 'Jediná adresa Google pro obsluhu', v => v.toLowerCase());
+  let administrator;
+  if (withAdmin) {
+    info('Správce uvidí tržby, údaje prodejce a zálohy. Může pozastavit prodej. Použijte jiný účet.');
+    administrator = await repeated(ask, 'Adresa Google pro správce', v => v.toLowerCase());
+    if (!administrator || operator === administrator) throw new SetupError('Použijte dva různé účty.');
+    await permission(ask, 'SPRAVCE');
+  }
   const eic = await ask('EIČ z DIS+ včetně CZ');
   const unit = await repeated(ask, 'Číslo stávající evidenční jednotky z DIS+');
   const name = await ask('Jméno nebo obchodní název na účtence');
@@ -63,7 +71,7 @@ export async function collect(stage, ask, info, existing, pricesFrom = privateFi
     catch { throw new SetupError('Ceník uložte jako CSV v kódování UTF-8.'); }
     prices = menu(text);
   }
-  const data = kit(stage, { ...site, operator, eic, unit, seller: { name, address, ico }, account, prices });
+  const data = kit(stage, { ...site, operator, administrator, eic, unit, seller: { name, address, ico }, account, prices });
   info('Počet položek v ceníku · ' + data.prices.items.length);
   return data;
 }
@@ -107,8 +115,8 @@ async function run(stage, action, ask, info) {
   checkConfig(stage, JSON.parse(await readFile(new URL(stage + '.jsonc', import.meta.url))));
   checkConfig(stage, JSON.parse(await readFile(new URL('sign-' + stage + '.jsonc', import.meta.url))), true);
   info('Skryté zadávání. Žádné údaje neposílejte do chatu. Zrušení pomocí Ctrl+C.');
-  if (action === 'prepare') {
-    const data = await collect(stage, ask, info, await loadSite());
+  if (action === 'prepare' || action === 'prepare-admin') {
+    const data = await collect(stage, ask, info, await loadSite(), privateFile, action === 'prepare-admin');
     info('Pro zálohu zvolte jiné heslo než pro certifikát. Bez něj se k záloze nedostanete.');
     const password = await repeated(ask, 'Dlouhé heslo k souboru nastavení');
     await permission(ask, 'ULOZIT');
@@ -157,7 +165,7 @@ async function run(stage, action, ask, info) {
 if (import.meta.main) {
   const [stage, action, ...extra] = process.argv.slice(2);
   if (!['live', 'rehearsal'].includes(stage) || extra.length ||
-      !['prepare', 'check', 'install', 'status', 'enable', 'pause', 'replace', 'recover', 'audit'].includes(action)) {
+      !['prepare', 'prepare-admin', 'check', 'install', 'status', 'enable', 'pause', 'replace', 'recover', 'audit'].includes(action)) {
     console.log(help);
     if (stage && stage !== '--help') process.exitCode = 1;
   } else {

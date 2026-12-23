@@ -13,7 +13,7 @@ export const policy = {
 export const response = status => new Response(null, { status, headers: policy });
 let keys;
 
-export async function allowed(request, env) {
+export async function allowed(request, env, administrator = '') {
   const assertion = request.headers.get('Cf-Access-Jwt-Assertion');
   const permitted = accounts(env.ACCESS_USERS, env.SUPPORT_USER);
   if (!assertion || !permitted || !env.ACCESS_AUD ||
@@ -33,7 +33,8 @@ export async function allowed(request, env) {
         !Number.isSafeInteger(payload.iat) || payload.iat > Date.now() / 1000 + 30 ||
         payload.exp <= payload.iat) return false;
     const email = payload.email.toLowerCase();
-    const profile = email === permitted.operator ? 'operator' : email === permitted.helper ? 'helper' : null;
+    const profile = email === permitted.operator ? 'operator' :
+      administrator && email === administrator ? 'admin' : email === permitted.helper ? 'helper' : null;
     return profile && { profile, expiresAt: payload.exp * 1000 };
   } catch { return false; }
 }

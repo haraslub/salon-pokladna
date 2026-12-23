@@ -170,7 +170,7 @@ function receipt(ctx) {
   const ticket = {
     id, title: 'Účtenka č. ' + id, date: stamp(entry),
     mark: trial?.live ? '' : trial?.salon ? 'ZKOUŠKA · NEPLATNÉ' : 'NANEČISTO',
-    seller: trial?.salon ? trial.sellerDetails() : [],
+    seller: trial?.salon ? trial.sellerDetails(entry.id) : [],
     register: trial?.salon && 'Pokladna ' + state.register,
     kind: !sale && labels[type], link,
     items: lines.map(line => itemDetail(line, sale ? 1 : -1)),

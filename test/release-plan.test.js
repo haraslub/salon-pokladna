@@ -21,6 +21,7 @@ test('local release checks include every register journey without running any ex
       ' --rehearsal --cash-only', ' --rehearsal --money', ' --rehearsal --limits',
       ' --interruption', ' --rehearsal --walkthrough', ' --rehearsal --tiles', ' --volume'];
     const scenarios = options.map(option => 'cloudflare node register/check-phone.js' + option);
+    scenarios.push('cloudflare node register/check-dashboard.js');
     if (flags.includes('--webkit')) scenarios.push(...scenarios.map(line => line + ' --webkit'));
     assert.deepEqual(steps.slice(7), scenarios);
   }
@@ -37,7 +38,7 @@ test('four independent pull request suites cover the full local plan, including 
   }
   const full = plan('--webkit');
   const pieces = ['finance', 'mobile', 'chromium', 'webkit'].map(name => plan('--suite=' + name));
-  assert.deepEqual(pieces.map(group => group.length), [3, 3, 13, 13]);
+  assert.deepEqual(pieces.map(group => group.length), [3, 3, 14, 14]);
   for (const group of pieces.slice(2)) assert.equal(group[0], 'cloudflare npm run test:register');
   assert.deepEqual([...new Set(pieces.flat())], full);
   assert.deepEqual(plan('--suite=mobile', '--site'), [...pieces[1].slice(0, 2), 'cloudflare npm run test:site']);

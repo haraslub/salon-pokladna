@@ -19,22 +19,8 @@ export const sha = 'http://www.w3.org/2001/04/xmlenc#sha256';
 export const uuid4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const fixture = '7E:C8:06:E6:1E:00:A9:D9:85:1C:B9:07:3D:BB:A6:6D:A0:AE:06:04:A6:2D:62:CD:02:A9:3C:8E:DC:06:1C:05';
 
-export function required(value) {
-  if (!value) throw new Error('Invalid EET data');
-  return value;
-}
-
-const localTime = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit',
-  hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'longOffset'
-});
-
-export function stamp(ms) {
-  required(Number.isSafeInteger(ms) && ms >= Date.UTC(2026, 6, 1) && ms < Date.UTC(2100, 0, 1));
-  const t = Object.fromEntries(localTime.formatToParts(ms).map(({ type, value }) => [type, value]));
-  required(/^GMT\+0[12]:00$/.test(t.timeZoneName));
-  return t.year + '-' + t.month + '-' + t.day + 'T' + t.hour + ':' + t.minute + ':' + t.second + t.timeZoneName.slice(3);
-}
+import { required, stamp } from './stamp.js';
+export { required, stamp };
 
 export function amountText(cents) {
   required(Number.isSafeInteger(cents) && cents !== 0 && Math.abs(cents) <= MAX_RECEIPT);

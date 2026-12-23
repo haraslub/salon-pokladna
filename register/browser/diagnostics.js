@@ -3,24 +3,14 @@
 import { shareReport } from './assistance.js';
 import { stage } from './release.js';
 
+import { phrases } from './phrases.js';
+import { post, profile } from './connection.js';
+import { button, text } from './ui.js';
+
 const recent = [];
-const phrases = {
-  opened: 'otevření', sale: 'prodej', pick: 'výběr', list: 'seznam', custom: 'jiná částka',
-  confirm: 'potvrzení', discount: 'sleva', catalog: 'ceník', edit: 'úprava', order: 'řazení',
-  overview: 'přehled', daily: 'kontrola dne', receipt: 'účtenka', refund: 'vrácení', returnAmount: 'částka vrácení',
-  returnReview: 'kontrola vrácení', correctPrice: 'oprava ceny', checkPrice: 'kontrola ceny',
-  practice: 'nastavení', guide: 'návod', result: 'výsledek', help: 'pomoc', backup: 'záloha',
-  clear: 'zrušení', remove: 'odebrání', seller: 'údaje prodejce', inspectQr: 'kontrola QR',
-  transferList: 'převody', checkTransfer: 'kontrola převodu', exportRecords: 'export',
-  period: 'období', exportError: 'chyba exportu', stored: 'uloženo', invalid: 'chybný vstup',
-  storage: 'chyba uložení', conflict: 'nesoulad', unreadable: 'nelze načíst', script: 'chyba aplikace',
-  promise: 'nedokončeno', online: 'připojeno', offline: 'bez připojení', sending: 'odesílání',
-  accepted: 'přijato', rejected: 'odmítnuto', warning: 'upozornění', blocked: 'čeká na původní',
-  retry: 'další pokus', waiting: 'čekání', resume: 'obnovení', review: 'nesoulad evidence'
-};
 export function trace(event) {
   if (!Object.hasOwn(phrases, event)) return;
-  recent.push({ at: Date.now(), event: phrases[event] });
+  recent.push({ at: Date.now(), event });
   if (recent.length > 20) recent.shift();
 }
 trace('opened');
@@ -43,10 +33,21 @@ function details(condition, results) {
     ({ closed: 'pozastaveno', period: 'mimo období', certificate: 'certifikát', connection: 'spojení s úřadem',
       review: 'nesoulad evidence' })[condition],
     [...codes].slice(0, 10).join(' '),
-    recent.filter(({ at }) => at <= now && now - at <= 3600000).map(({ event }) => event).join(' → ')
+    recent.filter(({ at }) => at <= now && now - at <= 3600000).map(({ event }) => phrases[event]).join(' → ')
   ].filter(Boolean).join('\n');
 }
 
 export function diagnostics(condition, results) {
-  return shareReport(details(condition, results));
+  const report = shareReport(details(condition, results));
+  if (!profile?.managed) return report;
+  const events = recent.filter(({ at }) => Date.now() - at <= 3600000).map(({ event }) => event);
+  const send = button('Poslat kroky správci', async () => {
+    send.disabled = true;
+    try {
+      const result = await post('./api/support', { register: profile.register, events });
+      if (!result.ok) throw new Error();
+      send.replaceWith(text('Kroky odeslány správci.'));
+    } catch { send.replaceWith(text('Nepodařilo se odeslat. Zavolejte podpoře.')); }
+  });
+  return [...report, text('Správci můžete poslat poslední kroky na 7 dní.'), send];
 }

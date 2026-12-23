@@ -2,7 +2,7 @@ import { trial } from './mode.js';
 import { samples } from './model.js';
 import { validSnapshot } from './schema.js';
 
-const baseName = trial?.dbName ?? 'salon-nanecisto';
+const baseName = trial?.dbName ?? (globalThis.document?.body?.dataset?.demo ? 'salon-presentation' : 'salon-nanecisto');
 export const DB_NAME = trial?.session ? baseName + '-' + trial.session.profile : baseName;
 const STORE = 'practice';
 const KEY = 'salon';

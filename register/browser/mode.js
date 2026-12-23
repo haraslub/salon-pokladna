@@ -1,3 +1,4 @@
+import { changes } from './proposal.js';
 import { contact } from './assistance.js';
 import { stage } from './release.js';
 import { change } from './model.js';
@@ -93,6 +94,7 @@ function setup({ state, go }) {
     button(state.items.length ? 'Zkontrolovat ceník' : 'Přidat první službu',
       () => state.items.length ? go('catalog') : go('edit', { kind: 'service' }), 'primary'),
     button('Údaje na účtence', () => go('seller')),
+    profile.managed && button('Změny od správce', () => go('changes')),
     installButton(),
     button('Znovu otevřít pokladnu', () => location.reload())
   ];
@@ -103,13 +105,14 @@ function tools({ go }) {
     !live && notice('Zkouška s úřadem. Bez skutečných plateb.', 'attention'),
     button('Údaje na účtence', () => go('seller')),
     profile.iban && button('Účet pro QR platby', () => go('inspectQr')),
+    profile.managed && button('Změny od správce', () => go('changes')),
     button('Telefon na podporu', () => go('contact')),
     installButton()
   ];
 }
 
-function sellerDetails() {
-  const { name, address, ico } = profile.seller;
+function sellerDetails(id) {
+  const { name, address, ico } = profile.formerSellers?.find(item => id <= item.through)?.seller ?? profile.seller;
   return [name, address, 'IČO ' + ico];
 }
 function seller({ go, state }) {
@@ -138,5 +141,5 @@ export const trial = {
   salon: true, stage, live, label, init, prepare, refresh: recheck, valid, sync, status, summary, tools, setup,
   guard, checkNewEntries, unavailable, reconnect, reportLabel, evidence, localNotice,
   trace, get hasQr() { return !!profile?.iban; }, qrOption, sellerDetails, paymentReview, recoverPayment, recoverRefund,
-  awaitingTransfers, paymentStatus, screens: { guide, contact, seller, inspectQr, help, resume, backup, transferList, checkTransfer }
+  awaitingTransfers, paymentStatus, screens: { changes, guide, contact, seller, inspectQr, help, resume, backup, transferList, checkTransfer }
 };
