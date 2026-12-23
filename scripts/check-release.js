@@ -9,8 +9,8 @@ const selection = flags.filter(flag => flag.startsWith('--suite='));
 const suite = selection[0]?.slice(8);
 if (flags.some(flag => !['--list', '--site', '--webkit', ...selection].includes(flag)) ||
     (selection.length && (selection.length !== 1 || !suites.includes(suite) ||
-      flags.includes('--site') || flags.includes('--webkit')))) {
-  console.error('Usage: npm run test:release -- [--list] [[--site] [--webkit] | --suite=finance|mobile|chromium|webkit]');
+      (flags.includes('--site') && suite !== 'mobile') || flags.includes('--webkit')))) {
+  console.error('Usage: npm run test:release -- [--list] [[--site] [--webkit] | --suite=mobile [--site] | --suite=finance|chromium|webkit]');
   process.exit(2);
 }
 const root = new URL('../', import.meta.url);
@@ -54,8 +54,14 @@ for (const [index, [cwd, command, ...args]] of steps.entries()) {
   const result = spawnSync(command === 'node' ? process.execPath : command, args, { cwd, env, stdio: 'inherit' });
   if (result.status !== 0) {
     console.error('Stopped at ' + label);
+    if (result.signal) console.error('Process stopped by ' + result.signal);
     if (result.error) console.error(result.error.message);
     process.exit(result.status ?? 1);
   }
 }
-if (!flags.includes('--list')) console.log((suite ?? 'Full release') + ' checks passed. Device and owner checks are still required.');
+if (!flags.includes('--list')) {
+  const checks = suite ?? ('Local release with Chromium' + (flags.includes('--webkit') ? ' and WebKit' : ' only'));
+  const site = !suite || suite === 'mobile' ?
+    (flags.includes('--site') ? ' Used the configured hostname locally.' : ' Used a fictional hostname.') : '';
+  console.log(checks + ' checks passed.' + site + ' Device and owner checks are still required.');
+}
