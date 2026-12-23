@@ -3,7 +3,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { required } from '../reporting/soap.js';
 import { validRegister } from './period.js';
-import { validSize } from './settings.js';
+import { validEic, validSize, validUnit } from './settings.js';
 import { alertDestination } from './alerts.js';
 
 const materialNames = ['SIGNING_KEY', 'CERTIFICATE', 'CASH_ROOT', 'CASH_ISSUER', 'REPLY_ROOT', 'REPLY_ISSUER'];
@@ -26,7 +26,7 @@ export function signerSettings(stage, env) {
   required(env.SIGNER_GATE === gate(env) && /^[a-f0-9]{64}$/.test(env.VAULT_KEY));
   const owner = JSON.parse(env.OWNER_SCOPE);
   required(owner.stage === stage && validRegister(stage, owner.register) &&
-    /^CZ\d{8,10}$/.test(owner.eic) && /^[1-9]\d{0,8}$/.test(owner.unit) &&
+    validEic(owner.eic) && validUnit(owner.unit) &&
     /^[a-f0-9]{64}$/.test(owner.scope) && /^[a-f0-9]{32}$/.test(owner.activation) &&
     ['manual', 'automatic'].includes(env.RENEWAL) &&
     (env.ALERT_URL === 'off' || alertDestination(env.ALERT_URL)) &&
