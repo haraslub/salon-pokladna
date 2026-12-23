@@ -94,7 +94,7 @@ function setup({ state, go }) {
     button(state.items.length ? 'Zkontrolovat ceník' : 'Přidat první službu',
       () => state.items.length ? go('catalog') : go('edit', { kind: 'service' }), 'primary'),
     button('Údaje na účtence', () => go('seller')),
-    profile.managed && button('Změny od správce', () => go('changes')),
+    profile.managed && button('Změny od správce', () => go('changes', { fromSetup: true })),
     installButton(),
     button('Znovu otevřít pokladnu', () => location.reload())
   ];

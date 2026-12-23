@@ -22,6 +22,30 @@ export const title = value => h('h1', { tabIndex: -1 }, value);
 export const heading = value => h('h2', {}, value);
 export const button = (label, onclick, style = '', props) =>
   h('button', { type: 'button', class: style, onclick, ...props }, label);
+// A fast Tab must still reach a newly displayed confirmation. Native
+// disabled would remove that stop from keyboard and switch navigation.
+export function guardSecondTap(control, blocked) {
+  control.setAttribute('aria-disabled', 'true');
+  const keyboardFocus = () => {
+    if (control.matches(':focus-visible')) control.removeAttribute('aria-disabled');
+  };
+  const skip = event => {
+    // Keyboard activation has no tap count. A subsequent touch at the
+    // same location stays blocked even if the user moved focus first.
+    if (!event.detail && !control.hasAttribute('aria-disabled')) return;
+    blocked?.();
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  control.addEventListener('focus', keyboardFocus);
+  control.addEventListener('click', skip, true);
+  setTimeout(() => {
+    control.removeEventListener('focus', keyboardFocus);
+    control.removeEventListener('click', skip, true);
+    control.removeAttribute('aria-disabled');
+  }, 400);
+}
+
 export function reviewed(label, onclick, style = 'primary') {
   const control = button(label, onclick, style);
   control.dataset.review = '';
