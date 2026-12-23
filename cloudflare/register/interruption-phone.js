@@ -89,7 +89,10 @@ export async function interruptionJourney({ suite, tap, visible, confirmed, conf
   await disconnect(false);
   await visible(confirmed);
   await tap('Účtenka č. 2');
+  await tap('Další');
+  await tap('Kontrola');
   await visible('Přijetí neověřeno');
+  await tap('Zpět');
   assert.equal(service.requests.length, 2);
   assert.equal(service.results.size, 2);
   assert.equal(service.requests[1].sale.dat_trzby, '2027-01-03T00:00:06+01:00');
