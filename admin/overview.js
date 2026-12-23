@@ -36,7 +36,7 @@ export function overview(s) {
     box('hero', box('', text('Dnešní tržby', 'eyebrow'), text(money(total), 'total'),
       text('Záznamy včetně oprav · ' + count)),
     box('methods', badge('cash', 'Hotově', s.totals.find(item => item.method === 'cash')?.net ?? 0),
-      badge('qr', 'QR platba', s.totals.find(item => item.method === 'qr')?.net ?? 0))),
+      badge('qr', 'QR', s.totals.find(item => item.method === 'qr')?.net ?? 0))),
     note('Dnes podle času v Praze. QR částky zahrnují i převody čekající na kontrolu v bance.'),
     box('columns',
       card('Co vyžaduje pozornost', items.length ? items : notice('Bez aktuálních upozornění', true)),

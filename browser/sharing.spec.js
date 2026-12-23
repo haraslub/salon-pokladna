@@ -179,3 +179,43 @@ test('a name outside the embedded font keeps the original text for system printi
   await page.emulateMedia({ media: 'print' });
   await expect(page.locator('.ticket')).toContainText('Maska 🌸');
 });
+
+test('trial seller details are editable, printed and shared only on the intended receipts', async ({ page }) => {
+  await phone(page, async ({ tap, fill, button }, access) => {
+    const edit = async (name, ico) => {
+      await tap('Nastavení');
+      await tap('Správa');
+      await tap('Údaje na účtence');
+      await fill('Jméno a příjmení nebo název firmy', name);
+      await fill('IČO', '12');
+      await tap('Uložit');
+      await expect(page.locator('#field-error')).toContainText('8 číslic');
+      await fill('IČO', ico);
+      await tap('Uložit');
+      await tap('Prodej');
+    };
+    await edit('Zkušební salon A', '00123456');
+    await page.reload();
+    await openReceipt({ tap });
+    const details = page.locator('.ticket .seller');
+    await expect(details).toContainText('Zkušební salon A');
+    await expect(details).toContainText('IČO 00123456');
+    await page.emulateMedia({ media: 'print' });
+    await expect(details).toBeVisible();
+    await page.emulateMedia({ media: 'screen' });
+    const [file] = await Promise.all([page.waitForEvent('download'), tap(save)]);
+    checkPdf(await readFile(await file.path()), raw => {
+      expect(raw).toContain('Zkušební salon A');
+      expect(raw).toContain('IČO 00123456');
+      expect(raw).toContain('NANEČISTO');
+    });
+    await edit('Salon B', '00987654');
+    await expect(button(/Prodej č. 1/)).toHaveCount(0);
+    for (const step of [/Krém/, 'Hotově', 'Potvrdit prodej', 'Účtenka č. 2']) await tap(step);
+    await expect(details).toContainText('Salon B');
+    await tap('Účtenky');
+    await tap(/Prodej č. 1/);
+    await expect(details).toContainText('IČO 00123456');
+    expect(JSON.stringify(access.accepted)).not.toMatch(/salon|00123456|00987654/i);
+  });
+});

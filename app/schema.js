@@ -1,4 +1,4 @@
-import { KINDS, MAX_FAVOURITES, MAX_QTY, METHODS, OUTCOMES, VERSION, refundQuote } from './model.js';
+import { KINDS, MAX_FAVOURITES, MAX_QTY, METHODS, OUTCOMES, VERSION, refundQuote, validSellers } from './model.js';
 import { adjustment, MAX_PRICE, MAX_RECEIPT, total } from './money.js';
 import { validChecks } from './transfers.js';
 
@@ -25,6 +25,7 @@ export function validSnapshot(state) {
       !positive(state.nextItem) || !known(OUTCOMES, state.simulation)) return false;
   const { items, favourites, draft, entries } = state;
   if (!Array.isArray(items) || !Array.isArray(favourites) || !Array.isArray(entries)) return false;
+  if (!validSellers(state)) return false;
   const ids = new Set();
   for (const item of items) {
     if (!priced(item) || !known(KINDS, item.kind) || !positive(item.id) ||

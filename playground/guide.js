@@ -18,7 +18,7 @@ export function guide({ go, route }) {
         box('notice positive', icon('check'), span('', label('Test EET potvrzen'), ' znamená, že test přijal záznam o prodeji.'))),
       h('section', { class: 'stack' },
         heading('Zkouška QR platby'),
-        h('p', {}, label('QR platba'), ' hned zobrazí kód. V bance nic neposílejte. Pak zvolte ', label('Zpět ke kontrole'), '.')),
+        h('p', {}, 'Nejdřív nastavte účet v části ', label('Nastavení → Správa'), '. Po volbě ', label('QR'), ' ověřte částku a účet pod kódem. Nic neposílejte. Zvolte ', label('Zpět'), '.')),
       h('section', { class: 'sheet stack' },
         heading('Když se spletete'),
         h('p', {}, 'Před potvrzením zvolte ', label('Upravit prodej'), '.'),

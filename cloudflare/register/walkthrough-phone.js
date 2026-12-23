@@ -23,7 +23,7 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
     assert.equal(await getPage().locator('canvas').count(), 0);
   };
   await tap('Otevřít pokladnu');
-  await visible('Co přidat?');
+  await visible('Výběr položek');
   await getPage().waitForFunction(() => !!navigator.serviceWorker.controller);
   for (const [i, name] of ['Ošetření', 'Krém', 'Obočí', 'Maska'].entries()) {
     if (i) await tap('Nový prodej');
@@ -34,7 +34,7 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
       await price(i === 3 ? 249 : amounts[i]);
       await tap('Přidat k prodeji');
     }
-    if (tiles) assert.equal(await getPage().getByText('QR platba').count(), 0);
+    if (tiles) assert.equal(await getPage().getByText('QR').count(), 0);
     if (i === 3) {
       await tap('Sleva');
       await visible('Sleva v Kč');
@@ -262,7 +262,7 @@ async function overlappingUpdates(page, secondTab, stage, disconnect, suite) {
   const gate = suite.env.SALON_GATE;
   const revision = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).revision, key);
   const other = await secondTab();
-  await other.getByText('Co přidat?').waitFor();
+  await other.getByText('Výběr položek').waitFor();
   try {
     await other.evaluate(({ key, stop }) => {
       addEventListener('storage', event => {
@@ -323,6 +323,6 @@ async function overlappingUpdates(page, secondTab, stage, disconnect, suite) {
   await suite.change({ SALON_GATE: gate });
   await disconnect(false);
   await page.reload();
-  await page.getByText('Co přidat?').waitFor();
+  await page.getByText('Výběr položek').waitFor();
   assert.equal(await page.evaluate(async () => (await import('./connection.js')).profile.condition), 'ready');
 }

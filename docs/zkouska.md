@@ -28,22 +28,26 @@ Tap **Přihlásit znovu** (sign in again) and choose your usual Google account. 
 
 After choosing the treatment, tap **Přidat další položku → Krém** (add item → cream). Choose **Upravit** and tap **Více** (more) next to the cream. Check that the total is **1 300 Kč**.
 
-Choose **QR platba** (QR payment). In practice mode you can confirm a simulated payment without a code.
+Choose **QR** (QR payment). In practice mode you can confirm a simulated payment without a code.
 
 ## Other checkout actions
 
 - In practice and the trial, open **Další způsoby platby** (other payment methods) for **Kartou** (card), **Převodem** (bank transfer) or **Jiné** (other).
 - To discard the entire unfinished sale, tap **Zrušit prodej** and check the amount. **Pokračovat v prodeji** keeps the order. **Ano, zrušit prodej** clears it. Saved receipts stay unchanged.
 
+## Seller details on practice receipts
+
+Open **Nastavení → Správa → Údaje na účtence**. Enter a fictional seller name and eight-digit IČO for practice. Choose **Uložit**. Future receipts, their shared PDFs, printouts and backups include these details. Older receipts keep the details used at the time of sale. The dedicated register uses its own approved seller settings.
+
 ## Try a QR payment
 
-1. In **Zkouška EET**, tap **QR platba**. The code appears immediately. Without a verified account, the sample code may be rejected by the bank. After a reload, check whether payment has already started before tapping **Ukázat QR kód** (show QR code).
+1. In **Zkouška EET**, tap **QR**. If the account is missing, choose **Nastavit účet** and confirm the receiving account. Check the number shown under the code. After a reload, check whether payment has already started before tapping **Ukázat QR kód** (show QR code).
 2. Scan with a second phone. Check the amount and **cancel in the banking app**. A code using your own account can initiate a real payment.
-3. Tap **Zpět ke kontrole** (back to review). Displaying the code leaves the sale unsaved. To finish the fictional sale, tap **Potvrdit prodej** once.
+3. Tap **Zpět** (back to review). Displaying the code leaves the sale unsaved. To finish the fictional sale, tap **Potvrdit prodej** once.
 
 **Přijetí neověřeno** means you still need to check the bank. An EET acknowledgement tells you nothing about whether the funds arrived.
 
-Open **Účtenky → Převody ke kontrole** (receipts → transfers to check). This list includes earlier days. Select a transfer to practise confirming receipt or choose **Nechat na později** (leave for later). Use **Bez převodu** (no transfer) when no funds moved. This keeps the sale. To change the decision, open the receipt and choose **Další → Kontrola** (more → transfer check).
+Open **Účtenky → Převody ke kontrole** (receipts → transfers to check). This list includes earlier days. Select a transfer to practise confirming receipt or choose **Nechat na později** (leave for later). Check the listed items. Choose **Ne, nepřišly** (money did not arrive) or **Ne, neodešly** (money was not sent) only to close the check when no funds moved. This keeps the sale. To change the decision, open the receipt and choose **Další → Kontrola** (more → transfer check).
 
 ## Correct a mistake
 

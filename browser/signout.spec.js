@@ -164,7 +164,7 @@ test('with local storage blocked the open tabs still lock and retry survives rel
     const other = await page.context().newPage();
     try {
       await other.goto(page.url());
-      await controls(other).heading('Co přidat?');
+      await controls(other).heading('Výběr položek');
       await review(ui);
       access.logoutError = 503;
       await ui.tap(confirm);
@@ -177,7 +177,7 @@ test('with local storage blocked the open tabs still lock and retry survives rel
       await locked(page, login);
       await locked(other, login);
       await ui.tap(login);
-      await ui.heading('Co přidat?');
+      await ui.heading('Výběr položek');
       expect([access.signouts, access.signins]).toEqual([2, 1]);
     } finally { await other.close(); }
   });

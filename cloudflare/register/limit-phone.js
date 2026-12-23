@@ -1,7 +1,7 @@
 // Synthetic phone only. A stale copy must never invite another payment.
 import assert from 'node:assert/strict';
 
-export async function limitJourney({ getPage, secondTab, tap, visible, confirmed, confirmation, suite, stage,
+export async function limitJourney({ getPage, secondTab, tap, visible, confirmed, confirmedAfterRestart, confirmation, suite, stage,
   disconnect, reopen, downloaded, interruptOpening }) {
   const page = getPage();
   const problems = [];
@@ -9,7 +9,7 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   const button = name => page.getByRole('button', { name, exact: true });
   const unready = 'Částka je příliš vysoká. Upravte prodej.';
   await tap('Otevřít pokladnu');
-  await visible('Co přidat?');
+  await visible('Výběr položek');
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   const renewalStyle = await page.evaluate(async () => {
     const { profile } = await import('./connection.js');
@@ -43,7 +43,7 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   assert.deepEqual(invalid, [false, false, false, false, true]);
   await page.reload();
   await visible('100 000 000 Kč');
-  await tap('QR platba');
+  await tap('QR');
   await visible('Částka je pro QR platbu příliš vysoká. Zkontrolujte prodej.');
   assert.equal(await page.locator('canvas').count(), 0);
   await tap('Hotově');
@@ -185,9 +185,9 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   // Restore the synthetic phone, independently of the read-only server.
   await changeSyntheticPrice(80000);
   await reopen();
-  await visible(confirmed);
+  await confirmedAfterRestart();
 
-  await openingFailures({ getPage, disconnect, reopen, visible, confirmed, suite });
+  await openingFailures({ getPage, disconnect, reopen, visible, confirmedAfterRestart, suite });
 
   // The phone's local copy and its cached acceptance still agree with
   // each other. A server restored to the same count can still disagree.
@@ -209,7 +209,7 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   assert.equal(suite.service.requests.length, 1);
   await getPage().evaluate(() => localStorage.removeItem('simulate-different-journal'));
   await reopen();
-  await visible(confirmed);
+  await confirmedAfterRestart();
 
   // The account check succeeds but connectivity drops immediately after
   // it. Keep the existing paired phone usable within the offline window.
@@ -219,10 +219,10 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   interruptOpening(false);
   await disconnect(true);
   await reopen();
-  await visible(confirmed);
+  await confirmedAfterRestart();
   await disconnect(false);
   await reopen();
-  await visible(confirmed);
+  await confirmedAfterRestart();
 
   // An incomplete cached acknowledgement has no confirmation code.
   // Show it as pending offline and re-read the server without a second send.
@@ -234,11 +234,11 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   });
   await disconnect(true);
   await reopen();
-  await visible('Co přidat?');
-  check(!await getPage().getByText(confirmed, { exact: true }).isVisible(), 'incomplete offline confirmation');
+  await visible('Výběr položek');
+  await visible('Čeká na EET · 1. Prodeje neopakujte.');
   await disconnect(false);
   await reopen();
-  await visible(confirmed);
+  await confirmedAfterRestart();
   await tap('Účtenky');
   await tap('Nastavení');
   await tap('Správa');
@@ -270,7 +270,7 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   await disconnect(true);
   await reopen();
   await getPage().locator('dialog[open], main h1').first().waitFor();
-  check(!await getPage().getByText('Co přidat?', { exact: true }).isVisible(), 'shortened offline receipt history');
+  check(!await getPage().getByText('Výběr položek', { exact: true }).isVisible(), 'shortened offline receipt history');
   await disconnect(false);
   await reopen();
   await visible('Pokladna potřebuje kontrolu.');
@@ -280,12 +280,12 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
     await localData({ ...await localData(), entries });
   }, receipts);
   await reopen();
-  await visible('Co přidat?');
+  await visible('Výběr položek');
 
   // The competing receipt reaches the journal between reviewing the
   // amount and tapping confirm, after the last foreground refresh.
   const other = await secondTab();
-  await other.getByText('Co přidat?', { exact: true }).waitFor();
+  await other.getByText('Výběr položek', { exact: true }).waitFor();
   await getPage().bringToFront();
   await tap(/Ošetření/);
   await tap('Hotově');
@@ -317,7 +317,7 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   console.log('Limits, pauses during opening and payment, storage errors, confirmation recovery, clock reversal and journal conflict passed.');
 }
 
-async function openingFailures({ getPage, disconnect, reopen, visible, confirmed, suite }) {
+async function openingFailures({ getPage, disconnect, reopen, visible, confirmedAfterRestart, suite }) {
   const context = getPage().context();
   await context.addInitScript(() => {
     const scenario = localStorage.getItem('simulate-opening');
@@ -351,7 +351,7 @@ async function openingFailures({ getPage, disconnect, reopen, visible, confirmed
   await simulate('pause');
   await disconnect(true);
   await reopen();
-  await visible('Co přidat?');
+  await visible('Výběr položek');
   assert.equal(await getPage().evaluate(async () => (await import('./connection.js')).profile.condition), 'closed');
   await visible('Pokladna je pozastavená. Zavolejte podpoře.');
   await disconnect(false);
@@ -363,7 +363,7 @@ async function openingFailures({ getPage, disconnect, reopen, visible, confirmed
   }
   await simulate(null);
   await reopen();
-  await visible(confirmed);
+  await confirmedAfterRestart();
   const couldConfirm = await getPage().evaluate(async () => {
     const { trial } = await import('./mode.js');
     const state = await (await import('./storage.js')).localData();
@@ -379,6 +379,6 @@ async function openingFailures({ getPage, disconnect, reopen, visible, confirmed
   assert.equal(couldConfirm, false);
   await visible('Uložené prodeje nejdou otevřít.');
   await reopen();
-  await visible(confirmed);
+  await confirmedAfterRestart();
   assert.equal(suite.service.requests.length, 1);
 }

@@ -105,6 +105,14 @@ const tap = name => page.getByRole('button', { name, exact: typeof name === 'str
 const visible = text => page.getByText(text, { exact: true }).first().waitFor({ state: 'visible' });
 const confirmed = live ? 'EET potvrzeno' : 'Zkouška potvrzena úřadem';
 const confirmation = live ? 'Peníze jsem převzala' : 'Potvrdit zkoušku';
+// The home screen shows exceptions only. Verify saved confirmations via Správa.
+async function confirmedAfterRestart() {
+  await visible('Výběr položek');
+  await tap('Nastavení');
+  await tap('Správa');
+  await visible('EET potvrzeno u všech záznamů.');
+  await tap('Prodej');
+}
 async function inspect(name, axe = true) {
   const shot = process.argv.includes('--screens');
   const normal = { width: 360, height: 740 };
@@ -113,7 +121,7 @@ async function inspect(name, axe = true) {
     await page.setViewportSize({ width, height: 740 });
     await page.evaluate(size => { document.documentElement.style.fontSize = size + '%'; }, size);
     const problems = await page.evaluate(() => {
-      const bad = Array.from(document.querySelectorAll('button, input, summary, h1, .notice, .amount, .payment-code'))
+      const bad = Array.from(document.querySelectorAll('button, input, summary, h1:not(.sr), .notice, .amount, .payment-code'))
         .filter(el => el.getClientRects().length && (el.getBoundingClientRect().right > innerWidth + 1 ||
           el.getBoundingClientRect().left < -1 || el.scrollWidth > el.clientWidth + 2))
         .map(el => el.tagName + '.' + el.className);
@@ -257,7 +265,7 @@ async function offlineBacklog(active) {
   assert.equal(service.requests.length, 1);
   await suite.change({}, signer);
   await page.reload();
-  await visible('Co přidat?');
+  await visible('Výběr položek');
   await page.evaluate(async () => { window.phoneTest = await import('./connection.js'); });
   await page.waitForFunction(() => {
     const { answers } = window.phoneTest;
@@ -281,11 +289,11 @@ async function cashOnly(active) {
   assert.equal(service.requests.length, 0);
   await suite.change(active);
   await page.reload();
-  await visible('Co přidat?');
+  await visible('Výběr položek');
   assert.equal(await page.getByText('Ošetření').count(), 0);
   await inspect('cash-only');
   await tap(/Péče o oči/);
-  assert.equal(await page.getByText('QR platba').count(), 0);
+  assert.equal(await page.getByText('QR').count(), 0);
   assert.ok(await page.locator('.payments .cash').evaluate(button =>
     button.offsetWidth === button.parentElement.clientWidth));
   await tap('Hotově');
@@ -338,7 +346,7 @@ async function journey() {
   await inspect('check-account');
   await suite.change(active);
   await page.reload();
-  await visible('Co přidat?');
+  await visible('Výběr položek');
   await inspect('home');
   await visible(live ? 'Pokladna' : 'Zkouška EET');
   await visible('Pomoc');
@@ -363,7 +371,7 @@ async function journey() {
   await tap(/Krém/);
   await tap('Upravit');
   await tap('Více · Krém');
-  await tap('QR platba');
+  await tap('QR');
   const pixelData = await page.locator('canvas').evaluate(canvas => canvas.toDataURL().split(',')[1]);
   const image = PNG.sync.read(Buffer.from(pixelData, 'base64'));
   const decoded = jsQR(new Uint8ClampedArray(image.data), image.width, image.height);
@@ -381,7 +389,7 @@ async function journey() {
   await tap('Kontrola');
   await visible('Přijetí ověřeno ručně');
   await tap('Zpět');
-  await printReceipt(2, 'Ošetření', 'Krém', '1 300 Kč', 'QR platba', 'Převod ověřte v bance.');
+  await printReceipt(2, 'Ošetření', 'Krém', '1 300 Kč', 'QR', 'Převod ověřte v bance.');
   assert.equal(service.requests.length, 2);
   await tap('Účtenky');
   await visible('2 100 Kč');
@@ -419,7 +427,7 @@ async function journey() {
   await announced('100');
   await tap('Upravit prodej');
   await announced('99,50');
-  await tap('QR platba');
+  await tap('QR');
   await announced('99,50');
   await tap('Upravit prodej');
   await tap('Hotově');
@@ -436,11 +444,12 @@ async function journey() {
   await printReceipt(3, 'Péče o pleť', '99,50 Kč', 'Zaokrouhlení', '0,50 Kč', '100 Kč', 'Hotově');
   assert.equal(service.requests.length, 2);
   await page.reload();
-  await visible('Co přidat?');
-  await visible('EET čeká na spojení. Prodej neopakujte.');
+  await visible('Výběr položek');
+  await visible('Čeká na EET · 1. Prodeje neopakujte.');
   online = true;
   await page.context().setOffline(false);
-  await visible(confirmed);
+  await confirmedAfterRestart();
+  await tap('Účtenky');
   assert.equal(service.requests.length, 3);
   assert.equal(service.requests[2].sale.celk_trzba, '100.00');
   await tap(/Prodej č. 3/);
@@ -486,8 +495,7 @@ async function journey() {
   await tap('Ano, odhlásit se');
   await visible('Odhlášeno.');
   await tap('Přihlásit přes Google');
-  await visible('Co přidat?');
-  await visible(confirmed);
+  await confirmedAfterRestart();
   await tap('Účtenky');
   await visible('2 200 Kč');
   await suite.change({ SALON_GATE: 'closed' });
@@ -518,7 +526,7 @@ async function journey() {
   for (const pok of service.results.values()) assert.ok(recoveredCsv.includes(pok));
   await suite.change({ ...next, SALON_GATE: activation(next) });
   await page.reload();
-  await visible('Co přidat?');
+  await visible('Výběr položek');
   await tap(/Ošetření/);
   await tap('Hotově');
   await tap(confirmation);
@@ -535,8 +543,7 @@ async function journey() {
   await visible('Vyberte svůj účet Google.');
   assert.equal(service.requests.length, 4);
   await tap('Přihlásit znovu');
-  await visible('Co přidat?');
-  await visible(confirmed);
+  await confirmedAfterRestart();
   assert.equal(service.requests.length, 5);
   assert.equal(service.requests.at(-1).sale.porad_cis, '5');
   assert.equal(service.requests.at(-1).sale.celk_trzba, '150.00');
@@ -604,7 +611,7 @@ try {
     }
     await newPhone();
     await run({
-      suite, stage, tap, visible, confirmed, confirmation, downloaded, inspect, printReceipt,
+      suite, stage, tap, visible, confirmed, confirmedAfterRestart, confirmation, downloaded, inspect, printReceipt,
       tiles, backupFailures, interruptBackup(value) { failBackup = value; },
       interruptBook(value) { failBook = value; },
       getPage: () => page,

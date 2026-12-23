@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { composeIBAN } from 'ibantools';
 import jsQR from 'jsqr';
-import { exampleAccount, paymentGrid, paymentText, receivingAccount } from '../payments/qr.js';
+import { paymentGrid, paymentText, receivingAccount } from '../payments/qr.js';
 import { assetsFor } from '../scripts/assets.js';
 
-// All-zero BBAN and bank code. The structural checksum is for an offline
-// decoder test. Never use a real beneficiary or save a payment QR image.
-const fixture = composeIBAN({ countryCode: 'CZ', bban: '0'.repeat(20) });
+// Fictional Czech destination for independent offline decoding.
+const fixture = 'CZ3699990000190000000123';
+const zero = composeIBAN({ countryCode: 'CZ', bban: '0'.repeat(20) });
 
 test('Czech payment instructions preserve precise haléře and reject invalid inputs', () => {
   for (const [cents, expected] of [[1, '0.01'], [9950, '99.50'], [130000, '1300.00'], [999999999, '9999999.99']]) {
@@ -39,13 +39,13 @@ test('an independent reader decodes the rendered grid without any bank interacti
 });
 
 test('the domestic account and Czech IBAN identify the same destination with or without a prefix', () => {
-  assert.equal(fixture, exampleAccount);
+  assert.throws(() => paymentGrid(zero, 100), TypeError);
   for (const [domestic, iban] of [['19-123/9999', 'CZ3699990000190000000123'], ['123/9999', 'CZ5099990000000000000123']]) {
     assert.deepEqual(receivingAccount(domestic), { iban, domestic });
     assert.deepEqual(receivingAccount(iban.toLowerCase().match(/.{4}/g).join(' ')), { iban, domestic });
   }
   assert.equal(receivingAccount('000019 - 0000000123 / 9999').domestic, '19-123/9999');
-  for (const invalid of [fixture, '19-124/9999', '21-123/9999', '123/0000', '00/9999', '123/999',
+  for (const invalid of [zero, '19-124/9999', '21-123/9999', '123/0000', '00/9999', '123/999',
     '19-123/9999*MSG:bad', '123/9999\n', 'CZ3799990000190000000123', null, [], '']) {
     assert.equal(receivingAccount(invalid), null);
   }

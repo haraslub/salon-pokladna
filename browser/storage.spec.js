@@ -96,7 +96,7 @@ test('blocked storage at startup allows a draft and explicit retry after storage
   await expect(page.locator('#storage')).toContainText('Úložiště není dostupné');
   await tap(/Krém/);
   await sum('250');
-  await tap('QR platba');
+  await tap('QR');
   await tap('Potvrdit prodej');
   await heading('Je vše správně?');
   await expect(button(/Účtenka/)).toHaveCount(0);
@@ -137,10 +137,13 @@ test('a second tab cannot silently submit the same restored checkout', async ({ 
   await other.tap('Potvrdit prodej');
   await expect(second.locator('#storage')).toContainText('v jiném okně');
   await other.tap('Načíst poslední stav');
-  await other.heading('Co přidat?');
+  await other.heading('Výběr položek');
   await other.tap('Účtenky');
   await other.sum('800');
   await expect(second.locator('.history-item')).toHaveCount(1);
   await page.reload();
+  await salon.heading('Výběr položek');
+  await expect(salon.button(/Prodej č. 1/)).toHaveCount(0);
+  await salon.tap('Účtenky');
   await expect(salon.button(/Prodej č. 1/)).toBeVisible();
 });

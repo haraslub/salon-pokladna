@@ -39,7 +39,7 @@ export async function decoded(page, expected) {
   assert.equal(code?.data, 'SPD*1.0*ACC:CZ3699990000190000000123*AM:' + expected + '*CC:CZK');
 }
 
-export async function moneyJourney({ suite, stage, tap, visible, confirmed, confirmation, downloaded, inspect, printReceipt,
+export async function moneyJourney({ suite, stage, tap, visible, confirmed, confirmedAfterRestart, confirmation, downloaded, inspect, printReceipt,
   getPage, reopen, secondTab, loseNextReply, disconnect }) {
   const { service } = suite;
   const live = stage === 'live';
@@ -79,7 +79,7 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   };
 
   await tap('Otevřít pokladnu');
-  await visible('Co přidat?');
+  await visible('Výběr položek');
   await getPage().waitForFunction(() => !!navigator.serviceWorker.controller);
   await tap(/Ošetření/);
   await visible('Hotově');
@@ -131,10 +131,10 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   checkThrough(1);
   await disconnect(true);
   await reopen();
-  await visible(pending);
+  await visible('Čeká na EET · 1. Prodeje neopakujte.');
   checkThrough(1);
   await disconnect(false);
-  await visible(confirmed);
+  await confirmedAfterRestart();
   checkThrough(1);
 
   // A second customer can intentionally pay the same amount. Interrupt
@@ -154,7 +154,7 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await visible('799 Kč');
   await inspect('cash-correction');
   const idleTab = await secondTab();
-  await idleTab.getByText('Co přidat?', { exact: true }).waitFor();
+  await idleTab.getByText('Výběr položek', { exact: true }).waitFor();
   await getPage().bringToFront();
   await refuseNextWrite(getPage());
   await tap('Potvrdit opravu');
@@ -190,7 +190,7 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await tap(/Krém/);
   await tap('Upravit');
   await tap('Více · Krém');
-  await tap('QR platba');
+  await tap('QR');
   await decoded(getPage(), '1300.00');
   const second = await secondTab();
   await second.getByRole('button', { name: 'Upravit prodej' }).tap();
@@ -203,7 +203,7 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await visible('Prodej se změnil. Zkontrolujte částku.');
   assert.equal(await getPage().locator('canvas').count(), 0);
   await tap('Obnovit stránku');
-  await tap('QR platba');
+  await tap('QR');
   await decoded(getPage(), '1260.02');
   await inspect('discount-qr');
   if (live) {
@@ -284,7 +284,7 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await tap(/Krém/);
   await price('25');
   await tap('Použít slevu');
-  await tap('QR platba');
+  await tap('QR');
   await decoded(getPage(), '1250.00');
   await twice(qrConfirm);
   await visible('Oprava uložena');
@@ -473,7 +473,7 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await savedAnswers.dispose();
   assert.equal(service.requests.length, 12);
   await reopen();
-  await visible(confirmed);
+  await confirmedAfterRestart();
 
   // An old warning must not mask renewal. A later rejection needs its own
   // action immediately, even when the help screen is already open.
@@ -499,7 +499,7 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await tap('Po opravě nastavení');
   await visible('Záznam č. 12');
   await reopen();
-  await visible(confirmed);
+  await confirmedAfterRestart();
   assert.equal(service.requests.length, 12);
 
   // Same receipts, but the phone has gone back to an older transfer log.

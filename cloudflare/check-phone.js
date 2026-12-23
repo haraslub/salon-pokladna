@@ -83,12 +83,12 @@ export async function checkPhone(mf, origin, operator, helper, qr = false) {
       await tap('Prodej');
     }
     await tap(/Ošetření/);
-    await tap(qr ? 'QR platba' : 'Hotově');
+    await tap(qr ? 'QR' : 'Hotově');
     if (qr) {
       const pixels = PNG.sync.read(await page.locator('canvas').screenshot());
       const decoded = jsQR(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height);
       assert.equal(decoded?.data, 'SPD*1.0*ACC:CZ3699990000190000000123*AM:800.00*CC:CZK');
-      await tap('Zpět ke kontrole');
+      await tap('Zpět');
     }
     renew = true;
     await tap('Potvrdit prodej');

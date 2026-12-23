@@ -81,7 +81,7 @@ test('a product name is text, removal is confirmed and the reset can be cancelle
   await tap('Smazat celý trénink');
   await tap('Ano, vše smazat');
   await page.reload();
-  await heading('Co přidat?');
+  await heading('Výběr položek');
   await expect(button(/růže/)).toHaveCount(0);
   await tap('Účtenky');
   await expect(page.locator('.history-item')).toHaveCount(0);

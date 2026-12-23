@@ -60,7 +60,7 @@ test('changing Google accounts never transfers the draft or queued entry between
     await tap('Potvrdit prodej');
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.getByRole('dialog').getByRole('button').tap();
-    await heading('Co přidat?');
+    await heading('Výběr položek');
     await expect(page.locator('.last-sale')).toHaveCount(0);
     await tap(/Krém/);
     await sum('250');
@@ -124,7 +124,7 @@ test('expired help submission asks for sign-in and never shares a report automat
     await tap('Odeslat hlášení');
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.getByRole('dialog').getByRole('button').tap();
-    await heading('Co přidat?');
+    await heading('Výběr položek');
     expect(access.requests).toEqual([]);
     await tap('Pomoc');
     await tap('Sdílet hlášení');
@@ -202,9 +202,9 @@ test('the Back button cannot reopen a helper screen on the operator account', as
     await tap('Zpět');
     access.profile = 'operator';
     await page.reload();
-    await heading('Co přidat?');
+    await heading('Výběr položek');
     await page.goBack();
-    await heading('Co přidat?');
+    await heading('Výběr položek');
     await expect(page.getByLabel('Kód hlášení')).toHaveCount(0);
     expect(access.requests).toEqual([]);
   });
@@ -218,7 +218,7 @@ test('switching in a second tab locks the first and preserves the new offline pr
     try {
       access.profile = 'helper';
       await other.goto(page.url());
-      await expect(other.locator('h1')).toHaveText('Co přidat?');
+      await expect(other.locator('h1')).toHaveText('Výběr položek');
       await expect(page.getByRole('dialog')).toBeVisible();
       await expect(page.locator('main')).toBeHidden();
       await controls(other).tap(/Krém/);

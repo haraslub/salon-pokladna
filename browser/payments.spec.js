@@ -12,7 +12,7 @@ import { disconnect } from '../scripts/interrupt-preview.js';
 // layout in memory, independently of the QR writer.
 const fictional = '19-123/9999';
 const iban = 'CZ3699990000190000000123';
-const demo = 'CZ7900000000000000000000';
+
 
 async function scan(page, account, amount) {
   const image = page.getByRole('img', { name: /Zkušební QR/ });
@@ -31,9 +31,12 @@ async function setup(page, { tap, fill }) {
   await expect(page.locator('canvas')).toHaveCount(0);
   await fill('Číslo účtu nebo IBAN', fictional);
   await tap('Zkontrolovat účet');
+  await expect(page.locator('canvas')).toHaveCount(0);
+  await tap('Účet souhlasí');
+  await tap('Vyzkoušet kód na 1 Kč');
   await scan(page, iban, '1.00');
   await expect(page.getByText('Jen zkouška. Platbu v bance neodesílejte.')).toBeVisible();
-  await tap('Účet souhlasí');
+  await tap('Zpět');
   await tap('Prodej');
 }
 
@@ -62,7 +65,7 @@ test('a discounted QR code survives reload, one confirmation and a separate manu
     await fill('Sleva na jeden kus v Kč', '20,25');
     await tap('Použít slevu');
     await sum('1 259,50');
-    await tap('QR platba');
+    await tap('QR');
     await scan(page, iban, '1259.50');
     await expect(button('Potvrdit prodej')).toHaveCount(0);
     expect(payloads).toEqual([]);
@@ -74,13 +77,17 @@ test('a discounted QR code survives reload, one confirmation and a separate manu
     await fits(page);
     expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(iban);
     expect(payloads).toEqual([]);
-    await tap('Zpět ke kontrole');
+    await tap('Zpět');
     await tap('Potvrdit prodej');
     await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeVisible();
     await expect(page.getByText('Přijetí neověřeno')).toBeVisible();
     await tap('Účtenky');
     await tap('Převody ke kontrole · 1');
     await tap(/Prodej č. 1/);
+    await expect(page.locator('.ticket-lines')).toContainText('Ošetření');
+    await expect(page.locator('.ticket-lines')).toContainText('Krém');
+    await expect(page.locator('.ticket-lines')).toContainText('2 × 229,75 Kč');
+    await expect(page.locator('.ticket-lines')).toContainText('Sleva 40,50 Kč');
     await tap('Ano, přišly');
     await expect(page.getByText('Hotovo. Další převody tu nejsou.')).toBeVisible();
     await page.reload();
@@ -133,8 +140,8 @@ test('a discounted QR code survives reload, one confirmation and a separate manu
 test('manual transfer notes stay inside the check, including after a reversal', async ({ page }) => {
   await phone(page, async ({ tap, button, heading }, access) => {
     await tap(/Ošetření/);
-    await tap('QR platba');
-    await tap('Zpět ke kontrole');
+    await tap('QR');
+    await tap('Zpět');
     await tap('Potvrdit prodej');
     await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeVisible();
     await tap('Účtenka č. 1');
@@ -142,14 +149,14 @@ test('manual transfer notes stay inside the check, including after a reversal', 
     await expect(button('Kontrola')).toBeHidden();
     await tap('Další');
     await tap('Kontrola');
-    await tap('Bez převodu');
+    await tap('Ne, nepřišly');
     await heading('Účtenka č. 1');
     const reminder = page.getByText(/Pokud prodej neproběhl/);
-    await expect(page.getByText('Bez převodu')).toBeHidden();
+    await expect(page.getByText('Peníze nepřišly')).toBeHidden();
     await expect(reminder).toBeHidden();
     await tap('Další');
     await tap('Kontrola');
-    await expect(page.getByText('Bez převodu')).toBeVisible();
+    await expect(page.getByText('Peníze nepřišly')).toBeVisible();
     await expect(reminder).toBeVisible();
     await expect(page.getByText('Poslední kontrola').locator('..')).toContainText(/· \d+:\d{2}/);
     await fits(page);
@@ -168,7 +175,7 @@ test('manual transfer notes stay inside the check, including after a reversal', 
     await tap('Další');
     await expect(button('Stornovat prodej')).toHaveCount(0);
     await tap('Kontrola');
-    await expect(page.getByText('Bez převodu')).toBeVisible();
+    await expect(page.getByText('Peníze nepřišly')).toBeVisible();
   });
 });
 
@@ -177,8 +184,8 @@ test('a pending transfer shows the sale, date and amount separately on one line'
     await tap(/Ošetření/);
     await tap('Přidat další položku');
     await tap(/Krém/);
-    await tap('QR platba');
-    await tap('Zpět ke kontrole');
+    await tap('QR');
+    await tap('Zpět');
     await tap('Potvrdit prodej');
     await expect(button('Kontrola převodu')).toBeVisible();
     await tap('Nový prodej');
@@ -203,8 +210,8 @@ test('checking one of two equal QR payments leaves the other pending after reope
   await phone(page, async ({ tap, button, sum }) => {
     for (let i = 0; i < 2; i++) {
       await tap(/Ošetření/);
-      await tap('QR platba');
-      await tap('Zpět ke kontrole');
+      await tap('QR');
+      await tap('Zpět');
       await quickRepeat(page, button('Potvrdit prodej'));
       await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeVisible();
       await expect(button('Kontrola převodu')).toBeVisible();
@@ -233,14 +240,15 @@ test('QR display, pending transfer and export work offline at twice the text siz
     await fits(page);
     await page.locator('#account').fill(fictional);
     await tap('Zkontrolovat účet');
+    await tap('Účet souhlasí');
     await fits(page);
     await tap('Prodej');
     const reconnect = await disconnect(page, server);
     await tap(/Ošetření/);
-    await tap('QR platba');
-    await scan(page, demo, '800.00');
+    await tap('QR');
+    await scan(page, iban, '800.00');
     await fits(page);
-    await tap('Zpět ke kontrole');
+    await tap('Zpět');
     await tap('Potvrdit prodej');
     await expect(page.getByText(/Test EET čeká/)).toBeVisible();
     await tap('Kontrola převodu');
@@ -282,12 +290,13 @@ test('the local preview keeps an account only until reload', async ({ page }) =>
     await setup(page, actions);
     const { tap } = actions;
     await tap(/Krém/);
-    await tap('QR platba');
+    await tap('QR');
     await scan(page, iban, '250.00');
     expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, history.state]))).not.toContain(iban);
     await page.reload();
     await tap('Ukázat QR kód');
-    await scan(page, demo, '250.00');
+    await expect(page.getByText('Chybí účet pro QR platby.')).toBeVisible();
+    await expect(page.locator('canvas')).toHaveCount(0);
     expect(access.requests).toEqual([]);
   }, false);
 });
@@ -297,7 +306,7 @@ test('the helper never sees the operator account and removing it closes an open 
     const { tap, button } = actions;
     await setup(page, actions);
     await tap(/Krém/);
-    await tap('QR platba');
+    await tap('QR');
     await scan(page, iban, '250.00');
     const other = await page.context().newPage();
     try {
@@ -318,18 +327,20 @@ test('the helper never sees the operator account and removing it closes an open 
     await expect(button('Účet pro QR platby')).toHaveCount(0);
     await tap('Prodej');
     await tap(/Krém/);
-    await tap('QR platba');
-    await scan(page, demo, '250.00');
-    await expect(button('Zadat vlastní účet')).toHaveCount(0);
+    await tap('QR');
+    await expect(page.getByText('Chybí účet pro QR platby.')).toBeVisible();
+    await expect(page.locator('canvas')).toHaveCount(0);
+    await expect(button('Nastavit účet')).toHaveCount(0);
     expect(access.requests).toEqual([]);
   });
 });
 
 test('changing a sale in another window withdraws its open QR immediately', async ({ page }) => {
   await phone(page, async ({ tap, sum }, access) => {
+    await setup(page, controls(page));
     await tap(/Krém/);
-    await tap('QR platba');
-    await scan(page, demo, '250.00');
+    await tap('QR');
+    await scan(page, iban, '250.00');
     const other = await page.context().newPage();
     try {
       await other.goto(page.url());
@@ -337,13 +348,13 @@ test('changing a sale in another window withdraws its open QR immediately', asyn
       await edit('Upravit prodej');
       await edit('Upravit');
       await edit('Více · Krém');
-      await edit('QR platba');
+      await edit('QR');
       await expect(page.locator('canvas')).toHaveCount(0);
       await expect(page.getByText(/Prodej se změnil/)).toBeVisible();
       await tap('Obnovit stránku');
       await sum('500');
       await tap('Ukázat QR kód');
-      await scan(page, demo, '500.00');
+      await scan(page, iban, '500.00');
       expect(access.requests).toEqual([]);
     } finally { await other.close(); }
   });
@@ -352,9 +363,10 @@ test('changing a sale in another window withdraws its open QR immediately', asyn
 test('returning to the code checks the price even when browser tab messages are unavailable', async ({ page }) => {
   await page.addInitScript(() => { window.BroadcastChannel = undefined; });
   await phone(page, async ({ tap }, access) => {
+    await setup(page, controls(page));
     await tap(/Krém/);
-    await tap('QR platba');
-    await scan(page, demo, '250.00');
+    await tap('QR');
+    await scan(page, iban, '250.00');
     const other = await page.context().newPage();
     try {
       await other.goto(page.url());
@@ -374,11 +386,12 @@ test('returning to the code checks the price even when browser tab messages are 
 test('QR display and bookkeeping pass the accessibility checks and stale export is blocked', async ({ page }) => {
   await phone(page, async ({ tap }) => {
     const axe = async () => expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([]);
+    await setup(page, controls(page));
     await tap(/Ošetření/);
-    await tap('QR platba');
-    await scan(page, demo, '800.00');
+    await tap('QR');
+    await scan(page, iban, '800.00');
     await axe();
-    await tap('Zpět ke kontrole');
+    await tap('Zpět');
     await tap('Potvrdit prodej');
     await tap('Kontrola převodu');
     await axe();
@@ -469,8 +482,8 @@ test('a new EET result or an expired sign-in stops the unfinished spreadsheet', 
   await phone(page, async ({ tap }, access, server) => {
     const reconnect = await disconnect(page, server);
     await tap(/Ošetření/);
-    await tap('QR platba');
-    await tap('Zpět ke kontrole');
+    await tap('QR');
+    await tap('Zpět');
     await tap('Potvrdit prodej');
     await expect(page.getByText(/Test EET čeká/)).toBeVisible();
     await tap('Účtenky');
@@ -493,5 +506,23 @@ test('a new EET result or an expired sign-in stops the unfinished spreadsheet', 
     await page.waitForFunction(() => window.stopped === 2);
     expect(downloads).toEqual([]);
     expect(access.accepted).toHaveLength(1);
+  });
+});
+
+test('no QR until a valid account is saved, with inline setup and visible destination', async ({ page }) => {
+  await phone(page, async ({ tap, fill }) => {
+    await tap(/Ošetření/);
+    await tap('QR');
+    await expect(page.getByText('Chybí účet pro QR platby.')).toBeVisible();
+    await expect(page.locator('canvas')).toHaveCount(0);
+    await tap('Nastavit účet');
+    await fill('Číslo účtu nebo IBAN', fictional);
+    await tap('Zkontrolovat účet');
+    await expect(page.locator('canvas')).toHaveCount(0);
+    await tap('Účet souhlasí');
+    await scan(page, iban, '800.00');
+    await expect(page.locator('.account-number')).toContainText(fictional);
+    await tap('Zpět');
+    await expect(page.locator('canvas')).toHaveCount(0);
   });
 });

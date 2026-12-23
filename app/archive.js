@@ -11,14 +11,14 @@ const itemKeys = ['name', 'price', 'qty'];
 
 export function emptyPhone(state) {
   const start = samples();
-  return Object.keys(start).every(key => key === 'revision' ||
+  return !state.receiptSellers?.length && Object.keys(start).every(key => key === 'revision' ||
     JSON.stringify(state[key]) === JSON.stringify(start[key]));
 }
 
 // Treat files as untrusted. Ordinary schema checks verify the financial
 // relationships. An import also has a closed set of names at every level.
 function safeArchive(state, trial) {
-  const keys = ['items', 'draft', 'nextItem', 'favourites', 'version', 'revision', 'simulation', 'entries'];
+  const keys = ['items', 'draft', 'nextItem', 'favourites', 'version', 'revision', 'simulation', 'entries', 'receiptSellers'];
   if (trial) keys.push('register', 'paymentChecks');
   if (!names(state, keys) || !validSnapshot(state) || (trial && !trial.valid(state))) return false;
   if (state.nextItem >= Number.MAX_SAFE_INTEGER || !names(state.draft, ['lines', 'corrects', 'method'])) return false;

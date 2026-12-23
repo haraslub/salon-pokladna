@@ -1,7 +1,7 @@
 import { adjustment, day, InputError, MAX_RECEIPT, priceFrom, total } from './money.js';
 import { validChecks } from './transfers.js';
 
-export const METHODS = { cash: 'Hotově', qr: 'QR platba', card: 'Kartou', bank: 'Převodem', other: 'Jiné' };
+export const METHODS = { cash: 'Hotově', qr: 'QR', card: 'Kartou', bank: 'Převodem', other: 'Jiné' };
 export const KINDS = { service: 'Služby', product: 'Produkty' };
 export const OUTCOMES = { saved: 'Běžné uložení', pending: 'Čekání na odpověď', failed: 'Zamítnutí' };
 export const MAX_FAVOURITES = 4;
@@ -32,6 +32,30 @@ export function samples() {
 
 function requireInput(condition, message = 'Zkontrolujte výběr.', field) {
   if (!condition) throw new InputError(message, field);
+}
+
+const sellerName = value => typeof value === 'string' && value === value.trim() &&
+  value.length >= 2 && value.length <= 120 && !/[\p{C}<>]/u.test(value);
+const sellerIco = value => typeof value === 'string' && /^\d{8}$/.test(value);
+
+export function validSellers({ receiptSellers, entries, cashRounding }) {
+  if (receiptSellers === undefined) return true;
+  return !cashRounding && Array.isArray(receiptSellers) && receiptSellers.every((seller, index) =>
+    seller && Object.keys(seller).length === 3 && sellerName(seller.name) && sellerIco(seller.ico) &&
+    Number.isSafeInteger(seller.from) && seller.from <= entries.length + 1 &&
+    seller.from > (receiptSellers[index - 1]?.from ?? 0));
+}
+
+function saveSeller(state, action) {
+  requireInput(!state.cashRounding);
+  const name = action.name.trim();
+  const ico = action.ico.trim();
+  requireInput(sellerName(name), 'Zadejte jméno a příjmení nebo název firmy.', 'seller-name');
+  requireInput(sellerIco(ico), 'IČO musí mít 8 číslic.', 'ico');
+  // Keep the seller that was in effect when each receipt was issued.
+  const from = state.entries.length + 1;
+  const previous = state.receiptSellers?.filter(item => item.from < from) ?? [];
+  return { ...state, receiptSellers: [...previous, { from, name, ico }] };
 }
 
 function cleanName(value) {
@@ -287,6 +311,7 @@ export function change(state, action, now = Date.now()) {
         entryById(state, action.refund.id)?.method === 'cash');
       refundQuote(state, action.refund);
       return { ...state, cashRefund: { ...action.refund, startedAt: now } };
+    case 'saveSeller': return saveSeller(state, action);
     case 'saveItem': return saveItem(state, action);
     case 'reorder': return reorder(state, action);
     case 'deleteItem':

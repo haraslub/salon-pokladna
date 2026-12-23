@@ -23,7 +23,7 @@ export async function interruptionJourney({ suite, tap, visible, confirmed, conf
   };
 
   await tap('Otevřít pokladnu');
-  await visible('Co přidat?');
+  await visible('Výběr položek');
   await getPage().waitForFunction(() => !!navigator.serviceWorker.controller);
   await getPage().clock.setFixedTime(new Date('2027-01-02T23:59:30.456+01:00'));
   await tap(/Ošetření/);
@@ -59,7 +59,7 @@ export async function interruptionJourney({ suite, tap, visible, confirmed, conf
   await tap('Nový prodej');
   await tap(/Krém/);
   await getPage().clock.setFixedTime(new Date('2027-01-03T00:00:01+01:00'));
-  await tap('QR platba');
+  await tap('QR');
   await decoded(getPage(), '250.00');
   await reopen();
   await visible('Už zákaznice zadala platbu?');
@@ -102,7 +102,7 @@ export async function interruptionJourney({ suite, tap, visible, confirmed, conf
   // a second window, even while the operator is entering a recovery time.
   await tap('Prodej');
   await tap(/Obočí/);
-  await tap('QR platba');
+  await tap('QR');
   await decoded(getPage(), '150.00');
   await reopen();
   await tap('Ano, platbu zadala');

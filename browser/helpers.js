@@ -11,7 +11,7 @@ export const test = base.extend({
       if (url.origin !== baseURL || request.method() !== 'GET' || url.search) traffic.push(request.url());
     });
     await page.goto('/');
-    await expect(page.locator('h1')).toHaveText('Co přidat?');
+    await expect(page.locator('h1')).toHaveText('Výběr položek');
     await page.evaluate(() => document.fonts.ready);
     await use(controls(page));
     expect(errors).toEqual([]);
@@ -46,7 +46,7 @@ export async function fits(page) {
   const clipped = await page.evaluate(() => {
     const bad = [];
     if (document.documentElement.scrollWidth > innerWidth) bad.push('page scrolls horizontally');
-    for (const el of document.querySelectorAll('button, input, summary, h1, h2, strong, .tile-price, .amount, .row, .hint')) {
+    for (const el of document.querySelectorAll('button, input, textarea, summary, h1:not(.sr), h2, strong, .tile-price, .amount, .row, .hint')) {
       const rect = el.getBoundingClientRect();
       if (!rect.width) continue;
       if (rect.left < -1 || rect.right > innerWidth + 1 || el.scrollWidth > el.clientWidth + 1) {

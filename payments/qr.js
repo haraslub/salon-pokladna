@@ -2,9 +2,6 @@
 import { composeIBAN, isValidIBAN } from 'ibantools';
 import QRCode from 'qrcode/lib/core/qrcode.js';
 
-// Reserved for demonstrating the layout. Never accept it as a destination.
-export const exampleAccount = composeIBAN({ countryCode: 'CZ', bban: '0'.repeat(20) });
-
 // CNB 169/2011, annex. Check prefix and base independently, including
 // combinations where there is no possible final check digit.
 function domesticPart(digits) {
@@ -36,7 +33,7 @@ export function receivingAccount(input) {
 export function paymentText(account, cents) {
   if (typeof account !== 'string') throw new TypeError('Expected a Czech IBAN');
   const code = account.toUpperCase().replaceAll(' ', '');
-  const iban = code === exampleAccount ? code : receivingAccount(code)?.iban;
+  const iban = receivingAccount(code)?.iban;
   if (!iban) throw new TypeError('Invalid Czech IBAN');
   if (!Number.isSafeInteger(cents) || cents < 1 || cents > 999_999_999) throw new RangeError('Invalid CZK amount');
   const amount = Math.floor(cents / 100) + '.' + String(cents % 100).padStart(2, '0');

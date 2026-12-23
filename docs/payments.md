@@ -4,28 +4,28 @@ The [Android instructions](telefon.md#verify-the-qr-account) cover the first sca
 
 ## Test a receiving account privately
 
-On **Nastavení → Správa → Účet pro QR platby** enter the Czech domestic account including bank code, with the prefix if used, or paste the Czech IBAN from the owner’s bank. Never enter login details, a card number, a banking code or a customer name. Compare the displayed numbers with the statement. Scan the 1 Kč test on a separate phone, check the destination and amount and **cancel before authorizing**. A QR for an actual destination can initiate a real transfer in a banking app, including in this trial. Do this privately, away from customers.
+On **Nastavení → Správa → Účet pro QR platby** enter the Czech domestic account including bank code, with the prefix if used, or paste the Czech IBAN from the owner’s bank. Never enter login details, a card number, a banking code or a customer name. Compare the displayed numbers with the statement. If they match, tap **Účet souhlasí**, then **Vyzkoušet kód na 1 Kč**. Scan the test on a separate phone, check the destination and amount and **cancel before authorizing**. A QR for an actual destination can initiate a real transfer in a banking app, including in this trial. Do this privately, away from customers.
 
-Only select **Účet souhlasí** if both numbers and the banking preview agree. The simple [MOJE eet settings](https://podpora.mojedane.gov.cz/cs/seznam-okruhu/elektronicka-evidence-trzeb-2-0/webova-aplikace-moje-eet/jak-pouzivat-sekci-nastaveni-ve-webove-a-4790) were a reference for this flow. The trial does not use or change the official app.
+The simple [MOJE eet settings](https://podpora.mojedane.gov.cz/cs/seznam-okruhu/elektronicka-evidence-trzeb-2-0/webova-aplikace-moje-eet/jak-pouzivat-sekci-nastaveni-ve-webove-a-4790) were a reference for this flow. The trial does not use or change the official app.
 
 | Version | Where the account goes |
 | --- | --- |
 | Nanečisto | No generator and no account entry. The QR choice is only a practice label. |
 | Local trial | Memory of the open page only. Refreshing or closing it clears the account. |
-| Private hosted trial | The operator can remember one account in local browser storage on a trusted device. The helper sees only the example. |
-| No destination | Preview with a fictional all-zero bank code and account. A bank may decline to open it. It cannot verify the salon account. |
+| Private hosted trial | The checkout profile remembers its account in this browser on a trusted device. Helpers cannot display a payment code. |
+| No destination | No code appears. Use **Nastavit účet** to add and confirm the receiving account. |
 
 Use **Změnit účet** to repeat the verification or **Odebrat účet** to clear it. A change in another tab hides an open code. The app does not send the destination to EET, a QR service, support or the hosting provider. Neither the destination nor the QR image is part of the backup or export. Browser storage on an unlocked device is accessible to anyone who controls it. Use a screen lock, separate browser profiles, and a private phone. Recheck the account after moving or restoring. Before real operation, require owner-controlled changes and independent verification of the beneficiary.
 
 ## Checkout and reconciliation
 
-Choose **QR platba** to display the code immediately. On a recovered draft, check whether payment was already initiated before using **Ukázat QR kód**. The requested amount includes quantities and discounts. Return with **Zpět ke kontrole**. Showing or reading the code leaves the draft untouched. There is no receipt or outgoing request until the operator explicitly confirms the fictional sale. Only the developer Playground receives the test amounts. It cannot confirm payment.
+Choose **QR** to see the code and the saved receiving account below it. On a recovered draft, check whether payment was already initiated before using **Ukázat QR kód**. The requested amount includes quantities and discounts. Return with **Zpět**. Showing or reading the code leaves the draft untouched. There is no receipt or outgoing request until the operator explicitly confirms the fictional sale. Only the developer Playground receives the test amounts. It cannot confirm payment.
 
 Use one window for checkout. When a second window on the same phone changes the saved basket, the first checks the latest revision and withdraws its stale code. Browsers without tab messaging recheck when the page becomes visible again. Always check the amount before scanning. Hiding a code cannot retract an order already prepared in another app.
 
 At a future live in-person checkout, distinguish displaying the request, the customer placing the transfer order and eventual receipt of the money. For a qualifying payment, follow the [EET timing and correction rules](eet.md) at the relevant event. Do not wait for bank reconciliation to report it. The operator should check her own bank records before concluding that funds arrived.
 
-In the trial, use **Účtenky → Převody ke kontrole** for QR payments and bank transfers, including earlier days. For each sale or outgoing adjustment, record the check manually. A failed transfer and a correction without movement of money are separate from an actual refund. **Nechat na později** keeps the check open. **Bez převodu** means that no movement occurred. It does not reverse a sale. Use the linked correction on the receipt if needed. On the receipt, open **Další → Kontrola** to see the last check and its time. Changing the decision keeps the previous check in the history. No manual check changes the amount or triggers a second report. The check timestamp records when a person marked it. Use the statement for the bank value date.
+In the trial, use **Účtenky → Převody ke kontrole** for QR payments and bank transfers, including earlier days. For each sale or outgoing adjustment, record the check manually. A failed transfer and a correction without movement of money are separate from an actual refund. **Nechat na později** keeps the check open. **Ne, nepřišly** (incoming) or **Ne, neodešly** (outgoing) records that no money moved and closes the check. It does not reverse a sale. Use the linked correction on the receipt if needed. On the receipt, open **Další → Kontrola** to see the last check and its time. Changing the decision keeps the previous check in the history. No manual check changes the amount or triggers a second report. The check timestamp records when a person marked it. Use the statement for the bank value date.
 
 ## What to give the accountant for a trial review
 
