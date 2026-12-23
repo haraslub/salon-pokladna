@@ -155,7 +155,7 @@ try {
     await page.setViewportSize({ width: 1280, height: 900 });
     if (process.argv.includes('--screens')) await page.screenshot({ path: '../../desktop.png' });
     await page.getByRole('link', { name: 'Ukázat pokladnu' }).click();
-    await visible('Co přidat?');
+    await visible('Výběr položek');
     if (process.argv.includes('--screens')) await page.screenshot({ path: '../../presentation.png' });
     await tap(/Ošetření/);
     await tap(/Hotově/);
@@ -247,7 +247,7 @@ try {
     assert.match(after, /1\. Krém/);
     await tap('Odmítnout návrh', phone);
     await tap('Potvrdit odmítnutí', phone);
-    await visible('Co přidat?', phone);
+    await visible('Výběr položek', phone);
     await tap('Obnovit');
     await visible('Přidat položku');
     await tap(/Ošetření/);
@@ -269,7 +269,7 @@ try {
       // A repeated tap may have returned to the proposal.
       if (await next.isVisible()) await tap('Pokračovat', phone);
       await tap('Potvrdit změnu', phone);
-      await visible('Co přidat?', phone);
+      await visible('Výběr položek', phone);
     };
     const synced = phone.waitForResponse(r => r.url().endsWith('/api/book') && r.ok());
     await Promise.all([approve(), synced]);

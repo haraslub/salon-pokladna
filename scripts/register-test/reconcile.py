@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 PRAGUE = ZoneInfo("Europe/Prague")
 REGISTER = "SAL-001122334455"
-METHOD = {"cash": "Hotově", "qr": "QR platba"}
+METHOD = {"cash": "Hotově", "qr": "QR"}
 KIND = {"sale": "Prodej", "corrected": "Opravený prodej", "reverse": "Storno", "refund": "Vrácení"}
 
 
@@ -120,7 +120,7 @@ def check_register(data):
 
 def label(order, result):
     if result == "none":
-        return "Bez převodu"
+        return "Peníze nepřišly" if order["net"] > 0 else "Peníze neodešly"
     if order["method"] == "cash":
         return "Nesledováno"
     if order["net"] > 0:

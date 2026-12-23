@@ -50,7 +50,7 @@ export async function sales(s, tax = false) {
   const rows = report().rows.reverse();
   const search = input('', 'search');
   const filter = select({ all: 'Všechny záznamy', attention: 'K prověření', accepted: 'EET potvrzeno',
-    rejected: 'EET odmítnuto', pending: 'Čeká na EET', changes: 'Opravy a vrácení', cash: 'Hotově', qr: 'QR platba' });
+    rejected: 'EET odmítnuto', pending: 'Čeká na EET', changes: 'Opravy a vrácení', cash: 'Hotově', qr: 'QR' });
   if (tax && rows.some(r => !r.evidence.pok || r.evidence.warnings)) filter.value = 'attention';
   const list = box('list');
   const more = button('Další záznamy', () => render(limit + 30));

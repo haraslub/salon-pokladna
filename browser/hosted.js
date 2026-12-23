@@ -56,7 +56,7 @@ export async function phone(page, use, cloud = true) {
   page.on('pageerror', error => errors.push(error.name));
   try {
     await page.goto('http://127.0.0.1:' + server.address().port);
-    await expect(page.locator('h1')).toHaveText('Co přidat?');
+    await expect(page.locator('h1')).toHaveText('Výběr položek');
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await use(controls(page), access, server);
     expect(errors).toEqual([]);

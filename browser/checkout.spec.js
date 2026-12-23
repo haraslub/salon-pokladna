@@ -4,7 +4,7 @@ test('checkout groups payment methods and can discard the entire draft only afte
   const { tap, button, heading, sum } = salon;
   await tap(/Ošetření/);
   const cash = await button('Hotově').boundingBox();
-  const qr = await button('QR platba').boundingBox();
+  const qr = await button('QR').boundingBox();
   expect(cash.y).toBe(qr.y);
   expect(cash.x + cash.width).toBeLessThan(qr.x);
   for (const name of ['Přidat další položku', 'Upravit', 'Sleva', 'Zrušit prodej']) {
@@ -25,7 +25,7 @@ test('checkout groups payment methods and can discard the entire draft only afte
   await tap('Zrušit prodej');
   await tap('Ano, zrušit prodej');
   await page.reload();
-  await heading('Co přidat?');
+  await heading('Výběr položek');
   await tap('Účtenky');
   await sum('0');
   await expect(page.locator('.history-item')).toHaveCount(0);
@@ -71,10 +71,10 @@ test('cash then QR, original prices, one cream back, reversal of remainder and l
   await tap(/Více · Krém/);
   await sum('1 300');
   await expect(page.locator('.sum')).toBeInViewport({ ratio: 1 });
-  await expect(button('QR platba')).toBeInViewport({ ratio: 1 });
+  await expect(button('QR')).toBeInViewport({ ratio: 1 });
   await expect(button('Více · Krém')).toBeInViewport({ ratio: 1 });
   await fits(page);
-  await tap('QR platba');
+  await tap('QR');
   await expect(page.getByText(/QR kód se nevytvoří/)).toBeVisible();
   await expect(button('Potvrdit prodej')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('canvas, img, a')).toHaveCount(0);
@@ -85,7 +85,7 @@ test('cash then QR, original prices, one cream back, reversal of remainder and l
   await heading('Účtenka č. 2');
   await tap('Účtenky');
   await sum('2 100');
-  await expect(page.locator('.summary')).toContainText(/Hotově800\sKčQR platba1\s300\sKč/);
+  await expect(page.locator('.summary')).toContainText(/Hotově800\sKčQR1\s300\sKč/);
   await tap('Nastavení');
   await tap('Ceník');
   await tap(/Krém.*Upravit/);
@@ -148,6 +148,8 @@ test('cash then QR, original prices, one cream back, reversal of remainder and l
 test('category choices, custom amount, additional methods and part of one service', async ({ page, salon }) => {
   const { button, tap, fill, sum, heading } = salon;
   await tap('Další služby a produkty');
+  await expect(page.getByRole('heading', { level: 1, name: 'Služby a produkty' })).toHaveClass('sr');
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Služby', 'Produkty']);
   await tap(/Masáž obličeje/);
   await tap('Přidat další položku');
   await tap('Další služby a produkty');

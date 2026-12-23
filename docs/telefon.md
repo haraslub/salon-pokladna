@@ -37,12 +37,12 @@ Work privately with the owner. Use the bank’s own records and keep the account
 
 1. Open **Nastavení → Správa → Účet pro QR platby**. Enter the full domestic account number with bank code or a Czech IBAN.
 2. Tap **Zkontrolovat účet** (check account). Compare the account, any prefix and the bank code with the statement.
-3. Scan the test code in a banking app on a second phone. Check the recipient and **1 Kč**. **Cancel the order. Do not send money.**
-4. If everything matches, tap **Účet souhlasí** (account matches). Otherwise choose **Zadat znovu** (enter again).
+3. If everything matches, tap **Účet souhlasí** (account matches). Otherwise choose **Zadat znovu** (enter again).
+4. Tap **Vyzkoušet kód na 1 Kč**. Scan the test code in a banking app on a second phone. Check the recipient and **1 Kč**. **Cancel the order. Do not send money.**
 
-The local preview forgets the account on reload. The protected trial remembers it in the operator’s browser. The helper uses a sample account. Backups exclude the account, so repeat verification on a new phone. To change or remove it, use **Změnit účet** or **Odebrat účet**.
+The local preview forgets the account on reload. The protected trial remembers it in the operator’s browser. Without a saved account, no code appears. Backups exclude the account, so repeat verification on a new phone. To change or remove it, use **Změnit účet** or **Odebrat účet**.
 
-Try **Ošetření → QR platba**. The code should appear immediately for **800 Kč**. Try a fractional price and a discount too. Return and cancel the sale before confirmation if you wish. [Test a QR payment and check transfers](zkouska.md#try-a-qr-payment)
+Try **Ošetření → QR**. The code should appear immediately for **800 Kč**. Try a fractional price and a discount too. Return and cancel the sale before confirmation if you wish. [Test a QR payment and check transfers](zkouska.md#try-a-qr-payment)
 
 ## Practice over USB
 

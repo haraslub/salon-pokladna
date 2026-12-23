@@ -1,5 +1,5 @@
 import { trial } from './mode.js';
-import { back, box, button, h, heading, notice, reviewed, span, text, title } from './ui.js';
+import { back, box, button, form, h, heading, notice, reviewed, span, text, title } from './ui.js';
 import { icon } from './icons.js';
 import { OUTCOMES } from './model.js';
 
@@ -53,11 +53,28 @@ function practice({ go, offline }) {
   ];
 }
 
+function receiptSeller({ state, go, save }) {
+  const seller = state.receiptSellers?.at(-1);
+  return [
+    back(() => go('tools')), title('Údaje na účtence'),
+    text('Změny se projeví jen na nových účtenkách.'),
+    form([
+      h('label', { class: 'field' }, 'Jméno a příjmení nebo název firmy',
+        h('textarea', { rows: 2, id: 'seller-name', name: 'name', value: seller?.name ?? '', maxLength: 120, required: true })),
+      h('label', { class: 'field' }, 'IČO',
+        h('input', { id: 'ico', name: 'ico', value: seller?.ico ?? '', inputMode: 'numeric', required: true }))
+    ], 'Uložit', data => save({ type: 'saveSeller', name: data.get('name'), ico: data.get('ico') },
+      'tools', { message: 'Údaje na účtence byly uloženy.' })),
+    text('Jen na zkoušku. Použijte smyšlené údaje. Budou i ve sdíleném PDF a v záloze.', 'hint')
+  ];
+}
+
 function tools(ctx) {
   const { state, save, go, offline, route } = ctx;
   return [
     back(() => go('practice'), 'Zpět na nastavení'), title('Správa'),
     route.message && notice(route.message),
+    !trial?.salon && trial?.session?.profile !== 'helper' && button('Údaje na účtence', () => go('receiptSeller')),
     trial && trial.tools(ctx),
     state.entries.length > 0 && button('Export pro účetní', () => go('exportRecords')),
     button(trial?.salon ? 'Záloha dat' : 'Záloha a obnova', () => go('backup')),
@@ -109,7 +126,7 @@ function guide({ go }) {
           step('Klepněte na ', label('Nový prodej'), ' a pak na ', label('Ošetření'), '.'),
           step('Přes ', label('Přidat další položku'), ' vyberte ', label('Krém'), '.'),
           step('Zvolte ', label('Upravit'), '. U krému klepněte na ', label('Více'), '.'),
-          step('Vidíte ', label('1 300 Kč'), '? Zvolte ', label('QR platba'), ' a pak ', label('Potvrdit prodej'), '.')),
+          step('Vidíte ', label('1 300 Kč'), '? Zvolte ', label('QR'), ' a pak ', label('Potvrdit prodej'), '.')),
         h('p', {}, 'Oba prodeje najdete v části ', label('Účtenky'), '. Dohromady je to ', label('2 100 Kč'), '.')),
       h('section', { class: 'stack' },
         heading('Když se spletete'),
@@ -130,4 +147,4 @@ function reset({ save, go }) {
   ];
 }
 
-export const training = { practice, tools, guide, reset };
+export const training = { practice, tools, guide, reset, receiptSeller };

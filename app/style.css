@@ -34,7 +34,7 @@ h1, h2, p { margin: 0; }
 h1 { font-size: 1.52rem; line-height: 1.13; font-weight: 730; letter-spacing: -0.02em; }
 h2 { font-size: 1.22rem; line-height: 1.16; font-weight: 700; }
 main > h2:not(:first-child) { margin-top: 0.5rem; }
-button, input, summary {
+button, input, textarea, summary {
   font: inherit;
   color: var(--plum);
   min-height: 2.9rem;
@@ -109,7 +109,7 @@ h1:focus { outline: none; }
   box-shadow: 0 2px 3px #5425360a, 0 5px 16px #54253604;
   padding: 0.8rem;
 }
-input {
+input, textarea {
   width: 100%;
   margin-top: 0.3rem;
   border: 2px solid #967988;
@@ -118,6 +118,7 @@ input {
   font-size: 1.12rem;
   font-weight: 500;
 }
+textarea { display: block; resize: vertical; }
 input::placeholder { color: #75676e; }
 input[type=date] { font-size: clamp(20px, 6cqi, 1.12rem); max-width: 100%; }
 label { font-weight: 650; }
@@ -205,9 +206,6 @@ main > h1 + .date { margin-top: -0.45rem; }
 .tile-price { font-size: 1.13rem; font-weight: 730; }
 .category { padding-inline: 0.72rem; }
 .category .icon { width: 1rem; }
-.last-sale { display: grid; gap: 0.25rem; background: transparent; padding: 0.4rem; border-color: var(--edge); font-size: 0.95rem; }
-.last-sale .notice { justify-content: center; }
-.last-sale .positive { padding: 0; background: transparent; }
 main > .center.hint { margin-top: 0.2rem; }
 .select-row { flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; }
 .select-row .line-name { color: var(--ink); flex: 1 1 40%; text-align: left; }

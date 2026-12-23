@@ -1,9 +1,11 @@
 import { trial } from './mode.js';
-import { itemById, KINDS, MAX_QTY, METHODS, quote, recentEntries, signedAmount } from './model.js';
+import { itemById, KINDS, MAX_QTY, METHODS, quote, recentEntries } from './model.js';
 import { money, priceFrom, priceInput, total } from './money.js';
 import { icon } from './icons.js';
 import { back, box, button, form, h, heading, itemLines, lineLabel, nameField, notice, priceClass, priceField, reduction, reviewed, roundingRow, row, span, text, title } from './ui.js';
 import { entryButton } from './review.js';
+
+const screenReaderTitle = value => h('h1', { class: 'sr', tabIndex: -1 }, value);
 
 function tile({ name, price, icon: drawing, kind }, onclick) {
   return button([
@@ -19,30 +21,23 @@ function picker(ctx) {
   const custom = tile({ name: 'Jiná částka', icon: 'calculator', kind: 'custom' }, () => go('custom'));
   const tiles = state.favourites.map(id => tile(itemById(state, id), () => save({ type: 'add', id }, 'sale')));
   if (tiles.length < 4) tiles.push(custom);
-  const recent = recentEntries(state);
-  const last = recent[0];
-  const open = recent.filter(entry => entry.status !== 'saved');
+  const open = recentEntries(state).filter(entry => entry.status !== 'saved');
   return [
     adding && back(() => go('sale'), 'Zpět k prodeji'),
-    title(adding ? 'Co ještě přidat?' : 'Co přidat?'),
+    adding ? title('Co ještě přidat?') : screenReaderTitle('Výběr položek'),
     !adding && open.length > 0 && entryButton(ctx, open[0]),
     !adding && open.length > 1 && button('Další nedokončené prodeje', () => go('overview')),
     box('pair tiles', tiles),
     state.favourites.length === 4 && button([icon('calculator'), 'Jiná částka'], () => go('custom')),
     button([icon('book'), span('grow', 'Další služby a produkty'), icon('next')], () => go('list'), 'category'),
     adding && row('Celkem', total(state.draft.lines), 'sum'),
-    !adding && trial && trial.awaitingTransfers(ctx),
-    !adding && last?.status === 'saved' && button([
-      span('row', span('', ({ sale: 'Prodej', reverse: 'Storno', refund: 'Vrácení' })[last.type] + ' č. ' + last.id),
-        money(signedAmount(last)), icon('next')),
-      trial && trial.status(last.id)
-    ], () => go('receipt', { id: last.id }), 'last-sale')
+    !adding && trial && trial.awaitingTransfers(ctx)
   ];
 }
 
 function list({ state, go, save }) {
   return [
-    back(() => go(state.draft.lines.length ? 'pick' : 'sale')), title('Služby a produkty'),
+    back(() => go(state.draft.lines.length ? 'pick' : 'sale')), screenReaderTitle('Služby a produkty'),
     Object.entries(KINDS).map(([kind, label]) => {
       const items = state.items.filter(i => i.kind === kind);
       return items.length > 0 && [heading(label), items.map(item =>
@@ -169,7 +164,7 @@ function confirm(ctx) {
     return [
       route.resumed && notice('Tento prodej ještě není potvrzený.', 'attention'),
       !qr && !trial.live && notice('Zkouška s úřadem. Bez platby.', 'attention'),
-      qr ? h('h1', { class: 'row sum', tabIndex: -1 }, 'QR platba',
+      qr ? h('h1', { class: 'row sum', tabIndex: -1 }, 'QR',
         h('strong', { class: priceClass(total(lines)) }, money(total(lines)))) : title('Hotově'),
       corrects && text('Oprava prodeje č. ' + corrects),
       !qr && box('sheet', itemLines(lines), roundingRow(rounding), row('Celkem', amount, 'sum')),

@@ -41,10 +41,11 @@ test('only signed-channel outcomes count, no customer text goes to the test API'
     await tap('Jiná částka');
     await page.locator('#price').fill('99,50');
     await tap('Přidat k prodeji');
-    await tap('QR platba');
-    await expect(page.locator('canvas')).toBeVisible();
+    await tap('QR');
+    await expect(page.getByText('Chybí účet pro QR platby.')).toBeVisible();
+    await expect(page.locator('canvas')).toHaveCount(0);
     expect(events).toHaveLength(0);
-    await tap('Zpět ke kontrole');
+    await tap('Zpět');
     await expect(page.getByText(/odešleme do testu/)).toBeVisible();
     await quickRepeat(page, button('Potvrdit prodej'));
     await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeVisible();
@@ -83,15 +84,17 @@ test('connection returns after reopening a committed offline sale', async ({ pag
     await expect(page.getByText(/Test EET čeká/)).toBeVisible();
     const reload = await page.reload();
     expect(reload.fromServiceWorker()).toBe(true);
-    await expect(page.getByText(/Test EET čeká/)).toBeVisible();
     await expect(page.getByText(/Čeká na test EET/)).toBeVisible();
+    await tap('Účtenky');
+    await expect(page.getByText(/Test EET čeká/)).toBeVisible();
     expect(db.sql('SELECT * FROM sale')).toHaveLength(0);
     await reconnect();
-    await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeVisible();
+    await expect(page.locator('.history-item .notice.positive')).toHaveCount(1);
     expect(db.sql('SELECT * FROM sale')).toHaveLength(1);
     await page.evaluate(() => localStorage.clear());
     await page.reload();
-    await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeVisible();
+    await tap('Účtenky');
+    await expect(page.locator('.history-item .notice.positive')).toHaveCount(1);
     expect(db.sql('SELECT * FROM attempt')).toHaveLength(1);
   });
 });
@@ -201,8 +204,8 @@ test('fresh phone checks backup, rejects tampering, reloads without replaying an
       expect(outgoing).toHaveLength(1);
       await use('Prodej');
       await use(/Krém/);
-      await use('QR platba');
-      await use('Zpět ke kontrole');
+      await use('QR');
+      await use('Zpět');
       await use('Potvrdit prodej');
       await expect(other.getByText('Test EET potvrzen', { exact: true })).toBeVisible();
       expect(outgoing[1]).toMatchObject({ register: outgoing[0].register, sequence: 2, cents: 25000 });
@@ -256,10 +259,10 @@ test('day review separates Prague dates and never initiates a batch', async ({ p
   const start = new Date(Date.now() - 86400000);
   await page.clock.setFixedTime(start);
   await withTrial(page, async () => ({ status: 'accepted', pok: 'fixture' }), async ({ tap, sum }, db) => {
-    for (const [product, payment] of [[/Ošetření/, 'Hotově'], [/Krém/, 'QR platba']]) {
+    for (const [product, payment] of [[/Ošetření/, 'Hotově'], [/Krém/, 'QR']]) {
       await tap(product);
       await tap(payment);
-      if (payment === 'QR platba') await tap('Zpět ke kontrole');
+      if (payment === 'QR') await tap('Zpět');
       await tap('Potvrdit prodej');
       await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeVisible();
       await tap('Nový prodej');
@@ -293,8 +296,8 @@ test('expired sign-in offers a fresh login and recovers the original committed s
     await expect(page.getByText(/znovu přihlaste/)).toBeVisible();
     expect(db.sql('SELECT * FROM sale')).toHaveLength(0);
     await tap('Přihlásit znovu');
-    await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeVisible();
     await tap('Účtenky');
+    await expect(page.locator('.history-item .notice.positive')).toHaveCount(1);
     await sum('800');
     expect(db.sql('SELECT * FROM attempt')).toHaveLength(1);
   });

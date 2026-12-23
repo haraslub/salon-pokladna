@@ -1,20 +1,20 @@
-// Only the hosted operator can remember a destination. The private
+// Each hosted cashier can remember a separate destination. The private
 // local preview forgets it on reload. Never put it in a route or receipt.
 import { trial } from './mode.js';
 import { InputError, money, total } from './money.js';
-import { exampleAccount, paymentGrid, receivingAccount } from './qr-tools.js';
+import { paymentGrid, receivingAccount } from './qr-tools.js';
 import { back, box, button, form, h, heading, notice, priceClass, reviewed, text, title } from './ui.js';
 
-const key = 'salon-operator-qr-v1';
+const key = () => 'salon-' + trial.session.profile + '-qr-v1';
 let temporary = null;
 const helper = () => trial.session?.profile === 'helper';
-const remember = () => trial.session?.profile === 'operator' && isSecureContext;
+const remember = () => ['operator', 'cashier'].includes(trial.session?.profile) && isSecureContext;
 const warning = () => notice('Jen zkouška. Platbu v bance neodesílejte.', 'attention');
 const readable = domestic => domestic.replace(/([-\/])/g, ' $1 ');
 
 function destination() {
   if (helper()) return null;
-  const raw = remember() ? localStorage.getItem(key) : temporary;
+  const raw = remember() ? localStorage.getItem(key()) : temporary;
   if (raw === null) return null;
   const account = receivingAccount(raw);
   if (!account || account.iban !== raw) throw new Error('Review QR destination');
@@ -24,9 +24,9 @@ function destination() {
 function saveAccount(iban) {
   if (helper() || trial.session?.locked()) throw new Error('Check sign-in');
   if (remember()) {
-    if (iban) localStorage.setItem(key, iban);
-    else localStorage.removeItem(key);
-    if (localStorage.getItem(key) !== iban) throw new Error('Storage unavailable');
+    if (iban) localStorage.setItem(key(), iban);
+    else localStorage.removeItem(key());
+    if (localStorage.getItem(key()) !== iban) throw new Error('Storage unavailable');
   } else temporary = iban;
 }
 
@@ -55,7 +55,7 @@ function picture(iban, cents) {
 
 // Never continue showing a stale QR if another tab changes the account.
 window.addEventListener('storage', event => {
-  if (!remember() || (event.key !== null && event.key !== key)) return;
+  if (!remember() || (event.key !== null && event.key !== key())) return;
   const content = document.querySelector('#qr-content');
   if (content) content.replaceChildren(notice('Účet se změnil. Otevřete tuto stránku znovu.', 'attention'));
 });
@@ -77,7 +77,8 @@ export function qrAccount({ route, go, showError }) {
   function apply(value) {
     try {
       saveAccount(value);
-      go(fromSale ? 'confirm' : 'qrAccount', { message: value ? 'Účet byl uložen.' : 'Účet byl odebrán.' });
+      go(fromSale ? (value ? 'qrPreview' : 'confirm') : 'qrAccount',
+        { message: value ? 'Účet byl uložen.' : 'Účet byl odebrán.' });
     } catch {
       trial.trace('storage');
       showError(new InputError('Účet se nepodařilo změnit. Zkontrolujte úložiště telefonu.'));
@@ -93,15 +94,9 @@ export function qrAccount({ route, go, showError }) {
   function preview(data) {
     const account = receivingAccount(data.get('account'));
     if (!account) return showError(new InputError('Zkontrolujte číslo účtu i kód banky nebo český IBAN.', 'account'));
-    try {
-      changePage(heading('Souhlasí účet?'), accountText(account), warning(),
-        text('Na druhém telefonu načtěte kód a zkontrolujte účet a 1 Kč. Pak platbu zrušte.'),
-        picture(account.iban, 100),
-        reviewed('Účet souhlasí', () => apply(account.iban)), button('Zadat znovu', edit));
-    } catch {
-      trial.trace('qrError');
-      showError(new InputError('QR kód nelze zobrazit. Účet se nezměnil.'));
-    }
+    changePage(heading('Souhlasí účet?'), accountText(account),
+      text('Porovnejte číslo účtu s údaji ve své bance.'),
+      reviewed('Účet souhlasí', () => apply(account.iban)), button('Zadat znovu', edit));
   }
   function edit() {
     changePage(heading('Kam má platba přijít?'), text('Zadejte účet včetně lomítka a kódu banky. Můžete vložit i český IBAN.'),
@@ -111,7 +106,7 @@ export function qrAccount({ route, go, showError }) {
       'Zkontrolovat účet', preview));
   }
   function remove() {
-    changePage(heading('Odebrat účet?'), text('QR kód bude opět jen pro ukázkový účet. Prodeje zůstanou uložené.'),
+    changePage(heading('Odebrat účet?'), text('Bez účtu se QR kód nezobrazí. Prodeje zůstanou uložené.'),
       button('Ponechat účet', () => go('qrAccount', { fromSale }), 'primary'),
       reviewed('Ano, odebrat', () => apply(null), 'danger'));
   }
@@ -153,10 +148,14 @@ export function qrPreview(ctx) {
         return;
       }
       const account = destination();
-      panel.append(notice(account ? 'Platbu neodesílejte.' : 'Ukázkový účet. Neplaťte.', 'attention'),
-        picture(account?.iban ?? exampleAccount, cents));
-      if (account) panel.append(text('Účet ' + readable(account.domestic), 'bold center'));
-      else if (!helper()) panel.append(button('Zadat vlastní účet', () => go('qrAccount', { fromSale: !sample || fromSale })));
+      if (!account) {
+        panel.append(notice('Chybí účet pro QR platby.', 'attention'));
+        if (!helper()) panel.append(button('Nastavit účet', () => go('qrAccount', { fromSale: !sample || fromSale })));
+        return;
+      }
+      panel.append(sample ? warning() : notice('Platbu neodesílejte.', 'attention'),
+        picture(account.iban, cents),
+        box('account-number center', text('Účet příjemce', 'hint'), text(account.domestic, 'bold')));
     } catch {
       trial.trace('qrError');
       panel.replaceChildren(notice('QR kód nejde zobrazit. Zkontrolujte účet v nastavení.', 'danger'));
@@ -168,6 +167,6 @@ export function qrPreview(ctx) {
   return [
     h('h1', { class: 'row sum', tabIndex: -1 }, 'QR kód',
       h('strong', { class: priceClass(cents) }, money(cents))), panel,
-    reviewed(sample ? 'Zpět k účtu' : 'Zpět ke kontrole', leave)
+    reviewed('Zpět', leave)
   ];
 }

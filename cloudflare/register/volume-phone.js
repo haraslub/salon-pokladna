@@ -6,7 +6,7 @@ import { strFromU8, unzipSync } from 'fflate';
 export async function volumeJourney({ suite, getPage, tap, visible, confirmed, confirmation, downloaded,
   disconnect, reopen }) {
   await tap('Otevřít pokladnu');
-  await visible('Co přidat?');
+  await visible('Výběr položek');
   await getPage().waitForFunction(() => !!navigator.serviceWorker.controller);
   await disconnect(true);
   await getPage().evaluate(async () => {
@@ -38,8 +38,10 @@ export async function volumeJourney({ suite, getPage, tap, visible, confirmed, c
   });
   const start = Date.now();
   await reopen();
-  await visible('Co přidat?');
-  await visible(confirmed);
+  await visible('Výběr položek');
+  const answers = await getPage().evaluateHandle(async () => (await import('./connection.js')).answers);
+  await getPage().waitForFunction(map => map.get(3000)?.status === 'accepted', answers);
+  await answers.dispose();
   const ready = Date.now();
   await tap(/Ošetření/);
   await tap('Hotově');
@@ -50,7 +52,7 @@ export async function volumeJourney({ suite, getPage, tap, visible, confirmed, c
   await visible('EET čeká na spojení. Prodej neopakujte.');
   const saved = Date.now();
   await reopen();
-  await visible('Co přidat?');
+  await visible('Výběr položek');
   await tap('Účtenky');
   await visible('Čeká na EET · 1. Prodeje neopakujte.');
   await visible('Převody ke kontrole · 4');

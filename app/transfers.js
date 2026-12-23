@@ -23,7 +23,7 @@ export function lastChecks(state) {
 }
 
 export function transferLabel(entry, check) {
-  if (check?.result === 'none') return 'Bez převodu';
+  if (check?.result === 'none') return entry.type === 'sale' ? 'Peníze nepřišly' : 'Peníze neodešly';
   if (check?.result === 'matched') return entry.type === 'sale' ? 'Přijetí ověřeno ručně' : 'Vrácení ověřeno ručně';
   return entry.type === 'sale' ? 'Přijetí neověřeno' : 'Vrácení neověřeno';
 }

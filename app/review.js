@@ -169,13 +169,14 @@ function receipt(ctx) {
   const sale = type === 'sale';
   const source = refunds ?? corrects;
   const info = sale ? balance(state, id) : null;
+  const seller = state.receiptSellers?.findLast(item => item.from <= id);
   const link = refunds ? 'K prodeji č. ' + refunds : corrects && 'Oprava prodeje č. ' + corrects;
   // Only these customer-facing fields may leave the receipt view. Never pass
   // the profile, report status, bank details or the rest of the journal.
   const ticket = {
     id, title: 'Účtenka č. ' + id, date: stamp(entry),
     mark: trial?.live ? '' : trial?.salon ? 'ZKOUŠKA · NEPLATNÉ' : 'NANEČISTO',
-    seller: trial?.salon ? trial.sellerDetails(entry.id) : [],
+    seller: trial?.salon ? trial.sellerDetails(id) : seller ? [seller.name, 'IČO ' + seller.ico] : [],
     register: trial?.salon && 'Pokladna ' + state.register,
     kind: !sale && labels[type], link,
     items: lines.map(line => itemDetail(line, sale ? 1 : -1)),
@@ -186,7 +187,7 @@ function receipt(ctx) {
     back(() => go('overview', { count: route.count }), 'Zpět na účtenky'),
     h('article', { class: 'sheet ticket stack' },
       ticket.mark && span('stamp', ticket.mark),
-      trial?.salon && box('seller', ticket.seller.map((line, i) => text(line, i ? '' : 'bold'))),
+      ticket.seller.length > 0 && box('seller', ticket.seller.map((line, i) => text(line, i ? '' : 'bold'))),
       title(ticket.title),
       text(ticket.date, 'hint'),
       ticket.kind && heading(ticket.kind),

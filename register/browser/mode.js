@@ -74,7 +74,7 @@ function guide({ go, route }) {
       step('2. Zkontrolujte částku', 'Zvolte „Přidat další položku“, „Upravit“ pro změnu množství nebo „Sleva“ pro snížení ceny.'),
       live ? step('3. Zvolte platbu a potvrďte jen jednou',
         'Hotově · Vezměte peníze. Pak klepněte na „Peníze jsem převzala“.',
-        ...(profile.iban ? ['QR platba · Ukažte kód. Až zákaznice zadá platbu v bance, klepněte na „Platba zadána“.'] : [])) :
+        ...(profile.iban ? ['QR · Ukažte kód. Až zákaznice zadá platbu v bance, klepněte na „Platba zadána“.'] : [])) :
         step('3. Vyzkoušejte prodej', 'Vyberte způsob platby. Nepřijímejte peníze. Klepněte na „Potvrdit zkoušku“.'),
       live && profile.iban && step('Přišly peníze?', '„EET potvrzeno“ znamená, že úřad prodej přijal. Příchozí platbu ověřte ve své bance.'),
       live && step('Zákaznice chce účtenku', 'Otevřete účtenku. Zvolte „Sdílet účtenku“ a ověřte příjemce. Na papír zvolte „Vytisknout“.'),

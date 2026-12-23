@@ -29,7 +29,7 @@ test('Back and explicit edits leave an editable basket, a previous confirmation 
   await expect(button('Hotově')).toBeVisible();
   await page.reload();
   await expect(button('Hotově')).toBeVisible();
-  await tap('QR platba');
+  await tap('QR');
   await tap('Upravit prodej');
   await page.reload();
   await expect(button('Hotově')).toBeVisible();
@@ -37,7 +37,7 @@ test('Back and explicit edits leave an editable basket, a previous confirmation 
   await tap('Potvrdit prodej');
   await heading('Uloženo nanečisto');
   await page.goBack();
-  await heading('Co přidat?');
+  await heading('Výběr položek');
   await expect(button('Potvrdit prodej')).toHaveCount(0);
   await tap('Účtenky');
   await sum('800');
@@ -86,7 +86,7 @@ test('close Chromium, reopen offline after a long break, recover a pending sale 
     await tap('Přidat další položku');
     await tap(/Ošetření/);
     await sum('1 090');
-    await tap('QR platba');
+    await tap('QR');
     await tap('Potvrdit prodej');
     await heading('Čeká na odpověď');
     await tap('Účtenky');
@@ -131,7 +131,7 @@ test('a rejected practice attempt can wait while another sale is recorded', asyn
   await heading('Pokus zamítnut');
   await tap('Dokončit později');
   await tap(/Krém/);
-  await tap('QR platba');
+  await tap('QR');
   await tap('Potvrdit prodej');
   await heading('Uloženo nanečisto');
   await page.reload();

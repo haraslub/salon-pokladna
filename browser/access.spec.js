@@ -42,7 +42,7 @@ test('200% text keeps checkout, corrections, training and the price list in boun
   await tap('Vyzkoušet prodej');
   await tap(/Ošetření/);
   await fits(page);
-  for (const method of ['Hotově', 'QR platba']) {
+  for (const method of ['Hotově', 'QR']) {
     await expect(salon.button(method)).toBeInViewport({ ratio: 1 });
   }
   await tap('Přidat další položku');
@@ -51,7 +51,7 @@ test('200% text keeps checkout, corrections, training and the price list in boun
   await tap('Více · Krém');
   await sum('1 300');
   await fits(page);
-  await tap('QR platba');
+  await tap('QR');
   await fits(page);
   await tap('Potvrdit prodej');
   await heading('Uloženo nanečisto');
@@ -193,7 +193,7 @@ test('four familiar tiles, help, receipts and the saved larger text setting', as
   await expect(button('Větší písmo')).toHaveAttribute('aria-pressed', 'true');
   await fits(page);
   await page.reload();
-  await heading('Co přidat?');
+  await heading('Výběr položek');
   await expect(page.locator('body')).toHaveCSS('font-size', '24px');
   await fits(page);
   await tap('Pomoc');

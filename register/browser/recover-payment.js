@@ -10,7 +10,7 @@ export function recoverPayment({ state, route, go, save, showError }, amount, ro
   const { lines, startedAt, method, corrects } = state.draft;
   const qr = method === 'qr';
   const review = box('sheet', corrects && text('Oprava prodeje č. ' + corrects),
-    itemLines(lines), roundingRow(rounding), row(qr ? 'QR platba' : 'Hotově', amount, 'sum'));
+    itemLines(lines), roundingRow(rounding), row(qr ? 'QR' : 'Hotově', amount, 'sum'));
   const start = () => go('confirm', { resumed: true });
   const enterTime = () => go('confirm', { resumed: true, recovery: true });
   if (!route.recovery || !startedAt) {

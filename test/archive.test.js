@@ -42,3 +42,25 @@ test('reject mixed modes, corrupt files, unknown data or invented acknowledgemen
   assert.throws(() => unpack('{', null));
   assert.throws(() => unpack(source, { valid: () => true }));
 });
+
+test('seller changes preserve past receipts and reject malformed history on restore', () => {
+  const update = (s, name, ico = '00123456') => change(s, { type: 'saveSeller', name, ico });
+  let state = update(samples(), 'Salon A');
+  assert.equal(emptyPhone(state), false);
+  assert.throws(() => update(state, 'Salon', '123'));
+  assert.throws(() => update(state, '  '));
+  state = update(state, 'Salon B');
+  for (const action of [{ type: 'add', id: 1 }, { type: 'method', method: 'cash' }, { type: 'confirm' }]) {
+    state = change(state, action);
+  }
+  state = update(state, 'Salon C');
+  const json = archive(state, null);
+  const history = unpack(json, null).state.receiptSellers;
+  assert.deepEqual(history, [{ name: 'Salon B', ico: '00123456', from: 1 },
+    { name: 'Salon C', ico: '00123456', from: 2 }]);
+  for (const bad of [{ from: 1 }, { from: 3 }, { ico: 12345678 }, { name: '<test>' }, { extra: 'x' }]) {
+    const file = JSON.parse(json);
+    Object.assign(file.state.receiptSellers[1], bad);
+    assert.throws(() => unpack(JSON.stringify(file), null));
+  }
+});
