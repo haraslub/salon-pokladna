@@ -87,7 +87,7 @@ export async function renew(state, { stage, automatic, now, save, validate, call
     } catch { return review(); }
     // Same taxpayer, key pair, pinned issuer, policy, usage and current
     // revocation lists. A transient list outage must leave the old key active.
-    try { await validate(next); } catch { return state.failures >= 5 ? review() : retry(); }
+    try { await validate(next); } catch (error) { return state.failures >= 5 ? review() : retry(error); }
     return save({ ...state, phase: 'ack', pair: next, previous: pair, failures: 0, due: now() + 1000 });
   }
   required(phase === 'ack' && state.previous);
