@@ -34,6 +34,27 @@ test('authority comparison scopes the register and Prague day, matching signed a
   for (const raw of ['=1+1', '50.001', '5e2', '1 234', 'NaN']) assert.throws(() => signedCents(raw), SetupError);
 });
 
+test('CSV separator detection respects quoted headings, empty lines and Czech spacing', () => {
+  for (const delimiter of [';', ',', '\t']) {
+    const data = [
+      '', [...header.split(';'), '"Poznámka, text; bez vlivu"'].join(delimiter),
+      ...[first, second.with(2, '3. 1. 2027 0:30:50')].map(row =>
+        [...row, 'Ukázka'].map(field => '"' + field + '"').join(delimiter))
+    ].join('\r\n');
+    assert.ok(audit({ rows }, config, day, Buffer.from(data)).comparison.matches);
+  }
+});
+
+test('a pending local row always counts as missing evidence, even when DIS+ already has a code', () => {
+  for (const pok of [null, undefined, '']) {
+    const local = [{ ...rows[0], evidence: { pok } }, rows[1]];
+    const checked = audit({ rows: local }, config, day, csv(first, second));
+    assert.equal(checked.pending, 1);
+    assert.equal(checked.comparison.matches, false);
+    assert.equal(checked.comparison.differences, 1);
+  }
+});
+
 test('balanced discrepancies, duplicate codes and missing entries do not pass an aggregate-only check', () => {
   const offset = compare(first.with(3, '101.10'), second.with(3, '-51.10'));
   assert.equal(offset.external, 5000);
@@ -68,7 +89,8 @@ test('a repeated Prague hour needs an offset, and the two sales times remain dis
   const time = date + 'T02:11:10';
   const report = { rows: [{ ...rows[0], day: date, at: Date.parse(time + '+01:00') }] };
   const compareAt = value => audit(report, config, date, csv(first.with(2, value))).comparison;
-  assert.throws(() => compareAt(time), SetupError);
+  assert.throws(() => compareAt(time), error => error instanceof SetupError && error.message.includes('posun'));
+  assert.equal(compare(first, second, first.with(2, time)).matches, true);
   assert.equal(compareAt(time + '+01:00').matches, true);
   assert.equal(compareAt(time + '+02:00').matches, false);
   assert.throws(() => compareAt('2027-03-28T02:11:10'), SetupError);
@@ -88,6 +110,13 @@ test('offline owner command compares the actual encrypted archive without exposi
   const file = () => Buffer.from(JSON.stringify({ format: 'salon-journal-1', nonce,
     pages: [book.archive({ nonce, count: 1, after: 0, revision: 0 }).sealed] }));
   const messages = [];
+  const prompts = ['/archive', '2027-02-29'];
+  const reads = [];
+  await assert.rejects(inspectBackup(owner, async () => {
+    assert.ok(prompts.length, 'Do not ask for a CSV when the day is invalid');
+    return prompts.shift();
+  }, () => {}, async name => { reads.push(name); return file(); }), SetupError);
+  assert.deepEqual(reads, ['/archive']);
   const run = async input => {
     const answers = ['/archive', day, input ? '/records' : ''];
     await inspectBackup(owner, async () => answers.shift(), s => messages.push(s),
