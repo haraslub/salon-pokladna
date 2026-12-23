@@ -16,7 +16,9 @@ const maxCSV = 16 * 1024 * 1024;
 const aliases = {
   register: ['idpokl', 'pokladna', 'oznacenipokladny', 'oznacenipokladnihozarizeni', 'idpokladny'],
   id: ['poradcis', 'poradovecislo', 'poradovecislouctenky', 'poradovecislotrzby'],
-  time: ['dattrzby', 'datumacastrzby', 'datumacasprijetitrzby'],
+  // The authority may receive a message on a different day. Never
+  // substitute a receipt timestamp for the actual time of payment.
+  time: ['dattrzby', 'datumacastrzby'],
   amount: ['celktrzba', 'celkovacastkatrzby', 'celkovacastkatrzbykc', 'castkatrzby', 'castkakc'],
   pok: ['pok', 'potvrzovacikod'],
   unit: ['idjednotky', 'cisloevidencnijednotky'],
@@ -66,7 +68,8 @@ function localTime(value, selected) {
   if (czech) value = [czech[3], czech[2].padStart(2, '0'), czech[1].padStart(2, '0')].join('-') +
     'T' + czech[4].padStart(8, '0');
   value = value.replace(' ', 'T');
-  ensure(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-]\d\d:\d\d)?$/.test(value));
+  ensure(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?(?:Z|[+-]\d\d:\d\d)?$/.test(value));
+  value = value.replace(/\.\d{3}/, ''); // EET sale timestamps have second precision.
   const day = value.slice(0, 10);
   ensure(validPeriod(day, day) && Number(value.slice(11, 13)) <= 23);
   // The repeated autumn hour requires an explicit offset. A wall clock

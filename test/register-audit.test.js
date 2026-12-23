@@ -34,6 +34,20 @@ test('authority comparison scopes the register and Prague day, matching signed a
   for (const raw of ['=1+1', '50.001', '5e2', '1 234', 'NaN']) assert.throws(() => signedCents(raw), SetupError);
 });
 
+test('only sale time determines the Prague day, even if the authority receives the message tomorrow', () => {
+  const delayed = [header.replace('dat_trzby', 'Datum a čas tržby') + ';Datum a čas přijetí tržby',
+    ...[first.with(2, '2027-01-03T00:30:50.356+01:00'), second].map(row =>
+      row.join(';') + ';2027-01-04T05:10:30+01:00')].join('\n');
+  const all = [...rows, { ...rows[0], entry: { id: 3 }, day: '2027-01-04', at: at + 86400000 }];
+  assert.equal(audit({ rows: all }, config, day, Buffer.from(delayed)).comparison.matches, true);
+  for (const ambiguous of ['Datum a čas přijetí tržby', 'dat_prij']) {
+    const text = csv(first, second).toString().replace('dat_trzby', ambiguous);
+    assert.throws(() => audit({ rows }, config, day, Buffer.from(text)), SetupError);
+  }
+  assert.equal(compare(first.with(2, '2027-01-03T00:30:50.356'), second).matches, true);
+  assert.throws(() => compare(first.with(2, '2027-01-03T00:30:50.3567'), second), SetupError);
+});
+
 test('CSV separator detection respects quoted headings, empty lines and Czech spacing', () => {
   for (const delimiter of [';', ',', '\t']) {
     const data = [
@@ -60,11 +74,18 @@ test('balanced discrepancies, duplicate codes and missing entries do not pass an
   assert.equal(offset.external, 5000);
   assert.equal(offset.differences, 2);
   assert.equal(offset.matches, false);
-  assert.equal(compare(first, second.with(4, first[4])).duplicates, 1);
-  assert.equal(compare(first, first, second).duplicates, 1);
-  assert.equal(compare(second).missing, 1);
-  assert.equal(compare(first.with(1, '3'), second).extra, 1);
-  assert.equal(compare(first.with(2, '2027-01-02T23:30:51Z'), second).differences, 1);
+  const other = first.with(1, '3').with(4, randomUUID() + '-01');
+  for (const [result, counts] of [
+    [compare(first, second.with(4, first[4])), [0, 0, 1, 1]],
+    [compare(first, first, second), [0, 0, 1, 0]],
+    [compare(second), [1, 0, 0, 0]],
+    [compare(first, second, other), [0, 1, 0, 0]],
+    [compare(first.with(4, other[4]), second), [0, 0, 0, 1]],
+    [compare(first.with(2, '2027-01-02T23:30:51Z'), second), [0, 0, 0, 1]]
+  ]) {
+    assert.equal(result.matches, false);
+    assert.deepEqual([result.missing, result.extra, result.duplicates, result.differences], counts);
+  }
   assert.equal(compare().matches, false);
   assert.equal(audit({ rows: [] }, config, day, csv()).comparison.matches, false);
   const pending = { ...rows[0], evidence: { pok: '' } };
