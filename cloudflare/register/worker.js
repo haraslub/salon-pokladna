@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { allowed, bodyText, policy, response, staticAsset } from '../session.js';
 import { settings } from '../../register/settings.js';
 import { validPeriod } from '../../register/period.js';
-import { Cashbook, DifferentPhone, NotOpen } from '../../register/journal.js';
+import { Cashbook, DifferentPhone, NotOpen, SnapshotChanged } from '../../register/journal.js';
 import { Reconciliation } from '../../register/reconciliation.js';
 import { alarmScheduler } from './alarms.js';
 import { AwaitingRecord, InvalidSale, Conflict } from '../../reporting/ledger.js';
@@ -177,12 +177,16 @@ export class SalonRegister extends DurableObject {
     } catch (error) {
       if (error instanceof DifferentPhone) return offline(423);
       if (error instanceof NotOpen) return offline(412);
-      if (path === '/api/archive' || path === '/api/book') await this.issue('backup');
-      else if (error instanceof Conflict) {
+      if (error instanceof SnapshotChanged) return offline(409);
+      if (error instanceof Conflict) {
         // A stale tap can legitimately cause HTTP 409. Only the journal
         // checks can determine that the stored receipts are inconsistent.
-        try { this.store.checkJournal(); } catch { await this.issue('reconciliation'); }
+        try { this.store.checkJournal(); } catch {
+          await this.issue('reconciliation');
+          return offline(409);
+        }
       }
+      if (path === '/api/archive' || path === '/api/book') await this.issue('backup');
       if (error instanceof InvalidSale) return offline(422);
       if (error instanceof Conflict) return offline(409);
       if (error instanceof AwaitingRecord) return offline(425);

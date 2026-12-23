@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { change, samples } from '../app/model.js';
 import { sqlite } from '../reporting/sqlite.js';
-import { Conflict } from '../reporting/ledger.js';
+import { Conflict, InvalidSale } from '../reporting/ledger.js';
 import { Cashbook } from '../register/journal.js';
 import { Reconciliation } from '../register/reconciliation.js';
 import { custody, EvidenceConflict } from '../cloudflare/register/custody.js';
@@ -39,9 +39,7 @@ function setup(t) {
   const audit = () => new Reconciliation(book);
   audit();
   const advance = ms => { time += ms; };
-  const compare = (rows, high) => {
-    try { return privateStore().compare(rows, high); } catch { return false; }
-  };
+  const compare = (rows, high) => privateStore().compare(rows, high);
   const insert = async (count = 1) => {
     for (let i = 0; i < count; i++) book.append([{ ...purchase, id: book.count() + 1 }]);
     await book.ledger.drain(count);
@@ -70,6 +68,38 @@ test('reconciliation independently balances split returns, rounding, corrections
   assert.deepEqual(alert(), []);
 });
 
+test('stored QR receipts remain verifiable after a manual match and disabling new QR sales', async t => {
+  const { book, advance, audit, compare, alert } = setup(t);
+  const entry = { ...purchase, method: 'qr' };
+  book.append([entry]);
+  await book.ledger.drain();
+  const { items, favourites, nextItem } = samples();
+  book.saveBook({ count: 1, revision: 1, catalogue: { items, favourites, nextItem },
+    paymentChecks: [{ id: 1, result: 'matched', at }] });
+  book.config.iban = null;
+  assert.equal(book.append([entry]), 1);
+  assert.throws(() => book.append([{ ...entry, id: 2 }]), InvalidSale);
+  advance(minute);
+  await audit().scan(compare);
+  assert.equal(audit().review(), false);
+  assert.equal(JSON.parse(audit().state().summary).accepted, 1);
+  assert.deepEqual(alert(), []);
+});
+
+test('a genuine rejection is consistent with the signer but still notifies the owner', async t => {
+  const { book, privateStore, advance, audit, compare, alert } = setup(t);
+  book.append([purchase]);
+  const job = book.ledger.claim(register, 1);
+  privateStore().claim(job.sale, job.attempt, at);
+  book.ledger.finish(job, { status: 'rejected', code: 4 });
+  advance(minute);
+  await audit().scan(compare);
+  assert.equal(book.state(1).status, 'rejected');
+  assert.equal(audit().review(), false);
+  assert.equal(JSON.parse(audit().state().summary).accepted, 0);
+  assert.deepEqual(alert(), ['reporting']);
+});
+
 test('a reply lost between signer and register reuses the saved POK without another authority submission', async t => {
   const { insert, book, advance, audit, compare, requests, other, fail, privateStore } = setup(t);
   fail();
@@ -77,7 +107,7 @@ test('a reply lost between signer and register reuses the saved POK without anot
   assert.equal(book.state(1).status, 'retry');
   const storage = JSON.stringify(other.sql('SELECT * FROM confirmation'));
   const replay = privateStore().claim(requests[0], { id: randomUUID(), sent: at, first: false, check: false }, at);
-  assert.ok(!storage.includes(replay.pok) && !storage.includes(String(at)));
+  assert.ok(!storage.includes(replay.pok) && !storage.includes(replay.received) && !storage.includes(String(at)));
   advance(15000);
   await audit().scan(compare);
   assert.equal(JSON.parse(audit().state().summary).accepted, 0);
@@ -252,10 +282,45 @@ test('transport trouble or concurrent sales do not masquerade as an accounting m
   advance(minute);
   await audit().scan(async () => { throw new Error('test service outage'); });
   assert.equal(audit().review(), false);
-  assert.deepEqual(alert(), ['reconciliation']);
+  assert.deepEqual(alert(), []);
   advance(minute);
   await audit().scan(compare);
   assert.equal(JSON.parse(audit().state().summary).through, 2);
+});
+
+test('an interrupted comparison is retried and only sustained uncertainty is escalated', async t => {
+  const { insert, advance, audit, compare, alert } = setup(t);
+  await insert();
+  for (let i = 1; i <= 3; i++) {
+    advance(minute);
+    await audit().scan(() => { throw new Error('Simulated RPC outage'); });
+    assert.equal(audit().review(), false);
+    assert.deepEqual(alert(), i < 3 ? [] : ['reconciliation']);
+    assert.equal(JSON.parse(audit().state().progress).retries, i);
+  }
+  advance(minute);
+  await audit().scan(compare);
+  assert.equal(JSON.parse(audit().state().summary).accepted, 1);
+});
+
+test('only one forward leases an alert and a concurrent distinct alert survives a failed reply', async t => {
+  const { audit, advance, alert } = setup(t);
+  const gate = Promise.withResolvers();
+  const sent = [];
+  const notify = async code => { sent.push(code); return gate.promise; };
+  audit().alert('backup');
+  const first = audit().forward(notify);
+  await audit().forward(notify);
+  audit().alert('reporting');
+  gate.reject(new Error('Simulated failure'));
+  await first;
+  assert.deepEqual(sent, ['backup']);
+  assert.deepEqual(alert(), ['backup', 'reporting']);
+  await audit().forward(code => code === 'reporting');
+  assert.deepEqual(alert(), ['backup']);
+  advance(minute);
+  await audit().forward(code => code === 'backup');
+  assert.deepEqual(alert(), []);
 });
 
 test('activity on other pages cannot hide a missing confirmation near the end of the book', async t => {

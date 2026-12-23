@@ -62,6 +62,27 @@ export function custody(sql, owner, key) {
     required(expiry(pair) > expiry(current.state.pair));
     return idle(pair);
   }
+  function verifyPage(rows, through) {
+    required(!review());
+    required(Array.isArray(rows) && rows.length <= 100 && Number.isSafeInteger(through) && through >= 0);
+    required((sql('SELECT MAX(sequence) AS last FROM submitted')[0].last ?? 0) <= through);
+    for (const { sale, pending, pok, received, warnings } of rows) {
+      required(sale.register === owner.register && sale.sequence <= through);
+      const row = sql('SELECT digest FROM submitted WHERE sequence=?', sale.sequence)[0];
+      if (row) required(row.digest === fingerprint(sale));
+      const result = accepted(sale);
+      if (pending) {
+        // A lost response can leave the journal retrying a confirmed
+        // transmission. A never-sent sale cannot have private evidence.
+        if (pending === 'unsubmitted') required(!row && !result);
+        else if (pending === 'rejected' || pending === 'waiting') required(row && !result);
+        else required(['retry', 'sending'].includes(pending) && (!result || row));
+        continue;
+      }
+      required(row && result && result.pok === pok && result.received === received &&
+        JSON.stringify(result.warnings) === JSON.stringify(warnings));
+    }
+  }
   return {
     read, review, candidate,
     active() {
@@ -124,25 +145,9 @@ export function custody(sql, owner, key) {
       return summary;
     },
     compare(rows, through) {
-      required(!review());
-      required(Array.isArray(rows) && rows.length <= 100 && Number.isSafeInteger(through) && through >= 0);
-      required((sql('SELECT MAX(sequence) AS last FROM submitted')[0].last ?? 0) <= through);
-      for (const { sale, pending, pok, received, warnings } of rows) {
-        required(sale.register === owner.register && sale.sequence <= through);
-        const row = sql('SELECT digest FROM submitted WHERE sequence=?', sale.sequence)[0];
-        if (row) required(row.digest === fingerprint(sale));
-        const result = accepted(sale);
-        if (pending) {
-          // A lost response can leave the journal retrying a confirmed
-          // transmission. A never-sent sale cannot have private evidence.
-          if (pending === 'unsubmitted') required(!row && !result);
-          else if (pending === 'rejected' || pending === 'waiting') required(row && !result);
-          else required(['retry', 'sending'].includes(pending) && (!result || row));
-          continue;
-        }
-        required(row && result && result.pok === pok && result.received === received &&
-          JSON.stringify(result.warnings) === JSON.stringify(warnings));
-      }
+      // Unreadable private evidence or a mismatch needs review. The RPC
+      // boundary handles an unavailable service separately.
+      try { verifyPage(rows, through); } catch { return false; }
       return true;
     }
   };

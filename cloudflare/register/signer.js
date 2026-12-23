@@ -147,8 +147,7 @@ export class SigningOffice extends DurableObject {
   compare(ref, rows, count) {
     this.#allow(ref);
     required(this.store.active());
-    try { return this.store.compare(rows, count); }
-    catch { return false; }
+    return this.store.compare(rows, count);
   }
 
   async notify(ref, code) {

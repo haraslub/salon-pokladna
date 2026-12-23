@@ -91,7 +91,7 @@ export class Reconciliation {
       const entry = this.book.decode(row);
       const sale = record(entry, register);
       const status = this.book.state(entry.id, entry);
-      ensure(validPeriod(stage, sale.at) && (this.book.config.iban || entry.method === 'cash'));
+      ensure(validPeriod(stage, sale.at));
       const original = sale.parent && this.book.readEntry(sale.parent);
       const earlier = sale.parent ? this.sql('SELECT sequence FROM sale WHERE register=? AND parent=? AND sequence<? ORDER BY sequence',
         register, sale.parent, entry.id).map(item => this.book.readEntry(item.sequence)) : [];
@@ -161,7 +161,7 @@ export class Reconciliation {
         const retries = Math.min(3, (checkpoint?.retries ?? 0) + 1);
         this.sql('UPDATE reconciliation SET due=?,progress=? WHERE id=1',
           this.now() + minute, JSON.stringify({ ...before, retries }));
-        if (matched == null || retries === 3) this.alert('reconciliation');
+        if (retries === 3) this.alert('reconciliation');
         return;
       }
       ensure(matched === true);
