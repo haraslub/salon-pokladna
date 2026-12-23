@@ -1,6 +1,6 @@
 import { day, InputError } from './money.js';
 import { paymentClock, paymentDate, paymentTime } from './payment-time.js';
-import { paymentReview } from './report.js';
+import { paymentReview } from './checkout.js';
 import { back, box, form, h, itemLines, notice, reviewed, roundingRow, row, text, title } from './ui.js';
 
 // A method is on disk before the collection instruction or code appears.

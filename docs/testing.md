@@ -43,7 +43,7 @@ npm run test:release -- --list --webkit
 npm run test:release -- --webkit
 ```
 
-Without `--webkit`, mobile checks use Chromium only. Adding `--site` tests a locally configured hostname in a simulated Worker. The suite stops on the first failure. Fix it, rerun the affected scenario and repeat the suite. Record the Git revision, device, browser, outcome and outstanding checks.
+Without `--webkit`, mobile checks use Chromium only. Adding `--site` tests a locally configured hostname in a simulated Worker. The same option works with `--suite=mobile`. Leave it out of the other suites. The suite stops on the first failure. Fix it, rerun the affected scenario and repeat the suite. Record the Git revision, device, browser, outcome and outstanding checks.
 
 The suite uses local servers, temporary databases, fictional records, simulated sign-in and a mock authority. It checks calculations, storage, backup recovery, installation, mobile layouts, accessibility, separation of release periods and failure handling. Worker builds use `--dry-run`. Deployment and remote Playground calls remain separate.
 
@@ -51,9 +51,9 @@ Tests capture the attachment before the phone’s share sheet opens. They never 
 
 ### Signer and reconciliation
 
-From `cloudflare/`, `npm run test:register` builds four Workers locally. It checks both register and signer pairs, then exercises the [renewal scenario](../cloudflare/register/check-renewal.js) with a disposable signing hierarchy and a simulated CA. The private service must finish without phone traffic, survive a restart and sign the next sale with the replacement. The old sale keeps its confirmation. Activation, backup failure and rejection must each deliver a fixed message to a local receiver.
+From `cloudflare/`, `npm run test:register` builds four Workers locally. It checks both register and signer pairs, then exercises the [renewal scenario](../cloudflare/register/check-renewal.js) with a disposable signing hierarchy and a simulated CA. The private service must finish without phone traffic, survive a restart and sign the next sale with the replacement. The old sale keeps its confirmation. The scenario also checks the acknowledgement delay, completion of the last comparison and quiet state before restart. Activation, backup failure and rejection must each deliver a fixed message to a local receiver.
 
-The [renewal tests](../test/register-renewal.test.js) interrupt storage, initial submission, polling and acknowledgement. [Reconciliation tests](../test/register-reconciliation.test.js) exercise lost replies, duplicate confirmations, truncation, offsetting amounts and resumed scans. [Offline comparisons](../test/register-audit.test.js) include Czech numbers, missing records and the repeated autumn hour. Both rehearsal browser walkthroughs compare the downloaded backup with a separately generated CSV from the simulated authority.
+The [renewal tests](../test/register-renewal.test.js) interrupt storage, initial submission, polling and acknowledgement. Check delays, revoked replacements, competing alarms and notification destination changes. [Reconciliation tests](../test/register-reconciliation.test.js) exercise lost replies, duplicate confirmations, truncation, offsetting amounts and resumed scans. On a repeated confirmation code, verify that the first receipt keeps its evidence, the second is held across restart and no further submission occurs. Confirm that activity on page one cannot hide a discrepancy on page two. [Offline comparisons](../test/register-audit.test.js) include Czech numbers, missing records and the repeated autumn hour. Both rehearsal browser walkthroughs compare the downloaded backup with a separately generated CSV from the simulated authority. In `--walkthrough`, one tab learns of a real pause in the local Worker while a second tab saves an earlier price list. Wait for the browser to deliver the matching storage change with the app listener held back. Verify that checkout still stops and stays paused on offline restart.
 
 Real Cloudflare configuration, browser sign-in, webhook delivery, the current DIS+ export and the authority's separate certificate renewal test remain [owner checks](operations.md). Keep them outside CI.
 
@@ -115,7 +115,9 @@ After checking the first eleven receipts, add a twelfth sale for 800 Kč. It mus
 - In the price list, Enter in the name field moves to price. Enter in price or **Uložit** saves the item.
 - Restore an unfinished payment, visit **Účtenky** and return using Back and then **Prodej** in separate runs. Require an explicit decision before another payment prompt or QR code appears.
 - With large text, tap **Odhlásit se** and immediately press Tab. The confirmation stays in the keyboard order. A second touch at the same spot during the 400 ms guard must have no effect. Verify that deliberate keyboard activation still works.
-- The local simulator checks pausing during cash collection, a return while paused, expiry during a reversal and an outage after sign-in. It also checks a backup with 12,001 transfer checks in batches of at most 1,000.
+- In `--limits`, pause the register during startup and again while payment is visible. Check the last tap before another tab receives the event. Hide the collection controls during screen lock and a delayed recheck. Keep receipt counts unchanged after a storage failure, a different pairing or a failed sign-in refresh.
+- In `--cash-only`, record three offline sales with the simulated signer unavailable. Recover the backup with the original confirmation and three pending receipts. Restore signing and verify exactly one submission for each. Check the response to a duplicate confirmation code.
+- The Worker checks cover a replacement phone without QR collection, a reversal against its original QR receipt and a backup with 12,001 transfer checks in batches of at most 1,000.
 - For two identical QR sales, double-tap confirmation rapidly. A single sale result must remain open. After checking the first transfer and reopening, only the second should await review.
 - The local database test records 60,001 manual checks for one transfer. Each completed thousand has its own encrypted row. A failed write must preserve readable, complete history. A missing part must stop recovery. This test does not measure phone speed.
 

@@ -10,6 +10,7 @@ import { uuid4 } from '../reporting/soap.js';
 
 export class DifferentPhone extends Error {}
 export class NotOpen extends Error {}
+export class SnapshotChanged extends Conflict {}
 const assert = ok => { if (!ok) throw new InvalidSale(); };
 const sha = value => createHash('sha256').update(value).digest('hex');
 const checksPerPage = 1000;
@@ -149,7 +150,7 @@ export class Cashbook {
   archive({ after, count, revision, nonce }) {
     assert(typeof nonce === 'string' && uuid4.test(nonce));
     const saved = this.sql('SELECT revision FROM book WHERE id=1')[0]?.revision ?? 0;
-    if (count !== this.count() || revision !== saved) throw new Conflict();
+    if (count !== this.count() || revision !== saved) throw new SnapshotChanged();
     const page = this.history(after);
     const [{ revision: resultRevision }] = this.sql('SELECT revision FROM report_version WHERE id=1');
     const data = { ...page, revision, resultRevision, at: this.now(), ...(after === 0 && { book: this.book() }) };
@@ -188,7 +189,7 @@ export class Cashbook {
     assert(Number.isSafeInteger(offset) && offset >= 0);
     if (offset > before.paymentChecks.length) throw new Conflict();
     if (offset) paymentChecks = before.paymentChecks.slice(0, offset).concat(paymentChecks);
-    if (count !== this.count() || revision < before.revision) throw new Conflict();
+    if (count !== this.count() || revision < before.revision) throw new SnapshotChanged();
     const entries = [];
     for (const row of this.sql("SELECT receipt.id,sale.at FROM receipt JOIN sale ON receipt.id=sale.sequence WHERE receipt.method='qr'")) {
       entries[row.id - 1] = { status: 'saved', method: 'qr', savedAt: row.at };
@@ -216,7 +217,6 @@ export class Cashbook {
     this.checkJournal();
     assert(Array.isArray(entries) && [1, 2].includes(entries.length));
     const records = entries.map(entry => record(entry, this.config.register));
-    assert(this.config.iban || entries.every(entry => entry.method === 'cash'));
     if (records.length === 2) {
       const [a, b] = records;
       assert(a.kind === 'reverse' && b.kind === 'corrected' && a.parent === b.parent &&
@@ -230,6 +230,12 @@ export class Cashbook {
           if (JSON.stringify(prior) !== JSON.stringify(entry) ||
               !this.matches(this.ledger.find(item.register, item.sequence), prior)) throw new Conflict();
           continue;
+        }
+        // Disabling QR stops new collections. Returns still use the
+        // original method, checked below. A price adjustment is allowed
+        // only alongside its validated reversal of that same QR sale.
+        if (entry.type === 'sale' && entry.method === 'qr') {
+          assert(this.config.iban || (i === 1 && entries[0].method === 'qr'));
         }
         if (item.sequence !== this.count() + 1) throw new AwaitingRecord();
         if (item.kind === 'reverse' || item.kind === 'refund') {

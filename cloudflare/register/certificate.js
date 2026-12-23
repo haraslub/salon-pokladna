@@ -8,7 +8,7 @@ import { registerChannel } from '../../register/channel.js';
 import { activation, settings } from '../../register/settings.js';
 import { material, signerValues } from '../../register/signing.js';
 import { SetupError } from '../access.js';
-import { initialValues, privateFile } from './kit.js';
+import { initialValues, privateFile, requireCustody } from './kit.js';
 
 const unpack = String.raw`
 import base64, json, sys, warnings
@@ -66,6 +66,7 @@ export async function checkCertificate(data, bindings, parts, now = Date.now) {
 }
 
 export async function fromOwner(data, bindings, ask) {
+  requireCustody(data);
   const path = await ask('Celá cesta k souboru .p12 nebo .pfx');
   if (!/\.(p12|pfx)$/i.test(path)) throw new SetupError('Vyberte soubor PKCS#12.');
   const file = await privateFile(path, 1024 * 1024, true);

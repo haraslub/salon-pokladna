@@ -18,6 +18,7 @@ export class Reconciliation {
     this.now = book.now;
     this.sql('CREATE INDEX IF NOT EXISTS sale_attempts ON attempt(register,sequence,status)');
     this.sql("CREATE INDEX IF NOT EXISTS waiting_reports ON sale(at) WHERE status!='accepted'");
+    this.sql("CREATE INDEX IF NOT EXISTS review_reports ON sale(sequence) WHERE status='review'");
     this.sql('CREATE TABLE IF NOT EXISTS reconciliation (id INTEGER PRIMARY KEY CHECK(id=1), due INTEGER NOT NULL, progress TEXT, summary TEXT, problem INTEGER NOT NULL)');
     this.sql('INSERT OR IGNORE INTO reconciliation VALUES(1,?,NULL,NULL,0)', this.now() + 15000);
     this.sql('CREATE TABLE IF NOT EXISTS pending_alert (code TEXT PRIMARY KEY, due INTEGER NOT NULL)');
@@ -45,7 +46,7 @@ export class Reconciliation {
   }
 
   review() {
-    return this.state().problem === 1;
+    return this.state().problem === 1 || this.sql("SELECT 1 FROM sale WHERE status='review' LIMIT 1").length !== 0;
   }
 
   next() {
@@ -56,7 +57,7 @@ export class Reconciliation {
   // Check unresolved reports after each delivery, independently of the
   // longer scan. Blocked refunds and original sale times are included.
   urgent() {
-    if (this.sql("SELECT 1 FROM sale WHERE status='conflict' LIMIT 1").length) this.alert('reconciliation');
+    if (this.review() || this.sql("SELECT 1 FROM sale WHERE status='conflict' LIMIT 1").length) this.alert('reconciliation');
     if (this.sql("SELECT 1 FROM sale WHERE status!='accepted' AND (status='rejected' OR at<=?) LIMIT 1",
       this.now() - 15 * minute).length) this.alert('reporting');
   }
@@ -90,7 +91,7 @@ export class Reconciliation {
       const entry = this.book.decode(row);
       const sale = record(entry, register);
       const status = this.book.state(entry.id, entry);
-      ensure(validPeriod(stage, sale.at) && (this.book.config.iban || entry.method === 'cash'));
+      ensure(validPeriod(stage, sale.at));
       const original = sale.parent && this.book.readEntry(sale.parent);
       const earlier = sale.parent ? this.sql('SELECT sequence FROM sale WHERE register=? AND parent=? AND sequence<? ORDER BY sequence',
         register, sale.parent, entry.id).map(item => this.book.readEntry(item.sequence)) : [];
@@ -110,19 +111,31 @@ export class Reconciliation {
   }
 
   finish(progress) {
+    this.book.checkJournal();
     const { through, net, accepted, confirmed, version } = progress;
     const [{ n, sum, ok, amount }] = this.sql("SELECT COUNT(*) AS n, COALESCE(SUM(cents),0) AS sum, " +
       "COUNT(*) FILTER (WHERE status='accepted') AS ok, COALESCE(SUM(cents) FILTER (WHERE status='accepted'),0) AS amount " +
       'FROM sale WHERE sequence<=?', through);
     ensure(n === through && sum === net && Number.isSafeInteger(amount));
-    const moving = this.sql('SELECT revision FROM report_version WHERE id=1')[0].revision !== version;
+    const moving = this.revision() !== version;
     // A verified payment can arrive while a different page is being
     // checked. Revisit changing evidence instead of reporting a false alarm.
     if (!moving) ensure(ok === accepted && amount === confirmed);
     const changed = moving || this.book.count() !== through;
     const summary = JSON.stringify({ at: this.now(), through, net, accepted: ok, confirmed: amount, changed });
-    this.sql('UPDATE reconciliation SET due=?,progress=NULL,summary=?,problem=0 WHERE id=1',
-      this.now() + (changed ? followUp : interval), summary);
+    this.sql('UPDATE reconciliation SET due=?,progress=NULL,summary=?,problem=CASE WHEN ? THEN problem ELSE 0 END WHERE id=1',
+      this.now() + (changed ? followUp : interval), summary, Number(changed));
+  }
+
+  revision() {
+    return this.sql('SELECT revision FROM report_version WHERE id=1')[0].revision;
+  }
+
+  changedDuringComparison(high, version, before, rows) {
+    // The signer also compares its highest sequence with the register.
+    if (this.book.count() !== high) return true;
+    if (this.revision() === version) return false;
+    return JSON.stringify(this.page({ ...before })) !== JSON.stringify(rows);
   }
 
   async scan(compare) {
@@ -131,20 +144,24 @@ export class Reconciliation {
     try {
       this.book.checkJournal();
       const high = this.book.count();
-      const progress = task.progress ? JSON.parse(task.progress) : {
-        through: high, after: 0, net: 0, accepted: 0, confirmed: 0,
-        version: this.sql('SELECT revision FROM report_version WHERE id=1')[0].revision
-      };
+      const version = this.revision();
+      const checkpoint = task.progress && JSON.parse(task.progress);
+      // The scan's version determines when a full recheck is needed.
+      // Only a change to this page during the RPC can invalidate its answer.
+      const before = checkpoint?.after ? checkpoint :
+        { through: high, after: 0, net: 0, accepted: 0, confirmed: 0, version };
+      const progress = { ...before, retries: 0 };
       ensure(progress.through <= high);
       const rows = this.page(progress);
       let matched;
       try { matched = await compare(rows, high); } catch { /* retry below */ }
-      const revision = this.sql('SELECT revision FROM report_version WHERE id=1')[0].revision;
-      if (matched == null || (matched === false && (this.book.count() !== high || revision !== progress.version))) {
-        // Old deployment, transport failure or new receipt crossing the
-        // service boundary. A communication failure proves no discrepancy.
-        this.sql('UPDATE reconciliation SET due=?,progress=NULL WHERE id=1', this.now() + minute);
-        if (matched == null) this.alert('reconciliation');
+      if (matched == null || (matched === false && this.changedDuringComparison(high, version, before, rows))) {
+        // Keep the last completed page, never its tentative sums. Escalate
+        // persistent uncertainty without claiming an accounting mismatch.
+        const retries = Math.min(3, (checkpoint?.retries ?? 0) + 1);
+        this.sql('UPDATE reconciliation SET due=?,progress=? WHERE id=1',
+          this.now() + minute, JSON.stringify({ ...before, retries }));
+        if (retries === 3) this.alert('reconciliation');
         return;
       }
       ensure(matched === true);

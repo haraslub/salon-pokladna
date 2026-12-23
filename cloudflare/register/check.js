@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { sandbox, token } from './sandbox.js';
 import { activation, settings, targets } from '../../register/settings.js';
+import { closedSigner } from '../../register/signing.js';
 import { readArchive } from './recovery.js';
 import { randomUUID } from 'node:crypto';
 import { validRegister } from '../../register/period.js';
@@ -140,22 +141,27 @@ try {
   await test.change({ SALON_GATE: 'closed' });
   assert.equal((await call('open', { join: false })).condition, 'closed');
   await call('report', report([{ ...original, id: 6 }]), 412);
-  const replacement = { ...env, PHONE_GENERATION: '2' };
-  await test.change({ PHONE_GENERATION: '2', SALON_GATE: activation(replacement) });
+  const replacement = { ...env, PHONE_GENERATION: '2',
+    REGISTER: JSON.stringify({ ...JSON.parse(env.REGISTER), iban: null }) };
+  await test.change({ PHONE_GENERATION: '2', REGISTER: replacement.REGISTER, SALON_GATE: activation(replacement) });
   await call('open', { join: true }, 423);
   const resumed = await call('open', { join: true }, 200, second);
   assert.equal(resumed.count, 5);
+  assert.equal(resumed.iban, null);
   assert.equal(resumed.paymentChecks[0].result, 'matched');
   await call('history', { register, after: 0 }, 423);
   const restored = await call('history', { register, after: 0 }, 200, second);
   assert.deepEqual(restored, history);
+  // The replacement is cash-only. It can still reverse the historical
+  // QR transfer, but cannot collect another one.
+  await call('report', report([{ ...next, id: 6 }]), 422, second);
   assert.equal(service.requests.length, sent);
   // Cold Worker, no usable public list. The receipt is saved, including
   // its original timestamp, but no attempt has been made yet.
   service.lists.cashIssuer = 'AAAA';
   await test.change({ SALON_GATE: 'closed' });
   await test.change({ SALON_GATE: activation(replacement) });
-  const sixth = report([{ ...original, id: 6 }]);
+  const sixth = report([{ ...reversal, id: 6, method: 'qr', refunds: 2 }]);
   const waiting = await call('report', sixth, 200, second);
   assert.equal(waiting.status, 'waiting');
   assert.equal(waiting.hold, 'connection');
@@ -184,6 +190,7 @@ try {
   assert.equal(final.sequence, 6);
   assert.equal(final.attempts, 1);
   assert.equal(final.pok, service.results.get(JSON.stringify(service.requests.at(-1).sale)));
+  assert.equal(service.requests.at(-1).sale.celk_trzba, '-800.00');
   assert.equal(service.requests.at(-1).header.prvni_zaslani, 'true');
   assert.equal(service.requests.length, sent + 1);
   const checks = Array.from({ length: 12000 }, (_, i) =>
@@ -198,7 +205,32 @@ try {
   assert.deepEqual(after.paymentChecks, large.paymentChecks);
   const complete = await call('archive', { ...query, count: 6, revision: large.revision }, 200, second);
   const largeArchive = JSON.stringify({ format: 'salon-journal-1', nonce, pages: [complete.sealed] });
-  assert.equal(readArchive(largeArchive, settings(stage, env)).history.length, 12001);
+  const copied = readArchive(largeArchive, settings(stage, env));
+  assert.equal(copied.history.length, 12001);
+  assert.equal(copied.all.net, 155000);
   assert.equal(service.requests.length, sent + 1);
+  // The issuer's signature is valid but the POK belongs to receipt one.
+  // Neither an alarm, a repeated tap nor a restart may send it again.
+  service.plans.push({ pok: receipt.pok.toUpperCase() });
+  const seventh = report([{ ...original, id: 7 }]);
+  const held = await call('report', seventh, 200, second);
+  assert.equal(held.status, 'review');
+  assert.equal(held.attempts, 1);
+  assert.equal(held.pok, undefined);
+  assert.equal((await call('readiness', { register }, 200, second)).condition, 'review');
+  await test.change({ SALON_GATE: 'closed' });
+  await test.change({ SALON_GATE: activation(replacement) });
+  assert.equal((await call('open', { join: false }, 200, second)).condition, 'review');
+  assert.equal((await call('operations', { register }, 200, second)).review, true);
+  await call('resume', { register, sequence: 7, attempts: 1 }, 409, second);
+  assert.equal((await call('report', seventh, 200, second)).status, 'review');
+  const preserved = await call('archive', { ...query, count: 7, revision: large.revision }, 200, second);
+  const disputed = readArchive(JSON.stringify({ format: 'salon-journal-1', nonce, pages: [preserved.sealed] }),
+    settings(stage, env));
+  assert.equal(disputed.rows[0].evidence.pok, receipt.pok);
+  assert.equal(disputed.rows[6].evidence.pok, '');
+  await test.change({}, closedSigner());
+  assert.equal((await call('readiness', { register }, 200, second)).condition, 'review');
+  assert.equal(service.requests.length, sent + 2);
   console.log(stage + ' · protected register, signed receipts, alarm retry, corrections, review and replacement passed.');
 } finally { await test.close(); }

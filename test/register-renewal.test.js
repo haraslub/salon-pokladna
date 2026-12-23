@@ -64,9 +64,11 @@ test('CA protocol binds the request ID, response type, bounds, JWT lifetime and 
   });
   const waiting = { state: 'INPROCESS', reqId: id, pollAfterSeconds: 30 };
   assert.deepEqual(await status(waiting, { headers: { 'Retry-After': '60' } }), { state: 'INPROCESS', seconds: 60 });
+  const later = new Date(at + 120000).toUTCString();
+  assert.deepEqual(await status(waiting, { headers: { 'Retry-After': later } }), { state: 'INPROCESS', seconds: 120 });
   for (const change of [{ state: 'UNKNOWN' }, { reqId: randomUUID() }, { pollAfterSeconds: 0 },
     { pollAfterSeconds: 0.1 }, { details: 'x'.repeat(4096) }]) await assert.rejects(status({ ...waiting, ...change }));
-  for (const options of [{ status: 201 }, { headers: { 'retry-after': '-1' } },
+  for (const options of [{ status: 201 },
     { headers: { 'content-type': 'text/plain' } }]) await assert.rejects(status(waiting, options));
   let attempts = 0;
   const send = async () => { attempts++; return Response.json({ reqId: id }, { status: 201 }); };
@@ -76,6 +78,104 @@ test('CA protocol binds the request ID, response type, bounds, JWT lifetime and 
   }
   await assert.rejects(authorityCall(pair, 'renew', null, expiry(pair), send));
   assert.equal(attempts, 1);
+  for (const [operation, status] of [['claim-download', 204], ['ack-download', 200]]) {
+    await assert.rejects(authorityCall(pair, operation, id, at, async () => new Response(null, { status })));
+  }
+});
+
+test('a valid status delay survives a malformed header or a requested wait of more than one day', async t => {
+  for (const [header, expected] of [['-1', 3600], ['not a date', 3600], ['90000', 90000],
+    [new Date(at + 25 * 3600000).toUTCString(), 90000], ['9999999999999999999', null]]) {
+    const { state, step } = setup(t, 'poll');
+    let messages = 0;
+    const call = (...args) => authorityCall(...args, async () => {
+      messages++;
+      return Response.json({ state: 'INPROCESS', reqId: id, pollAfterSeconds: 3600 },
+        { headers: { 'Retry-After': header } });
+    });
+    await step(null, { call });
+    assert.equal(state().phase, expected === null ? 'review' : 'poll');
+    if (expected !== null) assert.equal(state().due, at + expected * 1000);
+    await step(null, { call, now: () => at + 61000 });
+    assert.equal(messages, 1);
+  }
+});
+
+test('known renewal requests respect the longer of server delay and local backoff across restart', async t => {
+  for (const phase of ['poll', 'claim', 'ack', 'verify']) {
+    const { state, step, store, advance } = setup(t, phase);
+    if (['ack', 'verify'].includes(phase)) store.save({ ...state(), previous: pair, pair: replacement });
+    const requests = [];
+    const status = ['claim', 'verify'].includes(phase) ? 503 : 429;
+    const delay = status === 429 ? '3600' : new Date(at + 3600000).toUTCString();
+    const call = (...args) => authorityCall(...args, async url => {
+      requests.push(url.split('/').pop());
+      return new Response(null, { status, headers: { 'Retry-After': delay } });
+    });
+    await step(null, { call });
+    assert.equal(state().phase, phase === 'ack' ? 'verify' : phase);
+    assert.equal(state().id, id);
+    assert.equal(state().due, at + 3600000);
+    assert.equal(state().failures, 1);
+    await step(null, { call });
+    assert.equal(requests.length, 1);
+    advance();
+    await step(null, { call: (...args) => authorityCall(...args,
+      async () => new Response(null, { status: 503, headers: { 'Retry-After': '2' } })) });
+    assert.equal(state().due, at + 3600000 + 2 * 60000);
+  }
+});
+
+test('an uncertain first request stays stopped even when the server supplies a delay', async t => {
+  const { step, state } = setup(t);
+  let requests = 0;
+  const call = (...args) => authorityCall(...args, async () => {
+    requests++;
+    return new Response(null, { status: 503, headers: { 'Retry-After': '120' } });
+  });
+  await step(null, { call });
+  await step(null, { call, now: () => at + day });
+  assert.equal(state().phase, 'uncertain');
+  assert.equal(requests, 1);
+});
+
+test('repeated lost acknowledgements back off even when the intervening status check succeeds', async t => {
+  const { state, step, advance, calls } = setup(t, 'claim');
+  await step(data.replacement);
+  for (const [i, minutes] of [1, 2, 4].entries()) {
+    const due = state().due;
+    advance();
+    await step(new Error('lost'));
+    assert.equal(state().phase, 'verify');
+    assert.equal(state().failures, i + 1);
+    assert.equal(state().due, due + minutes * 60000);
+    advance();
+    await step({ state: i < 2 ? 'DELIVERING' : 'FINISHED' });
+  }
+  assert.equal(state().phase, 'idle');
+  assert.equal(state().failures, 0);
+  assert.deepEqual(calls, ['claim-download', 'ack-download', 'status', 'ack-download', 'status', 'ack-download', 'status']);
+});
+
+test('a revoked previous certificate leaves the replacement in place for manual review', async t => {
+  const { step, state, advance, calls, server } = setup(t, 'claim');
+  await step(data.replacement);
+  advance();
+  await step(new Error('lost'));
+  advance();
+  server.lists.cashIssuer = data.cashRevoked;
+  await step({ state: 'FINISHED' });
+  assert.equal(state().phase, 'review');
+  assert.equal(state().id, id);
+  assert.equal(state().pair.cert, replacement.cert);
+  assert.deepEqual(calls, ['claim-download', 'ack-download']);
+});
+
+test('manual mode suppresses idle retries but never discards an unresolved renewal intent', () => {
+  const state = { ...idle(replacement), failures: 1 };
+  assert.equal(renewalNotice(state, at, false), null);
+  assert.equal(renewalNotice({ ...state, phase: 'uncertain' }, at, false), 'renewal');
+  assert.equal(renewalNotice({ ...state, phase: 'poll', failures: 0, started: at }, at, false), 'renewal');
 });
 
 test('legacy container and certificate metadata must match before the independent chain and key check', () => {
@@ -97,8 +197,17 @@ test('legacy container and certificate metadata must match before the independen
 test('automatic renewal stays off outside the live window, in rehearsal, without consent and before day 21', async t => {
   const { step, calls, state } = setup(t);
   assert.equal(state().due, expiry(pair) - 21 * day);
-  for (const options of [{ automatic: false }, { stage: 'rehearsal' }, { now: () => state().due - 1 },
-    { now: () => Date.UTC(2026, 11, 31, 22) }]) await step({ id }, options);
+  const beforeLaunch = Date.UTC(2026, 11, 31, 22);
+  assert.ok(state().due <= beforeLaunch);
+  for (const options of [{ automatic: false }, { stage: 'rehearsal' }, { now: () => beforeLaunch }]) {
+    await step({ id }, options);
+  }
+  // The expiry fixture is already within 21 days on launch day. Use an
+  // independently later expiry to exercise the due-time guard in live mode.
+  const future = idle(replacement);
+  assert.ok(future.due > at);
+  await renew(future, { stage: 'live', automatic: true, now: () => at, save: assert.fail,
+    validate: assert.fail, call: assert.fail });
   assert.equal(renewalNotice(state(), at, false), 'expiry');
   assert.equal(renewalNotice(state(), at, true), null);
   assert.equal(renewalNotice(state(), expiry(pair) - 14 * day, true), 'expiry');
@@ -176,19 +285,40 @@ test('retry uses only the known request, rejection stops and an unconfirmed down
   assert.deepEqual(calls, ['status', 'status']);
 });
 
-test('a revoked or mismatched replacement cannot displace the existing pair or be acknowledged', async t => {
+test('a revoked replacement requires review without retrying or acknowledging the download', async t => {
   const { step, state, advance, calls, server } = setup(t, 'claim');
   server.lists.cashIssuer = data.renewedRevoked;
   await step(data.replacement);
   assert.ok(state().pair.key === pair.key);
+  assert.equal(state().phase, 'review');
   assert.equal(renewalNotice(state(), at, true), 'renewal');
   advance();
   delete server.lists.cashIssuer;
+  await step(data.replacement);
+  assert.deepEqual(calls, ['claim-download']);
+});
+
+test('a mismatched download cannot replace the existing pair or be acknowledged', async t => {
+  const { step, state, calls } = setup(t, 'claim');
   await step({ ...data.replacement, password: 'Badpass1' });
   await step(data.replacement);
   assert.equal(state().phase, 'review');
   assert.ok(state().pair.key === pair.key);
-  assert.deepEqual(calls, ['claim-download', 'claim-download']);
+  assert.deepEqual(calls, ['claim-download']);
+});
+
+test('repeated list failures while checking a replacement stop after six bounded attempts', async t => {
+  const { step, state, advance, calls } = setup(t, 'claim');
+  for (let i = 0; i < 7; i++) {
+    await step(data.replacement, { validate: async candidate => {
+      if (candidate.cert === replacement.cert) throw new Error('Simulated list timeout');
+    } });
+    assert.ok(state().pair.key === pair.key);
+    if (i < 5) assert.equal(state().phase, 'claim');
+    advance();
+  }
+  assert.equal(state().phase, 'review');
+  assert.deepEqual(calls, Array(6).fill('claim-download'));
 });
 
 test('only an undelivered acknowledgement is retried after status confirmation', async t => {

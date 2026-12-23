@@ -16,7 +16,7 @@ const phrases = {
   storage: 'chyba uložení', conflict: 'nesoulad', unreadable: 'nelze načíst', script: 'chyba aplikace',
   promise: 'nedokončeno', online: 'připojeno', offline: 'bez připojení', sending: 'odesílání',
   accepted: 'přijato', rejected: 'odmítnuto', warning: 'upozornění', blocked: 'čeká na původní',
-  retry: 'další pokus', waiting: 'čekání', resume: 'obnovení'
+  retry: 'další pokus', waiting: 'čekání', resume: 'obnovení', review: 'nesoulad evidence'
 };
 export function trace(event) {
   if (!Object.hasOwn(phrases, event)) return;

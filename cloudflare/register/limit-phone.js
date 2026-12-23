@@ -1,7 +1,7 @@
 // Synthetic phone only. A stale copy must never invite another payment.
 import assert from 'node:assert/strict';
 
-export async function limitJourney({ getPage, secondTab, tap, visible, confirmed, confirmation, suite,
+export async function limitJourney({ getPage, secondTab, tap, visible, confirmed, confirmation, suite, stage,
   disconnect, reopen, downloaded, interruptOpening }) {
   const page = getPage();
   const problems = [];
@@ -11,6 +11,18 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   await tap('Otevřít pokladnu');
   await visible('Co přidat?');
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const renewalStyle = await page.evaluate(async () => {
+    const { profile } = await import('./connection.js');
+    const { summary } = await import('./report.js');
+    const { renewal, expires } = profile;
+    profile.expires = Date.now() + 45 * 86400000;
+    profile.renewal = 'review';
+    const notice = summary(true);
+    Object.assign(profile, { renewal, expires });
+    return [notice.className, notice.textContent];
+  });
+  assert.equal(renewalStyle[0], 'notice attention');
+  assert.match(renewalStyle[1], /Obnovu pokladny musí prověřit podpora/);
   // Fill a legal structure near the amount boundary through the public
   // model and database modules to avoid hundreds of setup taps.
   const invalid = await page.evaluate(async () => {
@@ -70,7 +82,53 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   await tap('Hotově');
   await visible(confirmation);
   const gate = suite.env.SALON_GATE;
+  // Returning from another app must not immediately expose the old
+  // payment instructions while an updated readiness check is pending.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  assert.equal(await button(confirmation).isVisible(), false);
+  await page.evaluate(() => {
+    const send = window.fetch;
+    window.fetch = async (...args) => {
+      if (args[0] !== './api/readiness') return send(...args);
+      window.fetch = send;
+      await new Promise(resolve => { window.resumeReadiness = resolve; });
+      return send(...args);
+    };
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(() => Boolean(window.resumeReadiness), null, { timeout: 2500 });
+  assert.equal(await button(confirmation).isVisible(), false);
+  await page.evaluate(() => window.resumeReadiness());
+  await visible(confirmation);
   const refresh = () => page.evaluate(async () => (await import('./mode.js')).trial.refresh(true));
+  // A second tab has just saved a pause. The tap runs before this tab
+  // receives the storage event. Neither a tap nor a repaint may miss it.
+  const blocked = await page.evaluate(async () => {
+    const { trial } = await import('./mode.js');
+    const { profile } = await import('./connection.js');
+    const { phoneHolds } = await import('./holds.js');
+    const { paint } = await import('./report.js');
+    const state = await (await import('./storage.js')).localData();
+    phoneHolds(localStorage, 'salon:' + trial.stage + ':').record({ ...profile }, 'closed', 0);
+    let message = '';
+    try { trial.guard(state, { type: 'confirm' }); } catch (error) { message = error.message; }
+    paint();
+    return message;
+  });
+  assert.equal(blocked, 'Pokladna je pozastavená. Zavolejte podpoře.');
+  assert.equal(await button(confirmation).isVisible(), false);
+  assert.equal(suite.service.requests.length, 1);
+  await page.reload();
+  if (stage === 'live') {
+    await visible('Už zákaznice zaplatila?');
+    assert.equal(await button(confirmation).isVisible(), false);
+    await tap('Ještě nezaplatila');
+  }
+  await visible(confirmation);
   await suite.change({ SALON_GATE: 'closed' });
   // No visibility change, navigation or test-only refresh. An active
   // payment screen must withdraw its instructions on its own.
@@ -130,6 +188,8 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   await changeSyntheticPrice(80000);
   await reopen();
   await visible(confirmed);
+
+  await openingFailures({ getPage, disconnect, reopen, visible, confirmed, suite });
 
   // The phone's local copy and its cached acceptance still agree with
   // each other. A server restored to the same count can still disagree.
@@ -256,5 +316,71 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   await visible('Pokladna potřebuje kontrolu.');
   assert.deepEqual(suite.service.requests.map(x => x.sale.celk_trzba), ['1600.00', '750.00']);
   assert.deepEqual(problems, []);
-  console.log('Amount limits, stale cash view, confirmation recovery, clock reversal, incomplete copy and journal conflict passed.');
+  console.log('Limits, pauses during opening and payment, storage errors, confirmation recovery, clock reversal and journal conflict passed.');
+}
+
+async function openingFailures({ getPage, disconnect, reopen, visible, confirmed, suite }) {
+  const context = getPage().context();
+  await context.addInitScript(() => {
+    const scenario = localStorage.getItem('simulate-opening');
+    if (scenario === 'full') {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key.startsWith('salon:') && key.endsWith(':settings')) throw new DOMException('Full', 'QuotaExceededError');
+        return set.call(this, key, value);
+      };
+    } else if (scenario === 'phone') {
+      const send = window.fetch;
+      window.fetch = (...args) => args[0] === './api/open' ? Promise.resolve(new Response(null, { status: 423 })) : send(...args);
+    } else if (scenario === 'pause') {
+      // Another tab paused during history reconciliation, before sync
+      // installed its listener. Simulate the write without a queued event.
+      const get = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key) {
+        if (key.startsWith('salon:') && key.endsWith(':last')) {
+          Storage.prototype.getItem = get;
+          const prefix = key.slice(0, -4);
+          const { register, generation } = JSON.parse(get.call(this, prefix + 'settings'));
+          this.setItem(prefix + 'stop', JSON.stringify({ register, generation,
+            condition: 'closed', expires: 0, id: crypto.randomUUID() }));
+        }
+        return get.call(this, key);
+      };
+    }
+  });
+  const simulate = value => getPage().evaluate(value => value ? localStorage.setItem('simulate-opening', value) :
+    localStorage.removeItem('simulate-opening'), value);
+  await simulate('pause');
+  await disconnect(true);
+  await reopen();
+  await visible('Co přidat?');
+  assert.equal(await getPage().evaluate(async () => (await import('./connection.js')).profile.condition), 'closed');
+  await visible('Pokladna je pozastavená. Zavolejte podpoře.');
+  await disconnect(false);
+  for (const [scenario, message] of [['full', 'Uložené prodeje nejdou otevřít.'],
+    ['phone', 'Salon je nastavený pro jiný telefon.']]) {
+    await simulate(scenario);
+    await reopen();
+    await visible(message);
+  }
+  await simulate(null);
+  await reopen();
+  await visible(confirmed);
+  const couldConfirm = await getPage().evaluate(async () => {
+    const { trial } = await import('./mode.js');
+    const state = await (await import('./storage.js')).localData();
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key) {
+      if (key.endsWith(':stop')) throw new DOMException('Unavailable', 'SecurityError');
+      return get.call(this, key);
+    };
+    try { trial.guard(state, { type: 'confirm' }); return true; }
+    catch { return false; }
+    finally { Storage.prototype.getItem = get; }
+  });
+  assert.equal(couldConfirm, false);
+  await visible('Uložené prodeje nejdou otevřít.');
+  await reopen();
+  await visible(confirmed);
+  assert.equal(suite.service.requests.length, 1);
 }

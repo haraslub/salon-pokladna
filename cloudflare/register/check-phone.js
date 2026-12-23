@@ -13,6 +13,7 @@ import { PNG } from 'pngjs';
 import jsQR from 'jsqr';
 import { sandbox, token } from './sandbox.js';
 import { activation, settings } from '../../register/settings.js';
+import { closedSigner } from '../../register/signing.js';
 import { readArchive } from './recovery.js';
 import { moneyJourney } from './money-phone.js';
 import { limitJourney } from './limit-phone.js';
@@ -47,6 +48,7 @@ let loggedIn = true;
 let loseReply = false;
 let failOpen = false;
 let failBackup = false;
+let failBook = false;
 const backupFailures = [];
 const server = createServer(async (req, res) => {
   try {
@@ -59,6 +61,7 @@ const server = createServer(async (req, res) => {
     if (req.url === '/signin') loggedIn = true;
     if (!online || (failOpen && req.url === '/api/open')) return res.writeHead(503).end();
     if (failBackup && req.url === '/api/archive') return res.writeHead(503).end();
+    if (failBook && req.url === '/api/book') return res.writeHead(503).end();
     const headers = loggedIn ? { ...login } : {};
     for (const name of ['x-salon', 'x-salon-profile', 'x-salon-device', 'content-type']) {
       if (req.headers[name]) headers[name] = req.headers[name];
@@ -216,6 +219,53 @@ async function printReceipt(number, ...expected) {
   } finally { await page.emulateMedia({ media: 'screen' }); }
 }
 
+async function offlineBacklog(active) {
+  // The key service stops while the phone is away. Existing receipts
+  // should still reach the journal, but there must be no new checkout.
+  const signer = { ...suite.privateEnv };
+  online = false;
+  await page.context().setOffline(true);
+  for (let i = 0; i < 3; i++) {
+    await tap('Nový prodej');
+    await tap(/Péče o oči/);
+    await tap('Hotově');
+    await tap(confirmation);
+    await visible('EET čeká na spojení. Prodej neopakujte.');
+  }
+  assert.equal(service.requests.length, 1);
+  await suite.change({}, closedSigner());
+  online = true;
+  await page.context().setOffline(false);
+  await page.evaluate(async () => {
+    window.phoneTest = await import('./connection.js');
+    await (await import('./report.js')).flush();
+  });
+  await page.waitForFunction(() => window.phoneTest.profile.count === 4);
+  assert.equal(await page.evaluate(() => window.phoneTest.profile.condition), 'certificate');
+  assert.equal(service.requests.length, 1);
+  await tap('Nový prodej');
+  await visible('Pokladnu je potřeba obnovit. Zavolejte podpoře.');
+  await tap('Nastavení');
+  await tap('Správa');
+  await tap('Záloha dat');
+  const copy = readArchive(await downloaded('Stáhnout zálohu'), settings(stage, active));
+  assert.equal(copy.all.count, 4);
+  assert.equal(copy.all.waiting, 0); // No bank transfers are awaiting a manual check.
+  assert.deepEqual(copy.rows.map(row => row.report), ['EET potvrzeno', ...Array(3).fill('Čeká na EET')]);
+  assert.ok(copy.rows.slice(1).every(row => !row.evidence.pok && !row.evidence.received));
+  assert.equal(copy.all.net, 128000);
+  assert.equal(service.requests.length, 1);
+  await suite.change({}, signer);
+  await page.reload();
+  await visible('Co přidat?');
+  await page.evaluate(async () => { window.phoneTest = await import('./connection.js'); });
+  await page.waitForFunction(() => {
+    const { answers } = window.phoneTest;
+    return answers.size === 4 && [...answers.values()].every(answer => answer.status === 'accepted');
+  });
+  assert.deepEqual(service.requests.map(r => r.sale.porad_cis).sort(), ['1', '2', '3', '4']);
+}
+
 async function cashOnly(active) {
   await tap('Přidat první službu');
   await page.locator('#name').fill('Péče o oči');
@@ -241,6 +291,23 @@ async function cashOnly(active) {
   await visible(confirmed);
   assert.equal(service.requests.length, 1);
   assert.equal(service.requests[0].sale.celk_trzba, '320.00');
+  await offlineBacklog(active);
+  // Two real-looking sales, one conflicting issuer code. Do not offer
+  // the rejection retry, infer settlement or ask for another payment.
+  const [firstCode] = service.results.values();
+  service.plans.push({ pok: firstCode.toUpperCase() });
+  await tap(/Péče o oči/);
+  await tap('Hotově');
+  await tap(confirmation);
+  await visible('Záznam nesouhlasí. Prodej neopakujte. Zavolejte podpoře.');
+  await tap('Pomoc');
+  await visible('Záznamy nesouhlasí. Prodej neopakujte. Zavolejte podpoře.');
+  assert.equal(await page.getByText('Po opravě nastavení').count(), 0);
+  assert.equal(await page.getByText('Zkusit spojení znovu').isVisible(), false);
+  await inspect('confirmation-review');
+  await page.reload();
+  await visible('Záznamy nesouhlasí. Prodej neopakujte. Zavolejte podpoře.');
+  assert.equal(service.requests.length, 5);
   assert.deepEqual(errors, []);
   console.log('Empty register, first service, automatic favourite and cash-only checkout passed.');
 }
@@ -496,7 +563,9 @@ async function journey() {
   const resolving = page;
   await openTab(resolving.context());
   const watching = page;
-  await watching.waitForFunction(async () => (await import('./connection.js')).answers.get(6)?.status === 'rejected');
+  // Resolve the import once. A Promise is truthy even when it resolves to false.
+  const answers = await watching.evaluateHandle(async () => (await import('./connection.js')).answers);
+  await watching.waitForFunction(map => map.get(6)?.status === 'rejected', answers);
   await tap('Pomoc');
   await tap('Po opravě nastavení');
   await visible('Zkusit stejný záznam znovu');
@@ -505,7 +574,8 @@ async function journey() {
   await tap('Zkusit stejný záznam znovu');
   await visible('EET potvrzeno u všech záznamů.');
   await watching.bringToFront();
-  await watching.waitForFunction(async () => !!(await import('./connection.js')).answers.get(6)?.pok);
+  await watching.waitForFunction(map => !!map.get(6)?.pok, answers);
+  await answers.dispose();
   await watching.getByRole('status').filter({ hasText: confirmed }).first().waitFor();
   assert.equal(await watching.getByRole('button', { name: 'Zkusit stejný záznam znovu' }).isVisible(), false);
   await watching.close();
@@ -531,6 +601,7 @@ try {
     await run({
       suite, stage, tap, visible, confirmed, confirmation, downloaded, inspect, printReceipt,
       tiles, backupFailures, interruptBackup(value) { failBackup = value; },
+      interruptBook(value) { failBook = value; },
       getPage: () => page,
       async reopen() {
         const context = page.context();

@@ -5,6 +5,8 @@ import { installSettings, workerName } from './worker-settings.js';
 
 const ensure = (ok, message) => { if (!ok) throw new SetupError(message); };
 const identifier = id => typeof id === 'string' && /^[a-f0-9]{32}$/i.test(id);
+export const targetsWorker = (domain, name) => domain.service === name &&
+  (domain.environment === undefined || domain.environment === 'production');
 
 export function checkConfig(config) {
   ensure(config.name === workerName && config.main === './worker.js' &&
@@ -27,6 +29,15 @@ export function trialAccount(site, operator, token, request = fetch) {
   return hostingAccount(site, operator, token, request, null);
 }
 
+// Never select whichever account is the default in a CLI profile.
+export async function activeZone(api, zoneName) {
+  const zones = await api.list('zones?name=' + zoneName, 50);
+  const zone = zones[0];
+  ensure(zones.length === 1 && zone.name === zoneName && zone.status === 'active' &&
+    identifier(zone.id) && identifier(zone.account?.id), 'Check your active parent zone and token permissions.');
+  return zone;
+}
+
 // Shared owner-side preflight. The private register supplies a separate
 // fixed Worker and installation callback. The trial stays fixture-only.
 export function hostingAccount(site, operator, token, request, release) {
@@ -42,12 +53,7 @@ export function hostingAccount(site, operator, token, request, release) {
   const readList = path => api.list(path, 50);
 
   return async function inspect() {
-    // Resolve the account only through the owner's active zone. Never use
-    // whichever account happens to be the default in a CLI profile.
-    const zones = await readList('zones?name=' + zoneName);
-    const zone = zones[0];
-    ensure(zones.length === 1 && zone.name === zoneName && zone.status === 'active' &&
-      identifier(zone.id) && identifier(zone.account?.id), 'Check your active parent zone and token permissions.');
+    const zone = await activeZone(api, zoneName);
     const account = zone.account.id;
     const access = cloudflare(account, token, request);
     const options = { expectedTeam: site.team };
@@ -65,7 +71,7 @@ export function hostingAccount(site, operator, token, request, release) {
     }
     const matches = async () => (await readList(workers + 'domains')).filter(d =>
       d.service === script || covers(d.hostname, site.host));
-    const exact = d => d.hostname === site.host && d.service === script &&
+    const exact = d => d.hostname === site.host && targetsWorker(d, script) &&
       d.zone_id === zone.id && d.enabled === true && d.previews_enabled === false;
     const verifyBound = async () => {
       const domains = await matches();
@@ -134,7 +140,7 @@ export function hostingAccount(site, operator, token, request, release) {
           'The application audience changed. Review Access before connecting the domain.');
         if (release) await release.guard(api, account, true);
         const domain = await api.write(workers + 'domains', { hostname: site.host, service: script,
-          zone_id: zone.id, enabled: true, previews_enabled: false });
+          zone_id: zone.id, environment: 'production', enabled: true, previews_enabled: false });
         ensure(exact(domain), 'Check the new domain in Cloudflare before any further changes.');
         await verifyBound();
         await privateWorker();

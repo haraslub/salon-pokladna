@@ -411,7 +411,8 @@ test('a new EET result or an expired sign-in stops the unfinished spreadsheet', 
     await tap('Stáhnout Excel');
     await page.waitForFunction(() => !!window.finishBook);
     await reconnect();
-    await page.waitForFunction(async () => (await import('./mode.js')).trial.reportLabel(1) === 'Test EET potvrzen');
+    await expect.poll(() => page.evaluate(async () => (await import('./mode.js')).trial.reportLabel(1)))
+      .toBe('Test EET potvrzen');
     await page.evaluate(() => window.finishBook());
     await expect(page.getByText(/Stav testu EET se změnil/)).toBeVisible();
     await tap('Stáhnout Excel');

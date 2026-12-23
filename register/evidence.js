@@ -5,10 +5,12 @@ export const MAX_ARCHIVE_BYTES = 96 * 1024 * 1024;
 // stored results. Only the reporting channel verifies a signed reply.
 export function validResult(register, sequence, result) {
   if (result?.register !== register || result.sequence !== sequence ||
-      !['blocked', 'waiting', 'sending', 'accepted', 'rejected', 'retry'].includes(result.status) ||
+      !['blocked', 'waiting', 'sending', 'accepted', 'rejected', 'retry', 'review'].includes(result.status) ||
       !Number.isSafeInteger(result.attempts) || result.attempts < 0 ||
       !Array.isArray(result.warnings) || result.warnings.length > 10 ||
       !result.warnings.every(n => Number.isSafeInteger(n) && n > 0 && n < 1000)) return false;
+  if (result.status === 'review') return result.attempts > 0 && result.code == null &&
+    !result.pok && !result.received && !result.warnings.length;
   if (result.status !== 'accepted') return !result.pok && !result.received;
   return result.attempts > 0 && typeof result.pok === 'string' &&
     /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}-(?!ff)[a-f0-9]{2}$/i.test(result.pok) &&

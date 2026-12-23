@@ -40,8 +40,9 @@ test('four independent pull request suites cover the full local plan, including 
   assert.deepEqual(pieces.map(group => group.length), [3, 3, 13, 13]);
   for (const group of pieces.slice(2)) assert.equal(group[0], 'cloudflare npm run test:register');
   assert.deepEqual([...new Set(pieces.flat())], full);
+  assert.deepEqual(plan('--suite=mobile', '--site'), [...pieces[1].slice(0, 2), 'cloudflare npm run test:site']);
   for (const args of [['--suite='], ['--suite=unknown'], ['--suite=mobile', '--suite=webkit'],
-    ['--suite=finance', '--site'], ['--suite=mobile', '--webkit']]) {
+    ['--suite=finance', '--site'], ['--suite=webkit', '--site'], ['--suite=mobile', '--webkit']]) {
     assert.equal(preview(...args).status, 2);
   }
 });

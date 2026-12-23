@@ -168,7 +168,7 @@ export class Ledger {
 
   finish({ sale, attempt, count }, result) {
     const { status, code = null, trace = null, warnings = [], pok = null, received = null } = result;
-    if (!['retry', 'accepted', 'rejected'].includes(status) || (status === 'accepted' && !pok)) {
+    if (!['retry', 'accepted', 'rejected', 'review'].includes(status) || (status === 'accepted' && !pok)) {
       throw new Error('Invalid channel result');
     }
     const now = this.now();
@@ -186,8 +186,8 @@ export class Ledger {
       status, code, trace, attempt.id, ...keys(sale));
       if (!attempts.length) return;
       const row = this.find(...keys(sale));
-      if (!row || row.status === 'accepted' || row.status === 'conflict') return;
-      if (row.active !== attempt.id && status !== 'accepted') return;
+      if (!row || ['accepted', 'conflict', 'review'].includes(row.status)) return;
+      if (row.active !== attempt.id && !['accepted', 'review'].includes(status)) return;
       // A verified confirmation settles the identical sale, even if a
       // newer attempt failed. Never transfer it to a changed receipt.
       if (fields.some(k => row[k] !== sale[k]) || (this.scope?.matches && !this.scope.matches(row))) {

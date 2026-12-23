@@ -15,6 +15,8 @@ export const targets = {
 export const settingNames = ['SALON_HOST', 'ACCESS_TEAM', 'ACCESS_AUD', 'ACCESS_USERS',
   'REGISTER', 'PRICES', 'RECOVERY_KEY', 'PHONE_GENERATION', 'SALON_GATE', 'SIGNER_REF'];
 export const validSize = value => typeof value === 'string' && value.length > 0 && Buffer.byteLength(value) <= 5000;
+export const validEic = value => typeof value === 'string' && /^CZ\d{8,10}$/.test(value);
+export const validUnit = value => typeof value === 'string' && /^[1-9]\d{0,8}$/.test(value);
 
 export function sellerInfo(seller) {
   const clean = value => typeof value === 'string' && value === value.trim() && value.length >= 2 &&
@@ -42,8 +44,7 @@ export function settings(stage, env) {
     /^[1-9]\d{0,8}$/.test(env.PHONE_GENERATION) && /^[a-f0-9]{64}$/.test(env.RECOVERY_KEY));
   const { eic, unit, register, seller, iban, stage: configured } = JSON.parse(env.REGISTER);
   required(stage === configured && validRegister(stage, register) && sellerInfo(seller) &&
-    typeof unit === 'string' && /^[1-9]\d{0,8}$/.test(unit) && typeof eic === 'string' &&
-    /^CZ\d{8,10}$/.test(eic) && (iban === null || (iban && receivingAccount(iban)?.iban === iban)));
+    validUnit(unit) && validEic(eic) && (iban === null || (iban && receivingAccount(iban)?.iban === iban)));
   const prices = JSON.parse(env.PRICES);
   required(validCatalogue(prices));
   const recoveryKey = Buffer.from(env.RECOVERY_KEY, 'hex');

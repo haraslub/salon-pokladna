@@ -1,5 +1,6 @@
 import { stage } from './release.js';
 import { trial } from './mode.js';
+import { phoneHolds, restricted } from './holds.js';
 import { validPeriod, validRegister } from './period.js';
 import { checksum, validResult } from './evidence.js';
 import { validSnapshot } from './schema.js';
@@ -16,6 +17,7 @@ export const answers = new Map();
 export let profile;
 let token;
 let fresh = false;
+let holds;
 let installPrompt;
 
 window.addEventListener('beforeinstallprompt', event => {
@@ -101,11 +103,32 @@ export async function post(url, body, timeout = 18000) {
 
 const answerKey = id => prefix + profile.register + ':' + id;
 
+// A hold received with a receipt must survive an offline restart just
+// like one received during the pre-payment check.
+function hold(condition, expires = profile.expires) {
+  try {
+    holds.record(profile, condition, expires);
+    const cached = JSON.parse(localStorage.getItem(profileKey));
+    if (cached?.register === profile.register && cached.generation === profile.generation) {
+      localStorage.setItem(profileKey, JSON.stringify({ ...cached, condition: profile.condition, expires: profile.expires }));
+    }
+  } catch { trial.session.lock('storage'); }
+}
+
+// Other tabs can stop checkout. Only a fresh full opening can release it.
+export function adoptHold(key = holds.key) {
+  if (key !== profileKey && key !== holds.key) return false;
+  try { return holds.restore(profile); }
+  catch { trial.session.lock('storage'); return false; }
+}
+
 export async function remember(entry, result) {
   if (!validResult(profile.register, entry.id, result)) throw new Error('Reply mismatch');
   if (answers.get(entry.id)?.status === 'accepted' && result.status !== 'accepted') return;
   profile.count = Math.max(profile.count, entry.id);
-  if (result.hold === 'certificate') profile.condition = 'certificate';
+  if (result.status === 'review' || result.hold === 'certificate') {
+    hold(result.status === 'review' ? 'review' : 'certificate');
+  }
   // A cache miss triggers read-only reconciliation on the next opening.
   // Never infer acceptance from a downloaded file or a bank check.
   try {
@@ -179,7 +202,16 @@ function cacheSettings({ catalogue, paymentChecks, ...small }) {
 export function rememberBook(state) {
   if (profile.revision > state.revision) return;
   Object.assign(profile, { revision: state.revision, catalogue: catalogue(state), paymentChecks: state.paymentChecks ?? [] });
-  try { cacheSettings(profile); } catch { /* Reconcile on the next online start. */ }
+  // Only update book metadata. Another window may have received a newer
+  // pause, expiry or renewal notice while this upload was in flight.
+  try {
+    holds.restore(profile);
+    const cached = JSON.parse(localStorage.getItem(profileKey));
+    if (cached?.register !== profile.register || cached.generation !== profile.generation ||
+        cached.revision > profile.revision) return;
+    localStorage.setItem(profileKey, JSON.stringify({ ...cached, revision: profile.revision,
+      count: Math.max(cached.count, profile.count), checkCount: profile.paymentChecks.length }));
+  } catch { trial.session.lock('storage'); }
 }
 
 class Disconnected extends Error {}
@@ -194,12 +226,13 @@ async function readOnly(url, body, timeout) {
 
 // Only a transport outage can use the existing time-limited offline
 // permission. A server pause, changed pairing or invalid reply fails closed.
-export async function readiness() {
+async function readStatus(path, timeout) {
   const start = profile;
   try {
-    const response = await readOnly('./api/readiness', { register: start.register }, 3000);
+    const response = await readOnly(path, { register: start.register }, timeout);
     if (!response.ok) throw new Error();
-    const { register, generation, condition, expires, now } = await response.json();
+    const result = await response.json();
+    const { register, generation, condition, expires, now } = result;
     if (register !== start.register || generation !== start.generation ||
         !checkProfile({ ...start, condition, expires })) throw new Error();
     if (!Number.isSafeInteger(now) || Math.abs(Date.now() - now) > 120000) {
@@ -209,19 +242,16 @@ export async function readiness() {
     if (trial.session.locked()) return false;
     // A concurrent full refresh can supersede this request. A late
     // positive reply must never undo a pause or certificate warning.
-    if (condition !== 'ready' && condition !== 'connection') {
-      Object.assign(profile, { condition, expires });
-      const cached = JSON.parse(localStorage.getItem(profileKey));
-      if (cached?.register === register && cached.generation === generation) {
-        localStorage.setItem(profileKey, JSON.stringify({ ...cached, condition, expires }));
-      }
-    }
-    return true;
+    if (restricted(condition)) hold(condition, expires);
+    return result;
   } catch (error) {
     if (!(error instanceof Disconnected) && !trial.session.locked()) trial.session.lock('register');
     return false;
   }
 }
+
+export const readiness = async () => Boolean(await readStatus('./api/readiness', 3000));
+export const operationStatus = () => readStatus('./api/operations', 6000);
 
 async function obtain(join) {
   const response = await readOnly('./api/open', { join });
@@ -305,6 +335,7 @@ export async function prepare(online) {
   document.body.classList.add('register', stage);
   let join = false;
   try {
+    holds = phoneHolds(localStorage, prefix);
     token = localStorage.getItem(deviceKey);
     const cachedSettings = JSON.parse(localStorage.getItem(profileKey));
     if (!token || !checkProfile(cachedSettings)) {
@@ -318,13 +349,16 @@ export async function prepare(online) {
     }
     if (!/^[a-f0-9]{64}$/.test(token) || localStorage.getItem(deviceKey) !== token) throw new Error();
     profile = cachedSettings;
+    if (profile) holds.restore(profile);
   } catch { return trial.session.lock('storage'); }
   try {
     if (online) {
+      const observed = holds.observe(profile);
       const next = await obtain(join);
       if (profile && next.revision < profile.revision) throw new Error('Older server copy');
       profile = next;
       // Remember a pause even if fetching the paged history later fails.
+      holds.apply(profile, observed);
       cacheSettings(profile);
     }
     if (!checkProfile(profile) || trial.session.locked()) return false;
@@ -339,13 +373,18 @@ export async function prepare(online) {
     }
     return true;
   } catch (error) {
-    trial.session.lock(!online || error instanceof Disconnected ? 'unavailable' : 'register');
+    if (!trial.session.locked()) {
+      const storage = error?.name === 'QuotaExceededError' || error?.name === 'SecurityError';
+      trial.session.lock(storage ? 'storage' : !online || error instanceof Disconnected ? 'unavailable' : 'register');
+    }
     return false;
   }
 }
 
 export async function refresh(online) {
   if (!online || !profile || trial.session.locked()) return;
+  let observed;
+  try { observed = holds.observe(profile); } catch { return trial.session.lock('storage'); }
   const { count, revision } = profile;
   let next;
   try {
@@ -356,6 +395,10 @@ export async function refresh(online) {
     return;
   }
   if (trial.session.locked()) return;
+  // A slow snapshot can be behind a just-finished catalogue upload.
+  // Its stop still applies independently of the book revision.
+  if (restricted(next.condition)) hold(next.condition, next.expires);
+  if (next.renewal === 'review') profile.renewal = 'review';
   if (next.count < count || next.revision < revision) return trial.session.lock('register');
   if (next.count > count || next.revision > revision || !profile.catalogue) {
     // A reply may have been lost, or another window may have saved the
@@ -370,6 +413,9 @@ export async function refresh(online) {
     catch { return trial.session.lock('register'); }
   }
   if (next.count < profile.count || next.revision < profile.revision) return;
-  profile = next;
-  try { cacheSettings(next); } catch { /* The online session is still valid. */ }
+  try {
+    if (!restricted(next.condition)) holds.apply(next, observed);
+    profile = next;
+    cacheSettings(next);
+  } catch { trial.session.lock('storage'); }
 }

@@ -10,7 +10,7 @@ import { tokenTemplate } from '../connect.js';
 import { targets } from '../../register/settings.js';
 import { checkConfig, operate, permission } from './control.js';
 import { fromOwner } from './certificate.js';
-import { kit, menu, ownerPath, privateFile, saveKit, unlockKit } from './kit.js';
+import { kit, menu, ownerPath, privateFile, requireCustody, saveKit, unlockKit } from './kit.js';
 import { recover } from './recovery.js';
 import { inspectBackup } from './audit.js';
 import { alertDestination } from '../../register/alerts.js';
@@ -55,7 +55,14 @@ export async function collect(stage, ask, info, existing, pricesFrom = privateFi
   info(stage === 'live' ? 'Bez souboru bude ceník prázdný. Přidejte vlastní ceny na telefonu před spuštěním.' :
     'Bez souboru použijeme cvičný ceník.');
   const path = await ask('Celá cesta k ceníku CSV nebo Enter');
-  const prices = path ? menu(new TextDecoder('utf-8', { fatal: true }).decode(await pricesFrom(path, 65536))) : null;
+  let prices;
+  if (path) {
+    const bytes = await pricesFrom(path, 65536);
+    let text;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+    catch { throw new SetupError('Ceník uložte jako CSV v kódování UTF-8.'); }
+    prices = menu(text);
+  }
   const data = kit(stage, { ...site, operator, eic, unit, seller: { name, address, ico }, account, prices });
   info('Počet položek v ceníku · ' + data.prices.items.length);
   return data;
@@ -132,6 +139,7 @@ async function run(stage, action, ask, info) {
     return;
   }
   if (action === 'install' || action === 'enable') {
+    requireCustody(data);
     info('Nejdřív prověřím vydání s místní napodobeninou úřadu.');
     await preflight(stage);
   }

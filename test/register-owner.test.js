@@ -1,6 +1,6 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -9,7 +9,7 @@ import { SetupError } from '../cloudflare/access.js';
 import { siteSettings } from '../cloudflare/site.js';
 import { checkConfig, operate } from '../cloudflare/register/control.js';
 import { collect, preferences } from '../cloudflare/register/owner.js';
-import { checkCertificate, extract, publishedCAs } from '../cloudflare/register/certificate.js';
+import { checkCertificate, extract, fromOwner, publishedCAs } from '../cloudflare/register/certificate.js';
 import { kit, menu, unlockKit, lockKit, marker, saveKit, privateFile } from '../cloudflare/register/kit.js';
 import { targets, settings } from '../register/settings.js';
 import { authorities } from '../register/pins.js';
@@ -51,6 +51,20 @@ test('owner setup defaults to an empty live price list and supports reviewed Cze
   assert.throws(() => kit('rehearsal', { ...fields, operator: 'test,test' }), SetupError);
 });
 
+test('preparation and legacy certificate checks identify the right input before asking for secrets', async () => {
+  const setup = { host: 'other.example.invalid', team };
+  const input = [operator, operator, config.eic, config.unit, config.unit, seller.name, seller.ico, seller.address];
+  await assert.rejects(collect('live', answers(...input, '', '/fixture.csv'), () => {}, setup,
+    async () => Buffer.from([255, 254])), /UTF-8/);
+  for (const [invalid, message] of [[{ eic: 'CZ' }, /EIČ/], [{ unit: '0' }, /jednotky/],
+    [{ seller: { ...seller, ico: '1' } }, /IČO/], [{ seller: { ...seller, address: '' } }, /adresu/]]) {
+    assert.throws(() => kit('rehearsal', { ...fields, ...invalid }), message);
+  }
+  const { custody, ...legacy } = make();
+  await assert.rejects(fromOwner(legacy, {}, async () => assert.fail('Unexpected certificate prompt')), /podpisové služby/);
+  assert.equal(marker(legacy), marker({ ...legacy, custody }));
+});
+
 test('owner kit remains outside Git, protected against changes and cannot be replaced by accident', async t => {
   const folder = await mkdtemp(join(tmpdir(), 'salon-test-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
@@ -71,6 +85,10 @@ test('owner kit remains outside Git, protected against changes and cannot be rep
   const next = { ...record, generation: 2 };
   const saved = await saveKit(next, pass, sealed, path);
   assert.equal(unlockKit(saved, pass, 'rehearsal').generation, 2);
+  await assert.rejects(saveKit(record, pass, sealed, path), /mezitím změnilo/);
+  assert.deepEqual(await readdir(folder), ['fixture.owner']);
+  assert.equal((await privateFile(path, 32768, true)).toString(), saved);
+  assert.equal((await stat(path)).mode & 0o777, 0o600);
   assert.equal(marker(record), marker(next));
 });
 
@@ -292,6 +310,19 @@ test('install fails before writing on incomplete MFA, enforcement or administrat
   assert.deepEqual(writes, []);
 });
 
+test('equivalent flag orders identify the same release and domain environments stay distinct', async t => {
+  const { run, saved, writes } = control(t);
+  saved.metadata.compatibility_flags.reverse();
+  await run('install', 'INSTALOVAT');
+  assert.equal(saved.domains[0].environment, 'production');
+  await run('status');
+  const changes = writes.length;
+  saved.domains[0].environment = 'staging';
+  await assert.rejects(run('status'), SetupError);
+  await assert.rejects(run('pause', 'POZASTAVIT'), SetupError);
+  assert.equal(writes.length, changes);
+});
+
 test('unexpected signer routing, binding or logging prevents activation before a format request', async t => {
   const { run, saved, server, writes } = control(t);
   await run('install', 'INSTALOVAT');
@@ -303,9 +334,12 @@ test('unexpected signer routing, binding or logging prevents activation before a
     { extra: [{ type: 'plain_text', name: 'UNEXPECTED' }] },
     { extra: [{ type: 'service', name: 'EXTRA', service: targets.live.worker }] },
     { metadata: { ...saved.metadata, logpush: true } },
+    { metadata: { ...saved.metadata, logpush: undefined } },
+    { metadata: { ...saved.metadata, tail_consumers: null } },
     { metadata: { ...saved.metadata, tail_consumers: [{ service: 'sample' }] } },
     { metadata: { ...saved.metadata, observability: { enabled: true } } },
     { metadata: { ...saved.metadata, compatibility_flags: ['nodejs_compat'] } },
+    { metadata: { ...saved.metadata, compatibility_flags: ['nodejs_compat', 'nodejs_compat'] } },
     { signerPreview: { enabled: false, previews_enabled: true } },
     { signerPreview: { enabled: true, previews_enabled: false } },
     { domains: [...saved.domains, { hostname: 'signer.example.invalid', service: targets.rehearsal.signer }] },
@@ -321,6 +355,50 @@ test('unexpected signer routing, binding or logging prevents activation before a
   }
   assert.equal(server.requests.length, 0);
   assert.equal(writes.length, installed);
+});
+
+test('emergency pause still closes both known Workers when routing and Access need repair', async t => {
+  const { run, saved, writes, server } = control(t);
+  await run('install', 'INSTALOVAT');
+  await run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU');
+  saved.routes = [{ pattern: 'elsewhere.example.invalid/*', script: targets.rehearsal.signer }];
+  const before = writes.length;
+  await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU'), SetupError);
+  await assert.rejects(run('replace', 'NOVY TELEFON'), SetupError);
+  await run('pause', 'POZASTAVIT');
+  assert.deepEqual(writes.slice(before), ['fixture', 'signer']);
+  assert.equal(saved.values.SALON_GATE, 'closed');
+  assert.equal(saved.signerValues.SIGNER_GATE, 'unconfigured');
+  saved.providers = [];
+  saved.subdomain.enabled = true;
+  saved.enforcement = false;
+  await run('pause', 'POZASTAVIT');
+  assert.equal(saved.values.PHONE_GENERATION, '1');
+  assert.equal(server.requests.length, 1);
+});
+
+test('pause verifies its fixed destination before and after consent and refuses another owner', async t => {
+  const { owner, run, opts, saved, writes } = control(t);
+  await run('install', 'INSTALOVAT');
+  const before = writes.length;
+  await assert.rejects(operate('pause', make(), { ...opts, ask: answers('POZASTAVIT') }), SetupError);
+  await assert.rejects(run('pause', 'SPUSTIT ZKOUSKU'), SetupError);
+  await assert.rejects(operate('pause', owner, { ...opts, ask: async () => {
+    saved.domains[0].service = targets.live.worker;
+    return 'POZASTAVIT';
+  } }), SetupError);
+  assert.equal(writes.length, before);
+});
+
+test('a different private marker cannot stop the public pause or receive a signer write', async t => {
+  const { owner, run, saved, writes } = control(t);
+  await run('install', 'INSTALOVAT');
+  await run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU');
+  const before = writes.length;
+  delete saved.signerValues[marker(owner)];
+  await assert.rejects(run('pause', 'POZASTAVIT'), /podpisové služby/);
+  assert.equal(saved.values.SALON_GATE, 'closed');
+  assert.deepEqual(writes.slice(before), ['fixture']);
 });
 
 test('MFA is rechecked before each activation write while emergency pause remains available', async t => {
@@ -339,13 +417,54 @@ test('MFA is rechecked before each activation write while emergency pause remain
     if (values) saved.members[0].user.two_factor_authentication_enabled = false;
     return result;
   };
-  await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU'), SetupError);
+  await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU'), /oba Workery.*pause/);
   assert.equal(saved.values.SALON_GATE, 'closed');
   assert.ok(saved.signerValues.SIGNING_KEY === data.cashKey);
   await run('pause', 'POZASTAVIT');
   assert.ok(saved.signerValues.SIGNING_KEY === 'unconfigured');
   assert.equal(saved.values.SIGNER_REF, 'unconfigured');
 });
+
+test('invalid web settings stop activation before the first private write or format request', async t => {
+  const { run, saved, opts, server } = control(t);
+  await run('install', 'INSTALOVAT');
+  const original = opts.getCertificate;
+  opts.getCertificate = async (...args) => {
+    const candidate = await original(...args);
+    candidate.values.UNEXPECTED = 'extra';
+    return candidate;
+  };
+  await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU'), SetupError);
+  assert.equal(server.requests.length, 0);
+  assert.equal(saved.signerValues.SIGNING_KEY, 'unconfigured');
+});
+
+for (const reason of ['lost signer reply', 'period ended', 'lost web reply']) {
+  test('uncertain activation identifies both services and offers pause after ' + reason, async t => {
+    const { run, saved, opts, server } = control(t);
+    await run('install', 'INSTALOVAT');
+    let updated = false;
+    opts.now = () => updated && reason === 'period ended' ? Date.UTC(2027, 0, 5) : at;
+    const method = reason === 'lost web reply' ? 'secrets' : 'signerSecrets';
+    const original = opts.deploy[method];
+    opts.deploy[method] = async (account, values) => {
+      const result = await original(account, values);
+      if (values && !updated) {
+        updated = true;
+        if (reason !== 'period ended') throw new Error('simulated dropped response');
+      }
+      return result;
+    };
+    await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU'), /oba Workery.*pause/);
+    assert.ok(updated);
+    assert.equal(settings('rehearsal', saved.values).armed, reason === 'lost web reply');
+    assert.ok(saved.signerValues.SIGNING_KEY === data.cashKey);
+    await run('pause', 'POZASTAVIT');
+    assert.equal(saved.values.SALON_GATE, 'closed');
+    assert.equal(saved.signerValues.SIGNING_KEY, 'unconfigured');
+    assert.equal(server.results.size, 0);
+  });
+}
 
 test('owner explicitly opts in to a fixed HTTPS notification destination and live-only renewal', async t => {
   const alert = 'https://messages.example.invalid/private';
@@ -358,8 +477,10 @@ test('owner explicitly opts in to a fixed HTTPS notification destination and liv
   }
   const { run, saved, opts, messages } = control(t);
   await run('install', 'INSTALOVAT');
-  opts.preferences = async () => ({ automatic: true });
-  await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU'), SetupError);
+  for (const choice of [{ automatic: true }, { automatic: 0 }, { alert: '' }]) {
+    opts.preferences = async () => choice;
+    await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU'), SetupError);
+  }
   assert.ok(saved.signerValues.SIGNING_KEY === 'unconfigured');
   opts.preferences = async () => ({ alert });
   await run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU');

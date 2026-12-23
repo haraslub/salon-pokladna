@@ -59,11 +59,13 @@ export async function sandbox({ stage = 'live', change = {}, at = simulated[stag
   // The host alarm scheduler uses wall time. Translate only the boundary
   // with the test clock so a January alarm really fires five seconds later.
   const script = source => {
-    if (!source.includes('storage.setAlarm(when)')) throw new Error('Review clock adapter');
+    if (source.split('storage.setAlarm(when)').length !== 2 ||
+        source.split('await storage.getAlarm()').length !== 2) throw new Error('Review clock adapter');
     source = source.replace('storage.setAlarm(when)', 'storage.setAlarm(when - testOffset)')
-      .replace('before > when', 'before + testOffset > when');
+      .replace('await storage.getAlarm()', 'await testAlarm(storage)');
     return 'const RealDate = globalThis.Date, testOffset = ' + (at - start) +
-      '; globalThis.Date = class extends RealDate {' +
+      '; async function testAlarm(storage) {const t = await storage.getAlarm(); return t === null ? null : t + testOffset;}' +
+      'globalThis.Date = class extends RealDate {' +
       'constructor(...args) {super(...(args.length ? args : [Date.now()]));}' +
       'static now() {return RealDate.now() + testOffset;} };' + '\n' + source;
   };

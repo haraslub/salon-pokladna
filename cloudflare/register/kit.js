@@ -2,12 +2,12 @@
 // No taxpayer signing key, certificate password or cloud token belongs here.
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, rename } from 'node:fs/promises';
+import { link, lstat, mkdir, open, rename, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, isAbsolute } from 'node:path';
 import { SetupError, ownerSettings, trialHost } from '../access.js';
 import { siteSettings } from '../site.js';
-import { settings, targets, validSize } from '../../register/settings.js';
+import { sellerInfo, settings, targets, validEic, validSize, validUnit } from '../../register/settings.js';
 import { receivingAccount } from '../../payments/qr.js';
 import { samples } from '../../app/model.js';
 import { priceFrom } from '../../app/money.js';
@@ -42,6 +42,10 @@ export function kit(stage, fields) {
   const { operator, host, team, eic, unit, seller, account, prices } = fields;
   const target = targets[stage];
   ensure(target && host.startsWith(target.prefix), invalid);
+  ensure(validEic(eic), 'Zkontrolujte EIČ z DIS+ včetně CZ.');
+  ensure(validUnit(unit), 'Zkontrolujte číslo evidenční jednotky z DIS+.');
+  ensure(/^\d{8}$/.test(seller?.ico), 'Zadejte všech osm číslic IČO včetně počátečních nul.');
+  ensure(sellerInfo(seller), 'Zkontrolujte název a adresu sídla na účtence.');
   const number = account && receivingAccount(account);
   ensure(!account || number, 'Zkontrolujte český účet příjemce.');
   const register = (stage === 'live' ? 'SAL-' : 'ZK-') + randomBytes(6).toString('hex').toUpperCase();
@@ -57,6 +61,11 @@ export function kit(stage, fields) {
   };
   validateKit(result, stage);
   return result;
+}
+
+export function requireCustody(data) {
+  ensure(/^[a-f0-9]{64}$/.test(data.custody) && data.custody !== data.recovery,
+    'Chybí nezávislý klíč podpisové služby. Původní zálohu zachovejte.');
 }
 
 export function initialValues(data, bindings) {
@@ -139,13 +148,23 @@ export async function saveKit(data, passphrase, previous = null, path = ownerPat
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const info = await lstat(directory);
   ensure(info.uid === process.getuid() && info.isDirectory() && !(info.mode & 0o022), invalid);
-  const next = previous ? path + '.' + randomBytes(8).toString('hex') + '.new' : path;
+  // Publish only a complete, verified file. The first save must never
+  // replace an existing owner's file, even if it appeared during setup.
+  const next = path + '.' + randomBytes(8).toString('hex') + '.new';
   const handle = await open(next, 'wx', 0o600);
-  try { await handle.writeFile(encrypted); await handle.sync(); } finally { await handle.close(); }
-  ensure((await privateFile(next, 32768, true)).toString() === encrypted, invalid);
-  if (previous) {
-    ensure((await privateFile(path, 32768, true)).toString() === previous, 'Nastavení se mezitím změnilo. Nic nepřepisuji.');
-    await rename(next, path);
-  }
+  let renamed = false;
+  try {
+    try { await handle.writeFile(encrypted); await handle.sync(); } finally { await handle.close(); }
+    ensure((await privateFile(next, 32768, true)).toString() === encrypted, invalid);
+    if (previous === null) {
+      await link(next, path);
+    } else {
+      ensure((await privateFile(path, 32768, true)).toString() === previous, 'Nastavení se mezitím změnilo. Nic nepřepisuji.');
+      await rename(next, path);
+      renamed = true;
+    }
+  } finally { if (!renamed) await unlink(next); }
+  const folder = await open(directory, 'r');
+  try { await folder.sync(); } finally { await folder.close(); }
   return encrypted;
 }

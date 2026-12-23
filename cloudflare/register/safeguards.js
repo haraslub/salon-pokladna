@@ -6,12 +6,15 @@ import { signerNames } from '../../register/signing.js';
 const ensure = (ok, text) => { if (!ok) throw new SetupError(text); };
 const unsafe = 'Nesouhlasí zabezpečení oddělené podpisové služby. Zkontrolujte nasazení.';
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+const expectedFlags = ['nodejs_compat', 'nodejs_compat_do_not_populate_process_env'];
+const flagsMatch = values => Array.isArray(values) && values.length === expectedFlags.length &&
+  expectedFlags.every(flag => values.includes(flag));
 
 export function checkConfig(stage, config, privateService = false) {
   const target = targets[stage];
   const base = ['$schema', 'name', 'main', 'compatibility_date', 'compatibility_flags',
     'workers_dev', 'preview_urls', 'observability', 'durable_objects', 'migrations', 'define'];
-  ensure(target && same(config.compatibility_flags, ['nodejs_compat', 'nodejs_compat_do_not_populate_process_env']) &&
+  ensure(target && flagsMatch(config.compatibility_flags) &&
     config.workers_dev === false && config.preview_urls === false && same(config.observability, { enabled: false }) &&
     same(config.define, { SALON_RELEASE: JSON.stringify(stage) }), unsafe);
   if (privateService) {
@@ -52,8 +55,7 @@ export async function checkServices(api, account, stage) {
   const inspect = async name => {
     const config = await api.read(prefix + 'scripts/' + name + '/settings');
     ensure(config.logpush === false && Array.isArray(config.tail_consumers) && !config.tail_consumers.length &&
-      config.observability?.enabled !== true && same(config.compatibility_flags,
-        ['nodejs_compat', 'nodejs_compat_do_not_populate_process_env']), unsafe);
+      config.observability?.enabled !== true && flagsMatch(config.compatibility_flags), unsafe);
     return config.bindings;
   };
   const web = await inspect(worker);
