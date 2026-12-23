@@ -6,6 +6,7 @@ import { registerChannel } from '../../register/channel.js';
 import { Revoked } from '../../register/lists.js';
 import { notifications, registerAlerts } from '../../register/alerts.js';
 import { custody, EvidenceConflict } from './custody.js';
+import { alarmScheduler } from './alarms.js';
 import { day, renew, renewalNotice } from './renewal.js';
 
 const stage = SALON_RELEASE;
@@ -38,6 +39,7 @@ export class FiscalService extends WorkerEntrypoint {
 }
 
 export class SigningOffice extends DurableObject {
+  #arm;
   #sending = new Set();
   #processing = false;
   #renewAfter = 0;
@@ -45,6 +47,7 @@ export class SigningOffice extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     if (!env.SIGNER_GATE || env.SIGNER_GATE === 'unconfigured') return;
+    this.#arm = alarmScheduler(ctx.storage);
     this.owner = signerSettings(stage, env);
     const sql = (query, ...values) => ctx.storage.sql.exec(query, ...values).toArray();
     this.alerts = notifications(sql, stage, env.ALERT_URL);
@@ -74,19 +77,15 @@ export class SigningOffice extends DurableObject {
     return { expires: channel.expires, renewal, alerts: this.alerts.status(), review: this.store.review() };
   }
 
-  async #arm(when) {
-    await this.ctx.storage.setAlarm(when);
-  }
-
-  async #schedule(replace = false) {
+  async #schedule(watchdog) {
     if (this.#processing || (!this.owner.automatic && this.env.ALERT_URL === 'off')) return;
-    const before = await this.ctx.storage.getAlarm();
-    const now = Date.now();
-    const { state } = this.store.read();
-    const running = this.owner.automatic && !['uncertain', 'review'].includes(state.phase);
-    const when = Math.max(now + 1000, Math.min(this.alerts.next() ?? Infinity,
-      running ? Math.max(this.#renewAfter, state.due) : Infinity, now + day / 2));
-    if (replace || before === null || before > when) await this.#arm(when);
+    await this.#arm(() => {
+      const now = Date.now();
+      const { state } = this.store.read();
+      const running = this.owner.automatic && !['uncertain', 'review'].includes(state.phase);
+      return Math.max(now + 1000, Math.min(this.alerts.next() ?? Infinity,
+        running ? Math.max(this.#renewAfter, state.due) : Infinity, now + day / 2));
+    }, watchdog);
   }
 
   async #activate() {
@@ -184,9 +183,10 @@ export class SigningOffice extends DurableObject {
     if (!this.owner || !validPeriod(stage, Date.now()) || !this.store.active() || this.#processing) return;
     if (!this.owner.automatic && this.env.ALERT_URL === 'off') return;
     this.#processing = true;
+    const watchdog = Date.now() + 300000;
     try {
       // Keep a wakeup even if execution stops during external I/O.
-      await this.#arm(Date.now() + 300000);
+      await this.#arm(watchdog);
       await this.#rotate();
       try {
         const channel = this.#current();
@@ -198,7 +198,7 @@ export class SigningOffice extends DurableObject {
       await this.alerts.send();
     } finally {
       this.#processing = false;
-      await this.#schedule(true);
+      await this.#schedule(watchdog);
     }
   }
 }

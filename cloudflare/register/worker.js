@@ -4,6 +4,7 @@ import { settings } from '../../register/settings.js';
 import { validPeriod } from '../../register/period.js';
 import { Cashbook, DifferentPhone, NotOpen } from '../../register/journal.js';
 import { Reconciliation } from '../../register/reconciliation.js';
+import { alarmScheduler } from './alarms.js';
 import { AwaitingRecord, InvalidSale, Conflict } from '../../reporting/ledger.js';
 
 // The build injects one literal. Neither a route nor an environment
@@ -20,8 +21,11 @@ const exact = (input, fields) => input && !Array.isArray(input) && typeof input 
   Object.keys(input).length === fields.length && fields.every(field => Object.hasOwn(input, field));
 
 export class SalonRegister extends DurableObject {
+  #arm;
+
   constructor(ctx, env) {
     super(ctx, env);
+    this.#arm = alarmScheduler(ctx.storage);
     const config = settings(stage, env);
     const storage = {
       sql: (query, ...values) => ctx.storage.sql.exec(query, ...values).toArray(),
@@ -74,18 +78,15 @@ export class SalonRegister extends DurableObject {
     return { register, generation, condition, expires: this.store.channel.expires, now: Date.now() };
   }
 
-  async arm(when, replace = false) {
-    const before = await this.ctx.storage.getAlarm();
-    if (replace || before === null || before > when) await this.ctx.storage.setAlarm(when);
-  }
-
-  async schedule(condition = 'ready', replace = false) {
+  async schedule(condition = 'ready', watchdog) {
     if (!this.store.open()) return;
-    const job = this.store.ledger.next();
-    const delay = condition === 'certificate' ? 300000 :
-      condition === 'connection' ? 15000 : 1000;
-    const transmission = job ? Math.max(Date.now() + delay, job.due) : Infinity;
-    await this.arm(Math.min(transmission, Math.max(Date.now() + 1000, this.audit.next())), replace);
+    await this.#arm(() => {
+      const job = this.store.ledger.next();
+      const delay = condition === 'certificate' ? 300000 :
+        condition === 'connection' ? 15000 : 1000;
+      const transmission = job ? Math.max(Date.now() + delay, job.due) : Infinity;
+      return Math.min(transmission, Math.max(Date.now() + 1000, this.audit.next()));
+    }, watchdog);
   }
 
   async issue(code) {
@@ -158,13 +159,13 @@ export class SalonRegister extends DurableObject {
       if (!this.store.open()) throw new NotOpen();
       if (path === '/api/report' && exact(input, ['register', 'entries'])) {
         // Arm before the write in case the browser or isolate disappears.
-        await this.arm(Date.now() + 31000);
+        await this.#arm(Date.now() + 31000);
         const first = this.store.append(input.entries);
         return await this.deliver(first);
       }
       if (path === '/api/resume' && exact(input, ['register', 'sequence', 'attempts']) &&
           Number.isSafeInteger(input.sequence) && Number.isSafeInteger(input.attempts)) {
-        await this.arm(Date.now() + 31000);
+        await this.#arm(Date.now() + 31000);
         // Only a rejected, still-current attempt can be released after
         // review. Success, an in-flight job or a stale tap do nothing.
         const rows = this.store.sql("UPDATE sale SET status='waiting',due=? WHERE register=? AND sequence=? AND status='rejected' AND attempts=? RETURNING sequence",
@@ -194,7 +195,8 @@ export class SalonRegister extends DurableObject {
     const { reference } = this.store.config;
     const { FISCAL } = this.env;
     let condition;
-    await this.arm(Date.now() + 300000);
+    const watchdog = Date.now() + 300000;
+    await this.#arm(watchdog);
     try {
       const job = this.store.ledger.next();
       if (job && job.due <= Date.now()) {
@@ -204,7 +206,7 @@ export class SalonRegister extends DurableObject {
       this.audit.urgent();
       await this.audit.scan((rows, count) => FISCAL.compare(reference, rows, count));
       await this.audit.forward(code => FISCAL.notify(reference, code));
-    } finally { await this.schedule(condition, true); }
+    } finally { await this.schedule(condition, watchdog); }
   }
 }
 
