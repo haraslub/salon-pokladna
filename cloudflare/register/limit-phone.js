@@ -11,6 +11,18 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   await tap('Otevřít pokladnu');
   await visible('Co přidat?');
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const renewalStyle = await page.evaluate(async () => {
+    const { profile } = await import('./connection.js');
+    const { summary } = await import('./report.js');
+    const { renewal, expires } = profile;
+    profile.expires = Date.now() + 45 * 86400000;
+    profile.renewal = 'review';
+    const notice = summary(true);
+    Object.assign(profile, { renewal, expires });
+    return [notice.className, notice.textContent];
+  });
+  assert.equal(renewalStyle[0], 'notice attention');
+  assert.match(renewalStyle[1], /Obnovu pokladny musí prověřit podpora/);
   // Fill a legal structure near the amount boundary through the public
   // model and database modules to avoid hundreds of setup taps.
   const invalid = await page.evaluate(async () => {
@@ -70,6 +82,28 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   await tap('Hotově');
   await visible(confirmation);
   const gate = suite.env.SALON_GATE;
+  // Returning from another app must not immediately expose the old
+  // payment instructions while an updated readiness check is pending.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  assert.equal(await button(confirmation).isVisible(), false);
+  await page.evaluate(() => {
+    const send = window.fetch;
+    window.fetch = async (...args) => {
+      if (args[0] !== './api/readiness') return send(...args);
+      window.fetch = send;
+      await new Promise(resolve => { window.resumeReadiness = resolve; });
+      return send(...args);
+    };
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(() => Boolean(window.resumeReadiness), null, { timeout: 2500 });
+  assert.equal(await button(confirmation).isVisible(), false);
+  await page.evaluate(() => window.resumeReadiness());
+  await visible(confirmation);
   const refresh = () => page.evaluate(async () => (await import('./mode.js')).trial.refresh(true));
   await suite.change({ SALON_GATE: 'closed' });
   // No visibility change, navigation or test-only refresh. An active

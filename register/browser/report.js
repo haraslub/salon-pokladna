@@ -24,6 +24,7 @@ let bookError = false;
 let failedUploads = 0;
 let reportedUpload = false;
 const helpViews = new WeakMap();
+const paymentViews = new WeakMap();
 const hour = 3600000;
 const waiting = entry => answers.get(entry.id)?.status !== 'accepted';
 const copied = entry => answers.get(entry.id)?.sequence === entry.id;
@@ -75,23 +76,29 @@ export function paymentReview(...contents) {
   warning.hidden = true;
   node.prepend(warning);
   const active = () => node.isConnected && node.hasAttribute('data-payment-review') && !trial.session.locked();
-  async function check() {
+  let timer;
+  let version = 0;
+  async function check(resuming = false) {
     if (!active()) return;
-    if (document.hidden && progress.isConnected) {
-      document.addEventListener('visibilitychange', check, { once: true });
-      return;
+    clearTimeout(timer);
+    const request = ++version;
+    if (resuming || document.hidden) {
+      // Withdraw collection instructions before the screen is restored.
+      // An older poll cannot make the controls visible while away.
+      node.style.visibility = 'hidden';
+      node.prepend(progress);
     }
-    if (!document.hidden) {
-      const connected = await readiness();
-      if (!active()) return;
-      checkPayment(node);
-      if (!active()) return;
-      progress.remove();
-      warning.hidden = connected;
-      node.style.visibility = '';
-    }
-    setTimeout(check, 5000);
+    if (document.hidden) return;
+    const connected = await readiness();
+    if (!active() || document.hidden || request !== version) return;
+    checkPayment(node);
+    if (!active()) return;
+    progress.remove();
+    warning.hidden = connected;
+    node.style.visibility = '';
+    timer = setTimeout(check, 5000);
   }
+  paymentViews.set(node, check);
   checkPayment(node);
   queueMicrotask(check);
   return node;
@@ -363,6 +370,7 @@ export function sync(state) {
     });
     addEventListener('online', flush);
     document.addEventListener('visibilitychange', () => {
+      document.querySelectorAll('[data-payment-review]').forEach(node => paymentViews.get(node)?.(true));
       if (!document.hidden) { paint(); flush(); }
     });
     function tick() {
