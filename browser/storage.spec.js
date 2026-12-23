@@ -55,7 +55,7 @@ test('an aborted write preserves the unsaved draft and never presents a false re
   await tap(/Ošetření/);
   await expect(page.locator('#storage')).toContainText('Neuloženo');
   await sum('800');
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   await tap('Více · Ošetření');
   await sum('1 600');
   await tap('Nastavení');

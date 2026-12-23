@@ -115,11 +115,12 @@ test('receipts separate the daily total from history, routine confirmations and 
     await tap('Starší účtenky');
     await expect(button(/Prodej č. 1/)).toBeFocused();
     await tap(/Prodej č. 1/);
-    await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeVisible();
+    await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeHidden();
     await expect(button('Stornovat prodej')).toBeHidden();
-    await tap('Opravit nebo zrušit');
+    await tap('Další');
+    await expect(button('Kontrola')).toHaveCount(0);
     await expect(button('Stornovat prodej')).toBeVisible();
-    await tap('Opravit nebo zrušit');
+    await tap('Další');
     await tap('Zpět na účtenky');
     await expect(button(/Prodej č. 1/)).toBeVisible();
     expect(access.accepted).toHaveLength(1);

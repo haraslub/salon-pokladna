@@ -169,7 +169,11 @@ function navigate(page, params, focusId, replace = false, first = false) {
   // accept it. Only delay that overlapping button, never compare amounts.
   if (previousTap) {
     const { x, y } = previousTap;
-    for (const control of main.querySelectorAll('[data-review]')) {
+    // The short cancellation screen can put a navigation tab where the
+    // cancel button was, especially after scrolling a long order.
+    const controls = page === 'clear' ? document.querySelectorAll('main button, nav button') :
+      main.querySelectorAll('[data-review]');
+    for (const control of controls) {
       const rect = control.getBoundingClientRect();
       if (x >= rect.left - 10 && x <= rect.right + 10 && y >= rect.top - 10 && y <= rect.bottom + 10) {
         guardSecondTap(control, () => { previousTap = null; });

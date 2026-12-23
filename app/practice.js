@@ -107,14 +107,14 @@ function guide({ go }) {
         heading('Ošetření a dva krémy'),
         h('ol', {},
           step('Klepněte na ', label('Nový prodej'), ' a pak na ', label('Ošetření'), '.'),
-          step('Přes ', label('Přidat položku'), ' vyberte ', label('Krém'), '.'),
-          step('Zvolte ', label('Upravit nebo dát slevu'), '. U krému klepněte na ', label('Více'), '.'),
+          step('Přes ', label('Přidat další položku'), ' vyberte ', label('Krém'), '.'),
+          step('Zvolte ', label('Upravit'), '. U krému klepněte na ', label('Více'), '.'),
           step('Vidíte ', label('1 300 Kč'), '? Zvolte ', label('QR platba'), ' a pak ', label('Potvrdit prodej'), '.')),
         h('p', {}, 'Oba prodeje najdete v části ', label('Účtenky'), '. Dohromady je to ', label('2 100 Kč'), '.')),
       h('section', { class: 'stack' },
         heading('Když se spletete'),
         h('p', {}, 'Před potvrzením zvolte ', label('Upravit prodej'), '.'),
-        h('p', {}, 'Po uložení otevřete ', label('Účtenky'), ' a vyberte prodej. Zvolte ', label('Opravit nebo zrušit'), '.'))),
+        h('p', {}, 'Po uložení otevřete ', label('Účtenky'), ' a vyberte prodej. Zvolte ', label('Další'), '.'))),
     button('Vyzkoušet prodej', () => go('sale'), 'primary'),
     button([icon('print'), 'Vytisknout návod'], () => window.print())
   ];

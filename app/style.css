@@ -203,7 +203,7 @@ main > h1 + .date { margin-top: -0.45rem; }
 .tile-action { width: 1.36rem; height: 1.36rem; padding: 0.15rem; border-radius: 50%; background: #ffffffc9; }
 .tile-name { color: var(--ink); font-size: 1.09rem; font-weight: 680; }
 .tile-price { font-size: 1.13rem; font-weight: 730; }
-.category { text-align: left; padding-inline: 0.72rem; }
+.category { padding-inline: 0.72rem; }
 .category .icon { width: 1rem; }
 .last-sale { display: grid; gap: 0.25rem; background: transparent; padding: 0.4rem; border-color: var(--edge); font-size: 0.95rem; }
 .last-sale .notice { justify-content: center; }
@@ -212,10 +212,19 @@ main > .center.hint { margin-top: 0.2rem; }
 .select-row { flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; }
 .select-row .line-name { color: var(--ink); flex: 1 1 40%; text-align: left; }
 .select-row .cost { margin-left: auto; }
+.transfer-row { gap: 0.3rem; padding-inline: 0.5rem; font-size: 0.9rem; }
+.transfer-row .hint { margin-left: auto; font-size: 0.8rem; }
+.transfer-row .cost { font-size: 1rem; text-align: right; }
 .basket-line { padding-block: 0.7rem; border-bottom: 1px solid var(--line); }
 .checkout-total { display: grid; gap: 0.45rem; }
 .checkout-total > * + h1 { padding-top: 0.5rem; border-top: 1px solid var(--line); }
+.payments .payment:only-child { grid-column: 1 / -1; }
 .payments .qr { background: #e2f3ed; color: var(--leaf); border-color: #9dcbb9; }
+.other-payments summary { background: white; border: 1px solid var(--edge); }
+.other-payments .stack { margin-top: var(--gap); }
+.order-actions { border-top: 1px solid var(--line); margin-top: 0.35rem; padding-top: 1rem; }
+.order-actions .pair button { padding-inline: 0.35rem; }
+.order-actions .cancel-sale { background: transparent; border-color: #dab7b6; }
 .discount { color: var(--leaf); font-weight: 650; }
 .basket-line:last-child { padding-bottom: 0; border: 0; }
 .quantities { display: grid; grid-template-columns: 1.3fr auto 1fr; align-items: center; gap: 0.45rem; margin-top: 0.55rem; }
@@ -280,6 +289,10 @@ details[open] .icon { transform: rotate(180deg); }
 .guide h2 { color: var(--plum); }
 .guide strong { font-weight: 740; }
 
+@container (width < 18rem) {
+  .transfer-row { padding-inline: 0.35rem; font-size: 0.8rem; letter-spacing: -0.02em; }
+  .transfer-row .cost { font-size: inherit; }
+}
 @container (width < 17rem) {
   nav:has(:nth-child(3)) .icon { display: none; }
   .logo { font-size: 1.25rem; }
@@ -299,6 +312,12 @@ details[open] .icon { transform: rotate(180deg); }
   .item-line { padding-block: 0.42rem; }
   .item-line:last-child { margin-bottom: 0.5rem; }
   .pay-label { margin-top: 0.5rem; }
+  main:has(.order-actions) { --gap: 0.32rem; padding-block: 0.4rem; }
+  .checkout-total { padding-block: 0.5rem; gap: 0.25rem; }
+  .checkout-total > * + h1 { padding-top: 0.25rem; }
+  button.payment { min-height: 2.8rem; }
+  .order-actions { margin-top: 0; padding-top: var(--gap); }
+  .order-actions button, .other-payments summary { min-height: 2.4rem; padding-block: 0.3rem; }
 }
 @container (width < 16.5rem) {
   header .logo .icon, .settings .icon { display: none; }
@@ -319,6 +338,10 @@ details[open] .icon { transform: rotate(180deg); }
   .history-item > .icon { display: none; }
   .sum strong, .amount { font-size: 1.5rem; }
   .row { align-items: flex-start; }
+}
+@container (12.5rem <= width < 15rem) {
+  .payments, .order-actions .pair { grid-template-columns: 1fr 1fr; }
+  .payments .icon, .order-actions .pair .icon { display: none; }
 }
 @container (width < 11rem) {
   header { padding-block: 0.12rem; }

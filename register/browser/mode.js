@@ -71,14 +71,14 @@ function guide({ go, route }) {
       box('guide-logo', icon('lotus'), live ? 'Salon' : 'Salon · zkouška bez plateb'),
       title('Jak na prodej'),
       step('1. Vyberte položku', 'Klepněte na službu nebo výrobek. Chybí v ceníku? Zvolte „Jiná částka“ a napište název a cenu.'),
-      step('2. Zkontrolujte částku', 'Další výrobek přidejte přes „Přidat položku“. Pro slevu zvolte „Upravit nebo dát slevu“ a pak „Sleva“.'),
+      step('2. Zkontrolujte částku', 'Zvolte „Přidat další položku“, „Upravit“ pro změnu množství nebo „Sleva“ pro snížení ceny.'),
       live ? step('3. Zvolte platbu a potvrďte jen jednou',
         'Hotově · Vezměte peníze. Pak klepněte na „Peníze jsem převzala“.',
         ...(profile.iban ? ['QR platba · Ukažte kód. Až zákaznice zadá platbu v bance, klepněte na „Platba zadána“.'] : [])) :
         step('3. Vyzkoušejte prodej', 'Vyberte způsob platby. Nepřijímejte peníze. Klepněte na „Potvrdit zkoušku“.'),
       live && profile.iban && step('Přišly peníze?', '„EET potvrzeno“ znamená, že úřad prodej přijal. Příchozí platbu ověřte ve své bance.'),
       live && step('Zákaznice chce účtenku', 'Otevřete účtenku. Zvolte „Sdílet účtenku“ a ověřte příjemce. Na papír zvolte „Vytisknout“.'),
-      step('Když se spletete', 'V části „Účtenky“ vyberte prodej. Zvolte „Opravit nebo zrušit“.'),
+      step('Když se spletete', 'V části „Účtenky“ vyberte prodej. Zvolte „Další“.'),
       notice('Když EET čeká, prodej neopakujte. Připojte telefon k internetu a otevřete Salon. ' +
         'Když čeká dál, zavolejte podpoře. Dole klepněte na „Pomoc“.', 'attention')),
     button('Zpět k prodeji', () => go('sale'), 'primary'),

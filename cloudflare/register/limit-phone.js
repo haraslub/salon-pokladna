@@ -50,7 +50,6 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   await page.locator('#alert .notice, main .sheet .item-line').first().waitFor();
   check(await page.getByText(unready).isVisible() && !await button(confirmation).count(), 'cash limit before collection');
   if (await button('Upravit prodej').count()) await tap('Upravit prodej');
-  await tap('Upravit nebo dát slevu');
   await tap('Zrušit prodej');
   await tap('Ano, zrušit prodej');
   await tap(/Ošetření/);
@@ -58,7 +57,7 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   await visible(confirmation);
   const second = await secondTab();
   await second.getByRole('button', { name: 'Upravit prodej' }).tap();
-  await second.getByRole('button', { name: 'Upravit nebo dát slevu' }).tap();
+  await second.getByRole('button', { name: 'Upravit' }).tap();
   await second.getByRole('button', { name: 'Více · Ošetření' }).tap();
   await second.getByText('1 600 Kč', { exact: true }).first().waitFor();
   await second.close();
@@ -136,12 +135,11 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   check(!await button(confirmation).isVisible() && !await page.getByText('Potvrďte po převzetí peněz.').isVisible(),
     'paused cash collection');
   await tap('Upravit prodej');
-  await tap('Upravit nebo dát slevu');
   await tap('Zrušit prodej');
   await tap('Ano, zrušit prodej');
   await tap('Účtenky');
   await tap(/Prodej č. 1/);
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Vrátit část');
   await tap(/1 × 800 Kč/);
   await visible('Potvrdit vrácení?');
@@ -150,7 +148,7 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   await tap('Nechat beze změny');
   await suite.change({ SALON_GATE: gate });
   await refresh();
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Stornovat prodej');
   await visible('Potvrdit storno?');
   await page.evaluate(async () => {
@@ -249,7 +247,7 @@ export async function limitJourney({ getPage, secondTab, tap, visible, confirmed
   assert.equal(suite.service.requests.length, 1);
   await tap('Účtenky');
   await tap(/Prodej č. 1/);
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Stornovat prodej');
   await visible('Potvrdit storno?');
   // Simulate the phone clock moving behind the original transaction.

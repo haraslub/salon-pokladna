@@ -53,9 +53,9 @@ test('a discounted QR code survives reload, one confirmation and a separate manu
     const { tap, fill, sum, button } = actions;
     await setup(page, actions);
     await tap(/Ošetření/);
-    await tap('Přidat položku');
+    await tap('Přidat další položku');
     await tap(/Krém/);
-    await tap('Upravit nebo dát slevu');
+    await tap('Upravit');
     await tap('Více · Krém');
     await tap('Sleva');
     await tap(/Krém/);
@@ -88,8 +88,9 @@ test('a discounted QR code survives reload, one confirmation and a separate manu
     await expect(button(/Převody ke kontrole/)).toHaveCount(0);
     await sum('1 259,50');
     await tap(/Prodej č. 1/);
+    await tap('Další');
+    await tap('Kontrola');
     await expect(page.getByText('Přijetí ověřeno ručně')).toBeVisible();
-    await tap('Opravit kontrolu');
     await tap('Vrátit ke kontrole');
     await tap('Účtenky');
     await expect(button('Převody ke kontrole · 1')).toBeVisible();
@@ -126,6 +127,75 @@ test('a discounted QR code survives reload, one confirmation and a separate manu
       expect(payload).not.toContain(iban);
       expect(payload).not.toContain(fictional);
     }
+  });
+});
+
+test('manual transfer notes stay inside the check, including after a reversal', async ({ page }) => {
+  await phone(page, async ({ tap, button, heading }, access) => {
+    await tap(/Ošetření/);
+    await tap('QR platba');
+    await tap('Zpět ke kontrole');
+    await tap('Potvrdit prodej');
+    await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeVisible();
+    await tap('Účtenka č. 1');
+    await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeHidden();
+    await expect(button('Kontrola')).toBeHidden();
+    await tap('Další');
+    await tap('Kontrola');
+    await tap('Bez převodu');
+    await heading('Účtenka č. 1');
+    const reminder = page.getByText(/Pokud prodej neproběhl/);
+    await expect(page.getByText('Bez převodu')).toBeHidden();
+    await expect(reminder).toBeHidden();
+    await tap('Další');
+    await tap('Kontrola');
+    await expect(page.getByText('Bez převodu')).toBeVisible();
+    await expect(reminder).toBeVisible();
+    await expect(page.getByText('Poslední kontrola').locator('..')).toContainText(/· \d+:\d{2}/);
+    await fits(page);
+    expect(access.accepted).toHaveLength(1);
+    await tap('Zpět');
+    await tap('Další');
+    await tap('Stornovat prodej');
+    await tap('Potvrdit storno');
+    await tap('Účtenka č. 2');
+    await tap('Další');
+    await expect(button('Vrátit část')).toHaveCount(0);
+    await tap('Kontrola');
+    await heading('Peníze odešly?');
+    await tap('Zpět');
+    await tap('Původní prodej č. 1');
+    await tap('Další');
+    await expect(button('Stornovat prodej')).toHaveCount(0);
+    await tap('Kontrola');
+    await expect(page.getByText('Bez převodu')).toBeVisible();
+  });
+});
+
+test('a pending transfer shows the sale, date and amount separately on one line', async ({ page }) => {
+  await phone(page, async ({ tap, button, heading }) => {
+    await tap(/Ošetření/);
+    await tap('Přidat další položku');
+    await tap(/Krém/);
+    await tap('QR platba');
+    await tap('Zpět ke kontrole');
+    await tap('Potvrdit prodej');
+    await expect(button('Kontrola převodu')).toBeVisible();
+    await tap('Nový prodej');
+    await tap('Převody ke kontrole · 1');
+    const transfer = button(/Prodej č. 1/);
+    await expect(transfer).toHaveAccessibleName(/^Prodej č\. 1 \d+\.\d+\.\d{4} \d+:\d{2} 1 050 Kč$/);
+    await page.evaluate(() => document.fonts.ready);
+    const fields = await transfer.evaluate(el => [...el.children].map(field => field.getBoundingClientRect()));
+    expect(fields).toHaveLength(3);
+    for (const [left, right] of [[fields[0], fields[1]], [fields[1], fields[2]]]) {
+      expect(right.left - left.right).toBeGreaterThanOrEqual(5);
+      expect(Math.abs((left.top + left.height / 2) - (right.top + right.height / 2))).toBeLessThan(1);
+    }
+    await page.evaluate(() => { document.documentElement.style.fontSize = '40px'; });
+    await fits(page);
+    await tap(/Prodej č. 1/);
+    await heading('Peníze přišly?');
   });
 });
 
@@ -265,7 +335,7 @@ test('changing a sale in another window withdraws its open QR immediately', asyn
       await other.goto(page.url());
       const { tap: edit } = controls(other);
       await edit('Upravit prodej');
-      await edit('Upravit nebo dát slevu');
+      await edit('Upravit');
       await edit('Více · Krém');
       await edit('QR platba');
       await expect(page.locator('canvas')).toHaveCount(0);
@@ -289,7 +359,7 @@ test('returning to the code checks the price even when browser tab messages are 
     try {
       await other.goto(page.url());
       await controls(other).tap('Upravit prodej');
-      await controls(other).tap('Upravit nebo dát slevu');
+      await controls(other).tap('Upravit');
       await controls(other).tap('Více · Krém');
       await controls(other).sum('500');
       await page.bringToFront();

@@ -102,20 +102,25 @@ function overview(ctx) {
   ];
 }
 
-function correctionMenu(ctx, entry, remaining) {
+function receiptMenu(ctx, entry, remaining = 0) {
   const { go } = ctx;
   const { id, lines } = entry;
+  const transfer = trial && isTransfer(entry);
+  if (!transfer && !remaining) return null;
   const partial = remaining < signedAmount(entry);
   const choices = box('sheet stack',
-    partial && row('Zbývá', remaining, 'bold'),
-    !partial && button('Opravit cenu', () =>
-      go('correctPrice', { id, index: lines.length === 1 ? 0 : undefined })),
-    button('Vrátit část', () => go('refund', { id })),
-    button(partial ? 'Stornovat zbytek' : 'Stornovat prodej',
-      () => go('returnReview', { action: { type: 'reverse', id } }), 'danger'));
+    transfer && button('Kontrola', () => go('checkTransfer', { id })),
+    remaining > 0 && [
+      partial && row('Zbývá', remaining, 'bold'),
+      !partial && button('Opravit cenu', () =>
+        go('correctPrice', { id, index: lines.length === 1 ? 0 : undefined })),
+      button('Vrátit část', () => go('refund', { id })),
+      button(partial ? 'Stornovat zbytek' : 'Stornovat prodej',
+        () => go('returnReview', { action: { type: 'reverse', id } }), 'danger')
+    ]);
   choices.hidden = true;
   choices.id = 'corrections';
-  const toggle = button(['Opravit nebo zrušit', icon('down')], () => {
+  const toggle = button(['Další', icon('down')], () => {
     choices.hidden = !choices.hidden;
     toggle.setAttribute('aria-expanded', String(!choices.hidden));
     if (!choices.hidden) choices.scrollIntoView({ block: 'nearest' });
@@ -163,7 +168,7 @@ function receipt(ctx) {
   const { id, method, lines, type, refunds, corrects } = entry;
   const sale = type === 'sale';
   const source = refunds ?? corrects;
-  const info = sale && balance(state, id);
+  const info = sale ? balance(state, id) : null;
   const link = refunds ? 'K prodeji č. ' + refunds : corrects && 'Oprava prodeje č. ' + corrects;
   // Only these customer-facing fields may leave the receipt view. Never pass
   // the profile, report status, bank details or the rest of the journal.
@@ -193,12 +198,12 @@ function receipt(ctx) {
       ticket.register && text(ticket.register, 'hint'),
       ticket.note && text(ticket.note, 'hint')),
     receiptActions(ticket),
-    trial && trial.status(id),
-    trial && trial.paymentStatus(ctx, entry),
+    trial && trial.status(id, { alertsOnly: true }),
     source && button('Původní prodej č. ' + source, () => go('receipt', { id: source })),
+    sale && info.remaining < signedAmount(entry) && heading(saleStatus(state, entry)),
+    receiptMenu(ctx, entry, info?.remaining),
     sale && [
-      info.remaining < signedAmount(entry) && heading(saleStatus(state, entry)),
-      info.remaining > 0 ? correctionMenu(ctx, entry, info.remaining) : [
+      !info.remaining && [
         text('Už není co vrátit.', 'hint'),
         !info.linked.some(e => e.corrects === id) &&
           button('Zadat opravený prodej', () => save({ type: 'reenter', id }, 'sale'), 'primary')

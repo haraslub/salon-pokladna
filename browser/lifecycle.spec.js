@@ -83,7 +83,7 @@ test('close Chromium, reopen offline after a long break, recover a pending sale 
   await visit(true, '2026-06-11T13:00Z', async ({ tap, sum, heading }, page) => {
     await expect(page.getByText('Rozdělaný prodej')).toBeVisible();
     await sum('290');
-    await tap('Přidat položku');
+    await tap('Přidat další položku');
     await tap(/Ošetření/);
     await sum('1 090');
     await tap('QR platba');
@@ -160,7 +160,7 @@ test('the Prague day changes while a phone with an open overview is put away', a
   await sum('0');
   await tap('Starší účtenky');
   await tap(/Prodej č. 1/);
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Stornovat prodej');
   await tap('Potvrdit storno');
   await tap('Účtenky');

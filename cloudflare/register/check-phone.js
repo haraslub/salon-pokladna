@@ -183,7 +183,7 @@ async function printReceipt(number, ...expected) {
     for (const field of required) assert.ok(compact(text).includes(compact(field)), 'Missing ticket field ' + field);
     assert.equal(compact(text).includes('ZKOUŠKA·NEPLATNÉ'), !live);
     for (const field of ['Opravit cenu', 'Sdílet účtenku', 'Vytisknout', 'Uloženo', 'Účtenky', 'CZ369999',
-      'example.invalid', 'Přijetí ověřeno ručně', 'Opravit kontrolu', confirmed, ...service.results.values()]) {
+      'example.invalid', 'Přijetí ověřeno ručně', 'Kontrola', 'Další', confirmed, ...service.results.values()]) {
       assert.ok(!compact(text).includes(compact(field)), 'An internal control or private detail was printed');
     }
   };
@@ -286,6 +286,8 @@ async function cashOnly(active) {
   await inspect('cash-only');
   await tap(/Péče o oči/);
   assert.equal(await page.getByText('QR platba').count(), 0);
+  assert.ok(await page.locator('.payments .cash').evaluate(button =>
+    button.offsetWidth === button.parentElement.clientWidth));
   await tap('Hotově');
   await tap(confirmation);
   await visible(confirmed);
@@ -357,9 +359,9 @@ async function journey() {
   await printReceipt(1, 'Ošetření', '800 Kč', 'Hotově');
   await tap('Prodej');
   await tap(/Ošetření/);
-  await tap('Přidat položku');
+  await tap('Přidat další položku');
   await tap(/Krém/);
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   await tap('Více · Krém');
   await tap('QR platba');
   const pixelData = await page.locator('canvas').evaluate(canvas => canvas.toDataURL().split(',')[1]);
@@ -375,7 +377,10 @@ async function journey() {
   await tap('Kontrola převodu');
   await inspect('bank');
   await tap('Ano, přišly');
+  await tap('Další');
+  await tap('Kontrola');
   await visible('Přijetí ověřeno ručně');
+  await tap('Zpět');
   await printReceipt(2, 'Ošetření', 'Krém', '1 300 Kč', 'QR platba', 'Převod ověřte v bance.');
   assert.equal(service.requests.length, 2);
   await tap('Účtenky');

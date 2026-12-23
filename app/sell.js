@@ -143,16 +143,18 @@ function basket(ctx) {
       }),
       h('h1', { class: 'row sum', tabIndex: -1 }, 'Celkem',
         h('strong', { class: priceClass(amount) }, money(amount)))),
-    box(route.editing ? 'pair payments' : 'stack payments', payment(ctx, 'cash'), (!trial?.salon || trial.hasQr) && payment(ctx, 'qr')),
-    !route.editing && button([icon('plus'), span('grow', 'Přidat položku'), icon('next')], () => go('pick'), 'category'),
-    route.editing ? [
-      box('sheet', lines.map((line, i) => basketLine(ctx, line, i)).reverse()),
-      button('Sleva', () => go('discount', lines.length === 1 ? { index: 0 } : {})),
-      button('Hotovo', () => go('sale')),
-      button('Zrušit prodej', () => go('clear'), 'plain danger')
-    ] : button('Upravit nebo dát slevu', () => go('sale', { editing: true }), 'plain'),
-    !trial?.salon && h('details', {}, h('summary', {}, 'Další způsoby', icon('down')),
-      box('stack', ['card', 'bank', 'other'].map(method => payment(ctx, method))))
+    box('pair payments', payment(ctx, 'cash'), (!trial?.salon || trial.hasQr) && payment(ctx, 'qr')),
+    !trial?.salon && h('details', { class: 'other-payments' },
+      h('summary', {}, 'Další způsoby platby', icon('down')),
+      box('stack', ['card', 'bank', 'other'].map(method => payment(ctx, method)))),
+    box('stack order-actions',
+      route.editing ? box('sheet', lines.map((line, i) => basketLine(ctx, line, i)).reverse()) :
+        button([icon('plus'), 'Přidat další položku'], () => go('pick')),
+      box('pair',
+        route.editing ? button([icon('check'), 'Hotovo'], () => go('sale')) :
+          button([icon('edit'), 'Upravit'], () => go('sale', { editing: true })),
+        button([icon('percent'), 'Sleva'], () => go('discount', lines.length === 1 ? { index: 0 } : {}))),
+      button([icon('close'), 'Zrušit prodej'], () => go('clear'), 'danger cancel-sale'))
   ];
 }
 
@@ -198,7 +200,7 @@ function confirm(ctx) {
 
 function clear({ state, go, save }) {
   return [
-    title('Zrušit prodej?'),
+    title('Zrušit celý prodej?'),
     text('Rozdělaný prodej za ' + money(total(state.draft.lines)) + ' se smaže.'),
     button('Pokračovat v prodeji', () => go('sale'), 'primary'),
     reviewed('Ano, zrušit prodej', () => save({ type: 'clear' }, 'sale'), 'danger')

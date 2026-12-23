@@ -1,5 +1,36 @@
 import { test, expect, quickRepeat, fits } from './helpers.js';
 
+test('checkout groups payment methods and can discard the entire draft only after confirmation', async ({ page, salon }) => {
+  const { tap, button, heading, sum } = salon;
+  await tap(/Ošetření/);
+  const cash = await button('Hotově').boundingBox();
+  const qr = await button('QR platba').boundingBox();
+  expect(cash.y).toBe(qr.y);
+  expect(cash.x + cash.width).toBeLessThan(qr.x);
+  for (const name of ['Přidat další položku', 'Upravit', 'Sleva', 'Zrušit prodej']) {
+    await expect(button(name)).toBeInViewport({ ratio: 1 });
+  }
+  await expect(button('Kartou')).toBeHidden();
+  await tap('Přidat další položku');
+  await tap(/Krém/);
+  await tap('Sleva');
+  await tap(/Krém/);
+  await salon.fill('Sleva v Kč', '50');
+  await tap('Použít slevu');
+  await sum('1 000');
+  await quickRepeat(page, button('Zrušit prodej'));
+  await heading('Zrušit celý prodej?');
+  await tap('Pokračovat v prodeji');
+  await sum('1 000');
+  await tap('Zrušit prodej');
+  await tap('Ano, zrušit prodej');
+  await page.reload();
+  await heading('Co přidat?');
+  await tap('Účtenky');
+  await sum('0');
+  await expect(page.locator('.history-item')).toHaveCount(0);
+});
+
 test('a favourite, payment and confirmation take three taps, rapid touches never duplicate a sale', async ({ page, salon }) => {
   const { tap, button, sum, heading } = salon;
   await fits(page);
@@ -34,9 +65,9 @@ test('cash then QR, original prices, one cream back, reversal of remainder and l
   await tap('Potvrdit prodej');
   await tap('Prodej');
   await tap(/Ošetření/);
-  await tap('Přidat položku');
+  await tap('Přidat další položku');
   await tap(/Krém/);
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   await tap(/Více · Krém/);
   await sum('1 300');
   await expect(page.locator('.sum')).toBeInViewport({ ratio: 1 });
@@ -80,7 +111,7 @@ test('cash then QR, original prices, one cream back, reversal of remainder and l
   const pdf = await page.pdf();
   expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
   await page.emulateMedia({ media: 'screen' });
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Vrátit část');
   await tap(/1 × 250.*Krém/);
   await sum('−250');
@@ -88,7 +119,7 @@ test('cash then QR, original prices, one cream back, reversal of remainder and l
   await tap('Účtenky');
   await sum('1 850');
   await tap(/Prodej č. 2/);
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Stornovat zbytek');
   await sum('−1 050');
   await tap('Potvrdit storno');
@@ -99,7 +130,7 @@ test('cash then QR, original prices, one cream back, reversal of remainder and l
   await expect(page.getByText('Už není co vrátit.')).toBeVisible();
   await expect(page.locator('.ticket')).toContainText('2 × 250 Kč');
   await tap('Zadat opravený prodej');
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   await tap('Méně · Krém');
   await tap('Odebrat · Krém');
   await sum('800');
@@ -118,10 +149,10 @@ test('category choices, custom amount, additional methods and part of one servic
   const { button, tap, fill, sum, heading } = salon;
   await tap('Další služby a produkty');
   await tap(/Masáž obličeje/);
-  await tap('Přidat položku');
+  await tap('Přidat další položku');
   await tap('Další služby a produkty');
   await tap(/Pleťová maska/);
-  await tap('Přidat položku');
+  await tap('Přidat další položku');
   await tap('Jiná částka');
   await fill('Kolik Kč?', '99,50');
   await tap('Přidat k prodeji');
@@ -129,7 +160,7 @@ test('category choices, custom amount, additional methods and part of one servic
   await page.reload();
   await sum('544,50');
   await expect(button('Kartou')).toBeHidden();
-  await page.locator('summary').tap();
+  await page.getByText('Další způsoby platby', { exact: true }).tap();
   for (const name of ['Kartou', 'Převodem', 'Jiné']) await expect(button(name)).toBeVisible();
   await tap('Kartou');
   await heading('Je vše správně?');
@@ -137,7 +168,7 @@ test('category choices, custom amount, additional methods and part of one servic
   await heading('Je vše správně?');
   await expect(page.getByText('Prodej ještě není potvrzený.')).toBeVisible();
   await tap('Upravit prodej');
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   await tap('Odebrat · Jiná částka');
   await sum('445');
   await page.locator('summary').tap();
@@ -145,7 +176,7 @@ test('category choices, custom amount, additional methods and part of one servic
   await tap('Potvrdit prodej');
   await tap('Účtenky');
   await tap(/Prodej č. 1.*Převodem/);
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Vrátit část');
   await tap('Jiná částka · Masáž obličeje');
   await fill('Kolik Kč vrátit?', '350,01');

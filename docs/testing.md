@@ -13,7 +13,7 @@ Prepare the phone together using the [register guide](register.md). Use **Naneč
 5. **The connection dropped. What would you do?** Show a pending practice record. Check they know to avoid repeating the sale or payment. If saving fails after payment, they should keep the page open and call support.
 6. **The text is too small. How would you enlarge it?** Check they can find **Nastavení → Větší písmo**, return to checkout and read the result after reopening.
 7. **How would you call support?** In the private trial, check the number and return without calling. Preview a report, cancel recipient selection and confirm nothing was sent.
-8. **Where is yesterday’s receipt?** Find it by time and amount under **Starší účtenky**. Locate **Opravit nebo zrušit** and return without changing it.
+8. **Where is yesterday’s receipt?** Find it by time and amount under **Starší účtenky**. Locate **Další** and return without changing it.
 
 Test the payment QR code and cash rounding separately in the prepared register. Never enter test sales on the live site.
 

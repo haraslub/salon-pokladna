@@ -144,7 +144,7 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await twice(confirmation);
   await visible(confirmed);
   await tap('Účtenka č. 2');
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Opravit cenu');
   await price('799,49');
   await tap('Zkontrolovat opravu');
@@ -186,15 +186,14 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   // neither rendering nor scanning either code may send anything.
   await tap('Prodej');
   await tap(/Ošetření/);
-  await tap('Přidat položku');
+  await tap('Přidat další položku');
   await tap(/Krém/);
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   await tap('Více · Krém');
   await tap('QR platba');
   await decoded(getPage(), '1300.00');
   const second = await secondTab();
   await second.getByRole('button', { name: 'Upravit prodej' }).tap();
-  await second.getByRole('button', { name: 'Upravit nebo dát slevu' }).tap();
   await second.getByRole('button', { name: 'Sleva' }).tap();
   await second.getByRole('button', { name: /Krém/ }).tap();
   await second.locator('#price').fill('19,99');
@@ -240,8 +239,11 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await visible('Přijetí neověřeno');
   await tap('Kontrola převodu');
   await tap('Ano, přišly');
+  await tap('Další');
+  await tap('Kontrola');
   await visible('Přijetí ověřeno ručně');
-  await tap('Opravit nebo zrušit');
+  await tap('Zpět');
+  await tap('Další');
   await tap('Vrátit část');
   await tap('Jiná částka · Krém');
   await price('460,03');
@@ -256,10 +258,13 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await visible('Vrácení neověřeno');
   await tap('Kontrola převodu');
   await tap('Ano, odešly');
+  await tap('Další');
+  await tap('Kontrola');
   await visible('Vrácení ověřeno ručně');
+  await tap('Zpět');
   await tap('Původní prodej č. 5');
   await visible('Část vrácena');
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await visible('1 030 Kč');
   await tap('Stornovat zbytek');
   await visible('−1 030 Kč');
@@ -275,7 +280,6 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await visible('Už není co vrátit.');
   assert.equal(await getPage().getByText('Vrátit část').count(), 0);
   await tap('Zadat opravený prodej');
-  await tap('Upravit nebo dát slevu');
   await tap('Sleva');
   await tap(/Krém/);
   await price('25');
@@ -336,14 +340,14 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await getPage().locator('#name').fill('Maska');
   await price('99,50');
   await tap('Přidat k prodeji');
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   await tap('Více · Maska');
   await tap('Hotově');
   await visible('199 Kč');
   await tap(confirmation);
   await visible(confirmed);
   await tap('Účtenka č. 9');
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Vrátit část');
   // A second window can be parked on the amount picker, before it
   // subscribes to an active review. Do not rely on tab notifications.
@@ -352,7 +356,7 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
     const choose = name => stale.getByRole('button', { name }).tap();
     await choose('Účtenky');
     await choose(/Prodej č. 9/);
-    await choose('Opravit nebo zrušit');
+    await choose('Další');
     await choose('Vrátit část');
     await stale.getByRole('button', { name: /Vrátit 100 Kč/ }).waitFor();
     await getPage().bringToFront();
@@ -381,7 +385,7 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
     assert.equal(await getPage().getByText('V hotovosti vraťte 100 Kč.').count(), 0);
     checkThrough(9);
     await tap('Peníze jsem nevrátila');
-    await tap('Opravit nebo zrušit');
+    await tap('Další');
     await tap('Vrátit část');
     await tap('Vrátit 100 Kč · Maska');
     await visible('V hotovosti vraťte 100 Kč.');
@@ -410,7 +414,7 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await printReceipt(10, 'Vrácení', 'K prodeji č. 9', 'Maska', '−99,50 Kč', '−0,50 Kč', '−100 Kč');
   await tap('Původní prodej č. 9');
   await visible('Část vrácena');
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await visible('99 Kč');
   await tap('Vrátit část');
   await tap('Jiná částka · Maska');

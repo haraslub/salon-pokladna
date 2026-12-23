@@ -13,7 +13,7 @@ async function doubleText(page) {
 
 test('removing a line returns focus to the total instead of another removal button', async ({ salon, page }) => {
   const { tap, button, sum } = salon;
-  for (const step of [/Ošetření/, 'Přidat položku', /Krém/, 'Upravit nebo dát slevu', 'Více · Krém']) await tap(step);
+  for (const step of [/Ošetření/, 'Přidat další položku', /Krém/, 'Upravit', 'Více · Krém']) await tap(step);
   await expect(page.locator('#announcement')).toContainText('Krém · 2×. Celkem 1 300 Kč');
   await expect(button('Více · Krém')).toHaveAccessibleDescription('2×');
   await tap('Odebrat · Ošetření');
@@ -45,9 +45,9 @@ test('200% text keeps checkout, corrections, training and the price list in boun
   for (const method of ['Hotově', 'QR platba']) {
     await expect(salon.button(method)).toBeInViewport({ ratio: 1 });
   }
-  await tap('Přidat položku');
+  await tap('Přidat další položku');
   await tap(/Krém/);
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   await tap('Více · Krém');
   await sum('1 300');
   await fits(page);
@@ -58,7 +58,7 @@ test('200% text keeps checkout, corrections, training and the price list in boun
   await fits(page);
   await tap('Účtenka č. 1');
   await fits(page);
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Vrátit část');
   await fits(page);
   await tap(/250.*Krém/);
@@ -166,7 +166,7 @@ test('axe checks critical screens, including errors and pending recovery', async
   await audit();
   await tap('Účtenka č. 1');
   await audit();
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Vrátit část');
   await audit();
   await tap('Účtenky');
@@ -186,6 +186,7 @@ test('four familiar tiles, help, receipts and the saved larger text setting', as
   for (const label of ['Nastavení', 'Další služby a produkty', 'Účtenky', 'Pomoc']) {
     await expect(button(label)).toBeInViewport({ ratio: 1 });
   }
+  await expect(button('Další služby a produkty').locator('.grow')).toHaveCSS('text-align', 'center');
   await expect(button('Ceník')).toHaveCount(0);
   await tap('Nastavení');
   await tap('Větší písmo');

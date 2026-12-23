@@ -42,14 +42,14 @@ try {
   await confirmed();
   console.log('Mobile sale saved, confirmed by the official Playground.');
   await tap('Účtenka č. 1');
-  await tap('Opravit nebo zrušit');
+  await tap('Další');
   await tap('Stornovat prodej');
   await tap('Potvrdit storno');
   await confirmed();
   console.log('Mobile reversal confirmed.');
   await tap('Původní prodej č. 1');
   await tap('Zadat opravený prodej');
-  await tap('Upravit nebo dát slevu');
+  await tap('Upravit');
   await tap(/Odebrat · Jiná částka/);
   await tap(/Ošetření.*800/);
   await tap('Hotově');

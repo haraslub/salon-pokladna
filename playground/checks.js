@@ -2,7 +2,7 @@ import { trial } from './mode.js';
 import { entryById, METHODS, recentEntries, signedAmount } from './model.js';
 import { clock, day, money } from './money.js';
 import { isTransfer, lastChecks, transferLabel } from './transfers.js';
-import { back, box, button, heading, notice, reviewed, row, text, title } from './ui.js';
+import { back, box, button, heading, notice, reviewed, row, span, text, title } from './ui.js';
 
 function stamp(at) {
   return day(at) + ' · ' + clock(at);
@@ -19,8 +19,11 @@ export function transferList({ state, go }) {
     back(() => go('overview')), title('Ke kontrole'),
     waiting.length ? text('Zkontrolujte převody v bance. Prodej už nezadávejte znovu.') :
       notice('Hotovo. Další převody tu nejsou.'),
-    waiting.map(e => button([textId(e), stamp(e.savedAt), money(signedAmount(e))],
-      () => go('checkTransfer', { id: e.id, list: true }), 'select-row'))
+    waiting.map(e => button([
+      span('', textId(e)),
+      span('hint', day(e.savedAt).replace(/\s/g, '') + ' ' + clock(e.savedAt)),
+      span('cost', money(signedAmount(e)))
+    ], () => go('checkTransfer', { id: e.id, list: true }), 'select-row transfer-row'))
   ];
 }
 
@@ -36,15 +39,10 @@ export function awaitingTransfers({ state, go }) {
 }
 
 export function paymentStatus({ state, go }, entry) {
-  if (!isTransfer(entry)) return null;
   const check = state.paymentChecks?.findLast(item => item.id === entry.id);
-  const pending = waitingForCheck(entry, check);
-  return box('sheet stack',
-    text(transferLabel(entry, check), 'bold'),
-    !pending && text(stamp(check.at), 'hint'),
-    check?.result === 'none' && entry.type === 'sale' &&
-      text('Pokud prodej neproběhl, zkontrolujte na účtence i storno.', 'hint'),
-    reviewed(pending ? 'Kontrola převodu' : 'Opravit kontrolu', () => go('checkTransfer', { id: entry.id }), ''));
+  if (!waitingForCheck(entry, check)) return null;
+  return box('sheet stack', text(transferLabel(entry, check), 'bold'),
+    reviewed('Kontrola převodu', () => go('checkTransfer', { id: entry.id }), ''));
 }
 
 export function checkTransfer({ state, go, route, save }) {
@@ -59,11 +57,17 @@ export function checkTransfer({ state, go, route, save }) {
     back(leave), title(incoming ? 'Peníze přišly?' : 'Peníze odešly?'),
     box('sheet summary', row(textId(entry), signedAmount(entry), 'sum'),
       text(stamp(entry.savedAt)), text(METHODS[entry.method])),
+    box('sheet stack',
+      check && heading('Poslední kontrola'),
+      text(transferLabel(entry, check), 'bold'),
+      check && text(stamp(check.at), 'hint'),
+      result === 'none' && text('Při kontrole jste označila, že se peníze nepřevedly.'),
+      result === 'none' && incoming &&
+        text('Pokud prodej neproběhl, zkontrolujte na účtence i storno.', 'hint')),
     text(trial.salon ? 'Porovnejte částku s výpisem z banky.' : 'Jen zkouška. V provozu byste částku porovnala s výpisem z banky.'),
     result !== 'matched' && reviewed(incoming ? 'Ano, přišly' : 'Ano, odešly', () => record('matched')),
     result !== 'pending' ? reviewed('Vrátit ke kontrole', () => record('pending'), '') : button('Nechat na později', leave),
     result !== 'none' && reviewed('Bez převodu', () => record('none'), 'plain'),
-    text(trial.salon ? 'Uloží se jen poznámka. Částka ani EET se nezmění.' : 'Uloží se jen poznámka. Částka ani test EET se nezmění.', 'hint'),
-    check && [heading('Poslední kontrola'), text(transferLabel(entry, check)), text(stamp(check.at), 'hint')]
+    text(trial.salon ? 'Uloží se jen poznámka. Částka ani EET se nezmění.' : 'Uloží se jen poznámka. Částka ani test EET se nezmění.', 'hint')
   ];
 }
