@@ -231,7 +231,7 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
     await getPage().evaluate(async () => (await import('./report.js')).flush());
     assert.equal(await getPage().getByText(/Změny ještě nejsou zálohované/).count(), 0);
   } else {
-    await overlappingUpdates(getPage(), secondTab, stage, disconnect);
+    await overlappingUpdates(getPage(), secondTab, stage, disconnect, suite);
     // Stay in a foreground tab throughout the stop. Diagnostics is the
     // only request that tells this phone about the administrator's pause.
     await tap('Nastavení');
@@ -255,44 +255,62 @@ export async function walkthroughJourney({ suite, stage, tap, visible, confirmed
   console.log('Six rehearsal receipts matched acknowledgements, cash, CSV, Excel, backup and simulated DIS+ at 1 199 Kč.');
 }
 
-// Keep two real views of the same phone, delaying the storage event in
-// the second one until an older book response has finished writing.
-async function overlappingUpdates(page, secondTab, stage, disconnect) {
+// Hold back the app's storage listener while a stale catalogue write and
+// a real pause from a different tab cross in either order.
+async function overlappingUpdates(page, secondTab, stage, disconnect, suite) {
   const key = 'salon:' + stage + ':settings';
+  const stop = 'salon:' + stage + ':stop';
+  const gate = suite.env.SALON_GATE;
   const revision = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).revision, key);
   const other = await secondTab();
   await other.getByText('Co přidat?').waitFor();
   try {
-    await other.evaluate(() => {
-      addEventListener('storage', event => event.stopImmediatePropagation(), true);
-    });
-    const result = await page.evaluate(async () => {
+    await other.evaluate(({ key, stop }) => {
+      addEventListener('storage', event => {
+        if (event.key !== key && event.key !== stop) return;
+        event.stopImmediatePropagation();
+        if (event.key === stop) window.delayedStop = JSON.parse(event.newValue).id;
+      }, true);
+    }, { key, stop });
+    await suite.change({ SALON_GATE: 'closed' });
+    const result = await page.evaluate(async stop => {
       const client = await import('./connection.js');
       const saved = window.fetch;
       try {
         window.fetch = async (...args) => {
           const reply = await saved(...args);
           if (args[0] !== './api/open') return reply;
-          const snapshot = await reply.json();
           // A catalogue upload finished after the server took its snapshot.
           const { catalogue, revision, paymentChecks } = client.profile;
           client.rememberBook({ ...catalogue, revision: revision + 1, paymentChecks });
-          return Response.json({ ...snapshot, condition: 'closed' });
+          return reply;
         };
         const before = client.profile.revision;
         await client.refresh(true);
-        return [client.profile.condition, client.profile.revision - before];
+        return { condition: client.profile.condition, delta: client.profile.revision - before,
+          id: JSON.parse(localStorage.getItem(stop)).id };
       } finally { window.fetch = saved; }
-    });
-    assert.deepEqual(result, ['closed', 1]);
-    const later = await other.evaluate(async key => {
+    }, stop);
+    assert.equal(result.condition, 'closed');
+    assert.equal(result.delta, 1);
+    assert.ok(result.id);
+    await other.evaluate(async () => {
       const client = await import('./connection.js');
       const { catalogue, revision, paymentChecks } = client.profile;
       client.rememberBook({ ...catalogue, revision, paymentChecks });
-      client.adoptHold(key);
-      return client.profile.condition;
-    }, key);
-    assert.equal(later, 'closed');
+    });
+    // WebKit can finish the older write before the new value is visible
+    // in this process. Synchronise on delivery of this exact storage event,
+    // never on the result being tested. The app has not handled the event.
+    await other.waitForFunction(id => window.delayedStop === id, result.id);
+    const later = await other.evaluate(async stop => {
+      const client = await import('./connection.js');
+      const { trial } = await import('./mode.js');
+      return { issue: trial.unavailable(), condition: client.profile.condition,
+        id: JSON.parse(localStorage.getItem(stop)).id };
+    }, stop);
+    assert.deepEqual(later, { issue: 'Pokladna je pozastavená. Zavolejte podpoře.',
+      condition: 'closed', id: result.id });
   } finally { await other.close(); }
   // The synthetic catalogue acknowledgement never reached the journal.
   // Restore that one field before reopening the actual paired register.
@@ -303,6 +321,7 @@ async function overlappingUpdates(page, secondTab, stage, disconnect) {
   await disconnect(true);
   await page.reload();
   await page.getByText('Pokladna je pozastavená. Zavolejte podpoře.').waitFor();
+  await suite.change({ SALON_GATE: gate });
   await disconnect(false);
   await page.reload();
   await page.getByText('Co přidat?').waitFor();
