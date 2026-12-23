@@ -258,6 +258,77 @@ test('transport trouble or concurrent sales do not masquerade as an accounting m
   assert.equal(JSON.parse(audit().state().summary).through, 2);
 });
 
+test('activity on other pages cannot hide a missing confirmation near the end of the book', async t => {
+  const { other, advance, insert, compare, audit, alert } = setup(t);
+  await insert(61);
+  other.sql('DELETE FROM confirmation WHERE sequence=61');
+  advance(minute);
+  await audit().scan(compare);
+  await insert();
+  advance(1000);
+  await audit().scan(compare);
+  assert.equal(audit().review(), true);
+  assert.deepEqual(alert(), ['reconciliation']);
+});
+
+test('a concurrent transmission on another page cannot mask a mismatch in the page being checked', async t => {
+  const { book, other, advance, insert, compare, audit } = setup(t);
+  await insert(60);
+  book.append([{ ...purchase, id: 61 }]);
+  other.sql('DELETE FROM confirmation WHERE sequence=1');
+  advance(minute);
+  await audit().scan(async (rows, high) => {
+    await book.ledger.drain();
+    return compare(rows, high);
+  });
+  assert.equal(book.state(61).status, 'accepted');
+  assert.equal(audit().review(), true);
+});
+
+test('a changing scan must not clear an outstanding review until a stable pass succeeds', async t => {
+  const { advance, insert, compare, audit } = setup(t);
+  await insert(61);
+  advance(minute);
+  await audit().scan(() => false);
+  assert.equal(audit().review(), true);
+  advance(5 * minute);
+  await audit().scan(compare);
+  await insert();
+  advance(1000);
+  await audit().scan(compare);
+  assert.equal(JSON.parse(audit().state().summary).changed, true);
+  assert.equal(audit().review(), true);
+  advance(5 * minute);
+  await audit().scan(compare);
+  advance(1000);
+  await audit().scan(compare);
+  assert.equal(audit().review(), false);
+});
+
+test('a page that loses contact or races a new sale retries from its own cursor, with bounded escalation', async t => {
+  const { advance, insert, compare, audit, alert } = setup(t);
+  await insert(61);
+  advance(minute);
+  await audit().scan(compare);
+  for (let i = 0; i < 3; i++) {
+    advance(minute);
+    await audit().scan(async () => { await insert(); return false; });
+    assert.equal(JSON.parse(audit().state().progress)?.after, 60);
+    assert.equal(audit().review(), false);
+    assert.deepEqual(alert(), i < 2 ? [] : ['reconciliation']);
+  }
+  advance(minute);
+  await audit().scan(() => null);
+  assert.equal(JSON.parse(audit().state().progress).after, 60);
+  advance(minute);
+  await audit().scan(compare);
+  const done = JSON.parse(audit().state().summary);
+  assert.equal(done.through, 61);
+  assert.equal(done.net, 61 * 80000);
+  assert.equal(done.changed, true);
+  assert.equal(audit().review(), false);
+});
+
 test('late and rejected receipts trigger fixed alerts, retained across failed delivery and service restart', async t => {
   const { book, db, audit, alert, advance } = setup(t);
   book.append([purchase]);
