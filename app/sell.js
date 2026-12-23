@@ -5,6 +5,8 @@ import { icon } from './icons.js';
 import { back, box, button, form, h, heading, itemLines, lineLabel, nameField, notice, priceClass, priceField, reduction, reviewed, roundingRow, row, span, text, title } from './ui.js';
 import { entryButton } from './review.js';
 
+const screenReaderTitle = value => h('h1', { class: 'sr', tabIndex: -1 }, value);
+
 function tile({ name, price, icon: drawing, kind }, onclick) {
   return button([
     span('tile-art', icon(drawing ?? (kind === 'product' ? 'bottle' : 'lotus'), 'drawing'),
@@ -22,7 +24,7 @@ function picker(ctx) {
   const open = recentEntries(state).filter(entry => entry.status !== 'saved');
   return [
     adding && back(() => go('sale'), 'Zpět k prodeji'),
-    adding ? title('Co ještě přidat?') : h('h1', { class: 'sr', tabIndex: -1 }, 'Výběr položek'),
+    adding ? title('Co ještě přidat?') : screenReaderTitle('Výběr položek'),
     !adding && open.length > 0 && entryButton(ctx, open[0]),
     !adding && open.length > 1 && button('Další nedokončené prodeje', () => go('overview')),
     box('pair tiles', tiles),
@@ -35,7 +37,7 @@ function picker(ctx) {
 
 function list({ state, go, save }) {
   return [
-    back(() => go(state.draft.lines.length ? 'pick' : 'sale')), title('Služby a produkty'),
+    back(() => go(state.draft.lines.length ? 'pick' : 'sale')), screenReaderTitle('Služby a produkty'),
     Object.entries(KINDS).map(([kind, label]) => {
       const items = state.items.filter(i => i.kind === kind);
       return items.length > 0 && [heading(label), items.map(item =>

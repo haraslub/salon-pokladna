@@ -148,6 +148,8 @@ test('cash then QR, original prices, one cream back, reversal of remainder and l
 test('category choices, custom amount, additional methods and part of one service', async ({ page, salon }) => {
   const { button, tap, fill, sum, heading } = salon;
   await tap('Další služby a produkty');
+  await expect(page.getByRole('heading', { level: 1, name: 'Služby a produkty' })).toHaveClass('sr');
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Služby', 'Produkty']);
   await tap(/Masáž obličeje/);
   await tap('Přidat další položku');
   await tap('Další služby a produkty');
