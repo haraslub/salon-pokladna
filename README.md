@@ -39,6 +39,8 @@ Open **Účtenky** (receipts). You should see a single sale for 800 Kč. Press C
 
 EET is the Czech system for electronic sales reporting. **Keep using your current register for real sales** until you have checked the [current requirements](https://eet.gov.cz/), registration, certificate, access controls, recovery and the actual phone with the owner. Review the [reporting and correction notes](docs/eet.md), [compliance matrix](docs/compliance.md) and [six-record rehearsal](docs/rehearsal.md) before considering a switch.
 
+An optional [administrator dashboard](docs/dashboard.md) gives a second approved Google account access to receipts, reporting status, exports, backups and phone support. Choose **Ukázat pokladnu** to demonstrate the checkout with sample products. The operator keeps the same sale screen.
+
 The dedicated register uses a separate private signer. New installations require a single Cloudflare administrator with two-factor authentication and account enforcement. See [renewal, optional alerts and offline DIS+ comparison](docs/operations.md) before enabling either release.
 
 ## Host a private trial

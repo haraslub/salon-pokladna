@@ -63,7 +63,7 @@ Read the [administrator checklist](operations.md#before-entering-any-private-dat
 - **Owner.** Check the salon and its unit number in **DIS+ → Evidence tržeb → Správa evidenčních jednotek** (sales reporting → manage reporting units). Record the EIČ identifier with its CZ prefix privately. Avoid creating a duplicate unit. [Official registration instructions](https://eet.gov.cz/cs/zacinam-s-eet/jak-zacit-evidovat)
 - **Together.** Verify the seller’s name, business identification number (IČO), registered address, actual prices, up to four favourites and optional Czech bank account. This release covers one non-VAT payer in the standard regime selling their own services and goods in Czech crowns, with cash and in-person QR transfers. Discuss vouchers, deposits, tips, third-party sales, remote payments and other regimes with the accountant first. [Scope and exceptions](https://eet.gov.cz/cs/koho-se-eet-tyka/kdo-musi-evidovat-trzby)
 - **Owner.** After approval, obtain a dedicated [register certificate](https://podpora.mojedane.gov.cz/cs/seznam-okruhu/elektronicka-evidence-trzeb-2-0/pokladni-certifikaty/jak-vygeneruji-pokladni-certifikat_-2-4771) in PKCS#12 format. Keep [MOJE eet](https://eet.gov.cz/cs/zacinam-s-eet/webova-aplikace-moje-eet) and its own certificate intact. Store the file and password in separate protected locations. Keep both out of chat.
-- **Administrator.** Prepare a phone with a screen lock, automatic time, current Chrome, mobile data and the operator’s Google account. After approval, allow only that exact address. Check the Google Auth Platform audience and test user list if applicable. Set up [Google sign-in through Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/google/). The phone needs no Cloudflare administrator permissions.
+- **Administrator.** Prepare a phone with a screen lock, automatic time, current Chrome, mobile data and the operator’s Google account. Allow only that exact operator address and, if the owner chooses the [optional dashboard](dashboard.md), the separate approved administrator address. Check the Google Auth Platform audience and test user list if applicable. Set up [Google sign-in through Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/google/). The phone needs no Cloudflare administrator permissions.
 
 ## Choose a release
 
@@ -93,6 +93,8 @@ npm run register -- --help
 Stay in `cloudflare/`. Run each step separately. The examples below use `rehearsal`. For the separate live installation, use `live` and its own settings. Press Ctrl+C before confirmation to cancel. Enter sensitive data only at the hidden prompts on your own computer. The tool expects the exact Czech confirmation phrases shown below.
 
 ### 1. Prepare settings and check the certificate
+
+For a new two-account installation, use [prepare-admin](dashboard.md#setup) in place of the preparation command below. Choose one setup path per register.
 
 `npm run register -- rehearsal prepare` works offline. It reuses only the domain and team from `$HOME/.config/eet-salon/trial.json` or asks for them. Enter the sole Google address and unit number twice, the EIČ, seller details for receipts and an optional account. Leaving the account blank enables cash only. The tool generates a new register identifier and preserves existing files.
 
@@ -159,7 +161,7 @@ A previously connected register can reopen offline while its Access session rema
 
 Choose **Pomoc → Sdílet hlášení** to preview the app version, connection status, error codes and up to 20 recent steps from the past hour in this open session. **Vybrat příjemce** opens the share sheet. Check the recipient. **Kopírovat údaje** copies only the preview. The operator decides whether to share it.
 
-The preview excludes amounts, receipts, service names, personal data, tax identifiers and the bank account. Closing the page clears the steps. Avoid screenshots containing sales.
+On a managed register, **Poslat kroky správci** sends the displayed sequence of step names to the dashboard. The latest report is visible for up to seven days. The preview excludes amounts, receipts, service names, personal data, tax identifiers and the bank account. Closing the page clears the steps. Avoid screenshots containing sales.
 
 | Code | Check |
 | --- | --- |
