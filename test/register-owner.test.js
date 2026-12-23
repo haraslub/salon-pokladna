@@ -323,6 +323,50 @@ test('unexpected signer routing, binding or logging prevents activation before a
   assert.equal(writes.length, installed);
 });
 
+test('emergency pause still closes both known Workers when routing and Access need repair', async t => {
+  const { run, saved, writes, server } = control(t);
+  await run('install', 'INSTALOVAT');
+  await run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU');
+  saved.routes = [{ pattern: 'elsewhere.example.invalid/*', script: targets.rehearsal.signer }];
+  const before = writes.length;
+  await assert.rejects(run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU'), SetupError);
+  await assert.rejects(run('replace', 'NOVY TELEFON'), SetupError);
+  await run('pause', 'POZASTAVIT');
+  assert.deepEqual(writes.slice(before), ['fixture', 'signer']);
+  assert.equal(saved.values.SALON_GATE, 'closed');
+  assert.equal(saved.signerValues.SIGNER_GATE, 'unconfigured');
+  saved.providers = [];
+  saved.subdomain.enabled = true;
+  saved.enforcement = false;
+  await run('pause', 'POZASTAVIT');
+  assert.equal(saved.values.PHONE_GENERATION, '1');
+  assert.equal(server.requests.length, 1);
+});
+
+test('pause verifies its fixed destination before and after consent and refuses another owner', async t => {
+  const { owner, run, opts, saved, writes } = control(t);
+  await run('install', 'INSTALOVAT');
+  const before = writes.length;
+  await assert.rejects(operate('pause', make(), { ...opts, ask: answers('POZASTAVIT') }), SetupError);
+  await assert.rejects(run('pause', 'SPUSTIT ZKOUSKU'), SetupError);
+  await assert.rejects(operate('pause', owner, { ...opts, ask: async () => {
+    saved.domains[0].service = targets.live.worker;
+    return 'POZASTAVIT';
+  } }), SetupError);
+  assert.equal(writes.length, before);
+});
+
+test('a different private marker cannot stop the public pause or receive a signer write', async t => {
+  const { owner, run, saved, writes } = control(t);
+  await run('install', 'INSTALOVAT');
+  await run('enable', 'OVERIT FORMAT', 'SPUSTIT ZKOUSKU');
+  const before = writes.length;
+  delete saved.signerValues[marker(owner)];
+  await assert.rejects(run('pause', 'POZASTAVIT'), /podpisové služby/);
+  assert.equal(saved.values.SALON_GATE, 'closed');
+  assert.deepEqual(writes.slice(before), ['fixture']);
+});
+
 test('MFA is rechecked before each activation write while emergency pause remains available', async t => {
   const { run, saved, opts, owner } = control(t);
   await run('install', 'INSTALOVAT');

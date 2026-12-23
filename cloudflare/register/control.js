@@ -1,5 +1,5 @@
 import { management, SetupError } from '../access.js';
-import { hostingAccount, checkLogin } from '../trial.js';
+import { activeZone, hostingAccount, checkLogin } from '../trial.js';
 import { siteSettings } from '../site.js';
 import { registerDeployment } from '../worker-settings.js';
 import { activation, settings, settingNames, targets, validSize } from '../../register/settings.js';
@@ -18,6 +18,7 @@ const cancelled = 'Zastaveno před změnou.';
 // monotonic record of completed phone replacements in the same bulk write.
 // The identity marker remains stable so an older kit can still pause a site.
 const phoneMarker = generation => 'SALON_PHONE_' + generation;
+const closedRegister = { SALON_GATE: 'closed', SIGNER_REF: 'unconfigured' };
 async function verifyBinding(data, account, secrets, pause = false) {
   const names = await secrets(account);
   const expected = [...settingNames, marker(data)];
@@ -59,6 +60,39 @@ export async function permission(ask, phrase) {
   ensure(await ask('Pro potvrzení napište ' + phrase) === phrase, cancelled);
 }
 
+async function closeSigner(data, account, deploy) {
+  try {
+    await verifySigner(data, account, deploy.signerSecrets);
+    await deploy.signerSecrets(account, closedSigner());
+    await verifySigner(data, account, deploy.signerSecrets);
+  } catch {
+    throw new SetupError('Pokladně byl odeslán pokyn k pozastavení. Stav podpisové služby není ověřený. Zkontrolujte oba Workery.');
+  }
+}
+
+// An emergency stop verifies the exact target and the owner's installation
+// marker. It cannot change a phone, enable a service or repair broken Access.
+async function emergencyStop(data, { api, site, deploy, ask, info }) {
+  const target = async () => {
+    const zone = await activeZone(api, site.host.slice(site.host.indexOf('.') + 1));
+    const account = zone.account.id;
+    const domains = await api.list('accounts/' + account + '/workers/domains', 50);
+    const matches = domains.filter(domain => domain.hostname === site.host);
+    ensure(matches.length === 1 && matches[0].zone_id === zone.id &&
+      matches[0].service === targets[data.stage].worker, mismatch);
+    await verifyBinding(data, account, deploy.secrets, true);
+    return account;
+  };
+  const account = await target();
+  info('Odesílání se pozastaví. Existující účtenky zůstanou v evidenci.');
+  await permission(ask, 'POZASTAVIT');
+  ensure(await target() === account, mismatch);
+  await deploy.secrets(account, closedRegister);
+  await verifyBinding(data, account, deploy.secrets, true);
+  await closeSigner(data, account, deploy);
+  info('Ověřte na telefonu pozastavení. Před opětovným zapnutím spusťte kontrolu status.');
+}
+
 export async function operate(action, data, { token, ask, info, save, request = fetch,
   deploy = registerDeployment(data.stage, token), getCertificate = fromOwner, now = Date.now,
   preferences = async () => ({}) }) {
@@ -71,9 +105,10 @@ export async function operate(action, data, { token, ask, info, save, request = 
     info(unfinished);
   }
   const site = siteSettings(data.site);
+  const api = management(token, request);
+  if (action === 'pause') return emergencyStop(data, { api, site, deploy, ask, info });
   const release = releasePlan(data);
   const inspect = hostingAccount(site, data.operator, token, request, release);
-  const api = management(token, request);
   if (['enable', 'install'].includes(action)) {
     ensure(/^[a-f0-9]{64}$/.test(data.custody) && data.custody !== data.recovery,
       'Chybí nezávislý klíč podpisové služby. Původní zálohu zachovejte.');
@@ -91,14 +126,13 @@ export async function operate(action, data, { token, ask, info, save, request = 
   }
   ensure(destination.connected, mismatch);
   const { account, bindings } = destination;
-  const pauseOnly = action === 'pause';
-  await verifyBinding(data, account, deploy.secrets, pauseOnly);
+  await verifyBinding(data, account, deploy.secrets);
   async function recheck() {
     // Recheck identity, scope, audience and settings after interactive prompts.
     const current = await inspect();
     ensure(current.connected && current.account === account &&
       current.bindings.ACCESS_AUD === bindings.ACCESS_AUD, mismatch);
-    await verifyBinding(data, account, deploy.secrets, pauseOnly);
+    await verifyBinding(data, account, deploy.secrets);
   }
   async function change(values, expected = data) {
     await recheck();
@@ -110,17 +144,10 @@ export async function operate(action, data, { token, ask, info, save, request = 
       ensure(validPeriod(stage, now()), cancelled);
     }
     await deploy.secrets(account, values);
-    await verifyBinding(expected, account, deploy.secrets, pauseOnly);
-    if (action !== 'enable') {
-      // Close the public side first. A failed second write must be reported.
-      await verifySigner(data, account, deploy.signerSecrets);
-      await deploy.signerSecrets(account, closedSigner());
-      await verifySigner(data, account, deploy.signerSecrets);
-    }
+    await verifyBinding(expected, account, deploy.secrets);
+    if (action === 'replace') await closeSigner(data, account, deploy);
   }
-  if (action === 'pause' || action === 'replace') {
-    return pauseRegister(action, data, { ask, info, save, change });
-  }
+  if (action === 'replace') return replacePhone(data, { ask, info, save, change });
   await checkLogin(site, request);
   await release.guard(api, account, true);
   await verifySigner(data, account, deploy.signerSecrets);
@@ -142,27 +169,20 @@ export async function operate(action, data, { token, ask, info, save, request = 
   info('Ověřte stav v telefonu po novém otevření. Potvrzení tržby zkontrolujte i v DIS+.');
 }
 
-async function pauseRegister(action, data, { ask, info, save, change }) {
+async function replacePhone(data, { ask, info, save, change }) {
   const { stage } = data;
   info('Odesílání se pozastaví. Existující účtenky zůstanou v evidenci.');
-  const pause = { SALON_GATE: 'closed', SIGNER_REF: 'unconfigured' };
-  if (action === 'replace') {
-    info('Nejdřív dořešte neodeslané prodeje. Odpojte ztracený telefon v účtech Google i Access.');
-    await permission(ask, 'NOVY TELEFON');
-    // Remember the intent first. If the reply is lost on either side of
-    // the remote write, repeating the command uses the same generation.
-    const { replacing, ...original } = data;
-    const next = { ...original, generation: data.generation + 1 };
-    validateKit(next, stage);
-    if (!replacing) await save({ ...original, replacing: true });
-    pause.PHONE_GENERATION = String(next.generation);
-    pause[phoneMarker(next.generation)] = 'replaced';
-    await change(pause, next);
-    await save(next);
-  } else {
-    await permission(ask, 'POZASTAVIT');
-    await change(pause);
-  }
+  info('Nejdřív dořešte neodeslané prodeje. Odpojte ztracený telefon v účtech Google i Access.');
+  await permission(ask, 'NOVY TELEFON');
+  // Remember the intent first. If the reply is lost on either side of
+  // the remote write, repeating the command uses the same generation.
+  const { replacing, ...original } = data;
+  const next = { ...original, generation: data.generation + 1 };
+  validateKit(next, stage);
+  if (!replacing) await save({ ...original, replacing: true });
+  await change({ ...closedRegister, PHONE_GENERATION: String(next.generation),
+    [phoneMarker(next.generation)]: 'replaced' }, next);
+  await save(next);
   info('Ověřte na telefonu pozastavení. Obnovte chráněnou kopii nastavení.');
 }
 

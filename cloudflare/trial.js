@@ -27,6 +27,15 @@ export function trialAccount(site, operator, token, request = fetch) {
   return hostingAccount(site, operator, token, request, null);
 }
 
+// Never select whichever account is the default in a CLI profile.
+export async function activeZone(api, zoneName) {
+  const zones = await api.list('zones?name=' + zoneName, 50);
+  const zone = zones[0];
+  ensure(zones.length === 1 && zone.name === zoneName && zone.status === 'active' &&
+    identifier(zone.id) && identifier(zone.account?.id), 'Check your active parent zone and token permissions.');
+  return zone;
+}
+
 // Shared owner-side preflight. The private register supplies a separate
 // fixed Worker and installation callback. The trial stays fixture-only.
 export function hostingAccount(site, operator, token, request, release) {
@@ -42,12 +51,7 @@ export function hostingAccount(site, operator, token, request, release) {
   const readList = path => api.list(path, 50);
 
   return async function inspect() {
-    // Resolve the account only through the owner's active zone. Never use
-    // whichever account happens to be the default in a CLI profile.
-    const zones = await readList('zones?name=' + zoneName);
-    const zone = zones[0];
-    ensure(zones.length === 1 && zone.name === zoneName && zone.status === 'active' &&
-      identifier(zone.id) && identifier(zone.account?.id), 'Check your active parent zone and token permissions.');
+    const zone = await activeZone(api, zoneName);
     const account = zone.account.id;
     const access = cloudflare(account, token, request);
     const options = { expectedTeam: site.team };
