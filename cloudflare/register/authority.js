@@ -11,8 +11,27 @@ const operations = {
   renew: ['POST', 201], status: ['GET', 200], 'claim-download': ['POST', 200], 'ack-download': ['POST', 204]
 };
 
+export class AuthorityDelay extends Error {
+  constructor(seconds) {
+    super('Wait before contacting the certificate authority again');
+    this.seconds = seconds;
+  }
+}
+
+function retryAfter(response, now) {
+  const value = response.headers.get('retry-after');
+  if (value === null) return 0;
+  if (/^\d+$/.test(value)) return Number(value);
+  const at = Date.parse(value);
+  if (!Number.isFinite(at) || new Date(at).toUTCString() !== value) return NaN;
+  return Math.max(0, Math.ceil((at - now) / 1000));
+}
+
 async function readJson(response, max) {
-  required(response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json');
+  if (response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    await response.body?.cancel();
+    throw new Error('Invalid certificate response');
+  }
   const chunks = [];
   let size = 0;
   for await (const chunk of response.body) {
@@ -39,6 +58,8 @@ export async function authorityCall(pair, operation, id, now = Date.now(), reque
     headers: { authorization: 'Bearer ' + proof, accept: 'application/json', 'cache-control': 'no-store' } });
   if (response.status !== expected || response.redirected) {
     await response.body?.cancel();
+    const seconds = retryAfter(response, now);
+    if ([429, 503].includes(response.status) && seconds > 0) throw new AuthorityDelay(seconds);
     throw new Error('Unconfirmed certificate operation');
   }
   if (expected === 204) return;
@@ -49,11 +70,9 @@ export async function authorityCall(pair, operation, id, now = Date.now(), reque
   required(body.reqId === id && ['INPROCESS', 'ISSUED', 'DELIVERING', 'REJECTED', 'FINISHED'].includes(body.state));
   const status = { state: body.state };
   if (body.state === 'INPROCESS') {
-    const header = response.headers.get('retry-after');
-    required(header === null || /^\d{1,8}$/.test(header));
     required(Number.isSafeInteger(body.pollAfterSeconds) && body.pollAfterSeconds > 0);
-    status.seconds = Math.max(body.pollAfterSeconds, Number(header));
-    required(status.seconds <= 86400);
+    status.seconds = Math.max(body.pollAfterSeconds, retryAfter(response, now));
+    required(Number.isSafeInteger(status.seconds) && status.seconds <= 86400);
   }
   return status;
 }

@@ -4,7 +4,8 @@ import { X509Certificate } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { required } from '../../reporting/soap.js';
 import { validPeriod } from '../../register/period.js';
-import { authorityCall } from './authority.js';
+import { Revoked } from '../../register/lists.js';
+import { authorityCall, AuthorityDelay } from './authority.js';
 import { unwrap } from './unwrap.js';
 
 export const day = 86400000;
@@ -20,7 +21,8 @@ export function idle(pair) {
 }
 
 export function renewalNotice(state, now, automatic) {
-  if (state.phase === 'uncertain' || state.phase === 'review' || state.failures ||
+  if (state.phase === 'uncertain' || state.phase === 'review' ||
+    (automatic ? state.failures : state.phase !== 'idle') ||
     (state.phase !== 'idle' && now - state.started > day)) return 'renewal';
   if (expiry(state.pair) - now <= (automatic ? 14 : 30) * day) return 'expiry';
   return null;
@@ -32,13 +34,20 @@ export async function renew(state, { stage, automatic, now, save, validate, call
   if (stage !== 'live' || !automatic || !validPeriod(stage, now()) || now() < state.due ||
     ['review', 'uncertain'].includes(state.phase)) return;
   const { phase, pair, id } = state;
+  const authorizer = state.previous ?? pair;
   const review = () => save({ ...state, phase: 'review' });
-  const retry = () => save({ ...state, failures: state.failures + 1,
-    due: now() + Math.min(360, 2 ** Math.min(9, state.failures)) * minute });
+  const backoff = Math.min(360, 2 ** Math.min(9, state.failures)) * minute;
+  const retry = (error, next = phase) => {
+    if (error instanceof Revoked) return review();
+    const requested = error instanceof AuthorityDelay ? error.seconds * 1000 : 0;
+    const due = now() + Math.max(backoff, requested);
+    if (!Number.isSafeInteger(due) || due >= expiry(authorizer)) return review();
+    return save({ ...state, phase: next, failures: state.failures + 1, due });
+  };
   const step = (phase, delay = 1000) => save({ ...state, phase, due: now() + delay, failures: 0 });
   if (now() >= expiry(pair)) return review();
   if (phase === 'idle') {
-    try { await validate(pair); } catch { return retry(); }
+    try { await validate(pair); } catch (error) { return retry(error); }
     const intent = { ...state, phase: 'uncertain', started: now() };
     await save(intent);
     // Even a process death between this call and the next durable write
@@ -48,16 +57,15 @@ export async function renew(state, { stage, automatic, now, save, validate, call
     return save({ ...intent, phase: 'poll', id: result.id, due: now() + 2000, failures: 0 });
   }
   required(id);
-  const authorizer = state.previous ?? pair;
   if (now() >= expiry(authorizer)) return review();
-  try { await validate(authorizer); } catch { return retry(); }
+  try { await validate(authorizer); } catch (error) { return retry(error); }
   if (phase === 'poll' || phase === 'verify') {
     let reply;
-    try { reply = await call(authorizer, 'status', id, now()); } catch { return retry(); }
+    try { reply = await call(authorizer, 'status', id, now()); } catch (error) { return retry(error); }
     if (reply.state === 'REJECTED') return review();
     if (phase === 'verify') {
       if (reply.state === 'FINISHED') return save(idle(pair));
-      if (reply.state === 'DELIVERING') return step('ack', minute);
+      if (reply.state === 'DELIVERING') return save({ ...state, phase: 'ack', due: now() + minute });
       return review();
     }
     if (reply.state === 'INPROCESS') return step('poll', reply.seconds * 1000);
@@ -66,7 +74,7 @@ export async function renew(state, { stage, automatic, now, save, validate, call
   }
   if (phase === 'claim') {
     let reply;
-    try { reply = await call(pair, 'claim-download', id, now()); } catch { return retry(); }
+    try { reply = await call(pair, 'claim-download', id, now()); } catch (error) { return retry(error); }
     let next;
     try {
       next = unwrap(reply);
@@ -81,8 +89,14 @@ export async function renew(state, { stage, automatic, now, save, validate, call
   required(phase === 'ack' && state.previous);
   // Acknowledge only from a new invocation that has successfully read
   // the persisted replacement, never from the download's response.
-  try { await validate(pair); } catch { return retry(); }
-  await save({ ...state, phase: 'verify', due: now() + minute });
-  try { await call(authorizer, 'ack-download', id, now()); } catch { return; }
+  try { await validate(pair); } catch (error) { return retry(error); }
+  // Persist the next status check before the POST. A successful status
+  // poll alone must not reset the backoff for a failing acknowledgement.
+  await save({ ...state, phase: 'verify', failures: state.failures + 1, due: now() + backoff });
+  try { await call(authorizer, 'ack-download', id, now()); }
+  catch (error) {
+    if (error instanceof AuthorityDelay) return retry(error, 'verify');
+    return;
+  }
   return save(idle(pair));
 }
