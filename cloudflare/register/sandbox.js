@@ -129,6 +129,13 @@ export async function sandbox({ stage = 'live', change = {}, at = simulated[stag
         web.replace(sync, 'throw new Error("Simulated sync failure");') : web);
       await mf.setOptions(convertV4MiniflareOptions(options));
     },
+    futureRenewal: async enabled => {
+      const decode = 'return { seed, state: renewalCheckpoint(state) };';
+      if (source.split(decode).length !== 2) throw new Error('Review renewal fault injection');
+      options.workers[1].modules[0].contents = script(enabled ?
+        source.replace(decode, 'return { seed, state: renewalCheckpoint({ ...state, format: 2 }) };') : source);
+      await mf.setOptions(convertV4MiniflareOptions(options));
+    },
     change: async (next, privateNext) => {
       Object.assign(env, next);
       if (privateNext) Object.assign(privateEnv, privateNext);

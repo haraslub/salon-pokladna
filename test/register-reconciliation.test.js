@@ -504,6 +504,7 @@ test('a newer scan format stays intact for review and cannot clear an earlier pr
   db.sql('UPDATE reconciliation SET progress=?,problem=1', future);
   let calls = 0;
   for (let i = 0; i < 2; i++) {
+    if (i === 1) db.sql('UPDATE issued SET last=1');
     advance(5 * minute);
     await audit().scan(() => { calls++; return true; });
     assert.equal(audit().state().progress, future);
@@ -528,4 +529,20 @@ test('an invalid cursor cannot skip receipts or publish totals', async t => {
   await audit().scan(compare);
   assert.equal(JSON.parse(audit().state().progress).after, 60);
   assert.equal(audit().review(), true);
+});
+
+test('a saved cursor cannot finish a whole page without consulting the signer', async t => {
+  const { db, advance, insert, audit, compare } = setup(t);
+  await insert(60);
+  const completed = { format: 1, through: 60, after: 60, net: 4800000, accepted: 60, confirmed: 4800000,
+    version: audit().revision(), retries: 0 };
+  db.sql('UPDATE reconciliation SET progress=?,problem=1', JSON.stringify(completed));
+  advance(minute);
+  await audit().scan(compare);
+  assert.equal(audit().review(), true);
+  assert.equal(audit().state().summary, null);
+  advance(5 * minute);
+  await audit().scan(compare);
+  assert.equal(audit().review(), false);
+  assert.equal(JSON.parse(audit().state().summary).accepted, 60);
 });

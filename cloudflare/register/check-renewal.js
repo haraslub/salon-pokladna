@@ -163,8 +163,11 @@ try {
   assert.equal(messages.length, 3);
   // Exercise the private RPC itself. Even if a register retry overlaps
   // another request, only one authority call may be in flight per receipt.
-  const ns = await test.mf.getDurableObjectNamespace('KEYSTORE', targets.live.signer);
-  const office = ns.get(ns.idFromName('signer'));
+  const signer = async () => {
+    const namespace = await test.mf.getDurableObjectNamespace('KEYSTORE', targets.live.signer);
+    return namespace.get(namespace.idFromName('signer'));
+  };
+  const office = await signer();
   const saleAt = now();
   const fourth = { register, sequence: 4, kind: 'sale', parent: null, cents: 80000, at: saleAt };
   const attempt = first => office.submit(env.SIGNER_REF, fourth, { sent: saleAt, id: randomUUID(), first, check: false });
@@ -181,6 +184,32 @@ try {
   assert.equal(answer.status, 'accepted');
   assert.equal((await attempt(false)).pok, answer.pok);
   assert.equal(service.requests.length, total + 1);
+  // Simulate reopening with a release unable to interpret the saved
+  // renewal. Alerts and history must remain available without signing.
+  // Read primitive values while this runtime's RPC handles are valid.
+  const history = snapshot => Array.from(snapshot.history, row => [row.at, row.phase, row.expires]);
+  const before = history(await office.monitor(env.SIGNER_REF));
+  assert.ok(before.length);
+  await test.futureRenewal(true);
+  const blocked = await signer();
+  const status = await blocked.readiness(env.SIGNER_REF);
+  assert.equal(status.renewal, 'review');
+  assert.equal(status.review, true);
+  assert.equal(status.expires, 0);
+  await until(() => messages.some(text => text.includes('Certificate renewal needs review')));
+  const diagnostic = await blocked.monitor(env.SIGNER_REF);
+  assert.equal(diagnostic.usable, false);
+  assert.equal(diagnostic.next, null);
+  assert.equal(diagnostic.renewal, 'review');
+  assert.deepEqual(history(diagnostic), before);
+  const codes = Array.from(diagnostic.deliveries, row => row.code);
+  assert.ok(codes.includes('renewal'));
+  assert.ok(!codes.includes('certificate'));
+  assert.equal(operations.length, 4);
+  assert.equal(service.requests.length, total + 1);
+  await test.futureRenewal(false);
+  const restored = await signer();
+  assert.equal((await restored.readiness(env.SIGNER_REF)).condition, 'ready');
   console.log('Isolated signer · unattended renewal, durable switch, restart, delivery and original confirmation passed.');
 } finally {
   await test.close();

@@ -142,9 +142,6 @@ export class Reconciliation {
     const task = this.state();
     if (task.due > this.now()) return;
     try {
-      this.book.checkJournal();
-      const high = this.book.count();
-      const version = this.revision();
       const checkpoint = task.progress === null ? null : JSON.parse(task.progress);
       // Format identifies the saved cursor. Version tracks journal changes.
       // Preserve newer formats for a compatible release. An untagged cursor
@@ -154,11 +151,15 @@ export class Reconciliation {
         this.alert('reconciliation');
         return;
       }
+      this.book.checkJournal();
+      const high = this.book.count();
+      const version = this.revision();
       if (task.progress !== null) {
         ensure(checkpoint && ['through', 'after', 'net', 'accepted', 'confirmed', 'version', 'retries']
           .every(key => Number.isSafeInteger(checkpoint[key])));
         ensure(checkpoint.after >= 0 && checkpoint.after % pageSize === 0 &&
-          checkpoint.after <= checkpoint.through && checkpoint.through <= high &&
+          (checkpoint.after < checkpoint.through || (checkpoint.after === 0 && checkpoint.through === 0)) &&
+          checkpoint.through <= high &&
           checkpoint.accepted >= 0 && checkpoint.accepted <= checkpoint.after &&
           checkpoint.version >= 0 && checkpoint.version <= version &&
           checkpoint.retries >= 0 && checkpoint.retries <= 3);
