@@ -6,7 +6,7 @@ import { SignJWT } from 'jose';
 import { required } from '../../reporting/soap.js';
 
 const origin = 'https://ca.caeet.gov.cz/api/request/';
-const identifier = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+export const identifier = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const operations = {
   renew: ['POST', 201], status: ['GET', 200], 'claim-download': ['POST', 200], 'ack-download': ['POST', 204]
 };

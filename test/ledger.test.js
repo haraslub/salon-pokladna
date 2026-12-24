@@ -278,3 +278,26 @@ test('private operator status distinguishes attention, deadline and queue withou
   }
   assert.equal(c.requests.length, 3);
 });
+
+test('interruption backoff survives reopening, resets on a response and shortens near the deadline', t => {
+  const c = setup(t, () => ok, true);
+  c.ledger.append(sale);
+  const claim = () => c.ledger.claim(sale.register, 1);
+  const next = () => { c.now = c.ledger.next().due; c.open(); return claim(); };
+  claim();
+  next();
+  const job = next();
+  assert.equal(c.ledger.next().due - c.now, 120000);
+  c.ledger.finish(job, { status: 'retry' });
+  next();
+  assert.equal(c.ledger.next().due - c.now, 30000);
+  next();
+  assert.equal(c.ledger.next().due - c.now, 60000);
+  c.now = sale.at + deadlineMs - 60000;
+  claim();
+  assert.equal(c.ledger.next().due - c.now, 30000);
+  c.now += 60000;
+  assert.equal(c.ledger.state(sale.register, 1).overdue, true);
+  c.ledger.finish(claim(), ok);
+  assert.equal(c.ledger.next(), undefined);
+});

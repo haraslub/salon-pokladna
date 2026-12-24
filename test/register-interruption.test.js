@@ -71,3 +71,37 @@ for (const stage of ['before-send', 'after-send', 'after-acceptance', 'mid-corre
     assert.equal(sum.net, stage === 'mid-correction' ? 75000 : 80000);
   });
 }
+
+const reportScript = fileURLToPath(new URL('../scripts/register-test/report-crash.js', import.meta.url));
+for (const point of ['journal', 'lease', 'intent', 'receiver', 'confirmation', 'complete']) {
+  test('QR report survives a process exit after ' + point + ' without confirming a transfer', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'salon-report-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const at = Date.parse('2026-12-24T11:00:00Z');
+    const entry = { ...entries[0], method: 'qr', createdAt: at, savedAt: at };
+    const fixture = { dir, now: at, entry, key: randomBytes(32).toString('hex'),
+      signerKey: randomBytes(32).toString('hex'), pok: '00000000-0000-4000-8000-000000000001-01' };
+    const run = cut => spawnSync(process.execPath, [reportScript], { timeout: 15000, encoding: 'utf8',
+      input: JSON.stringify({ ...fixture, point: cut }) });
+    const first = run(point);
+    assert.equal(first.status, 86, first.error?.message ?? first.stderr);
+    const restart = run(null);
+    assert.equal(restart.status, 0, restart.error?.message ?? restart.stderr);
+    const result = JSON.parse(restart.stdout);
+    assert.deepEqual(result.entries, [entry]);
+    assert.deepEqual(result.paymentChecks, []);
+    assert.equal(result.net, 80000);
+    assert.equal(result.status.status, 'accepted');
+    assert.equal(result.status.pok, fixture.pok);
+    assert.equal(result.confirmations, 1);
+    assert.deepEqual(result.attempts, ['journal', 'complete'].includes(point) ?
+      ['accepted'] : ['interrupted', 'accepted']);
+    const { calls } = result;
+    assert.equal(calls.length, point === 'receiver' ? 2 : 1);
+    if (point === 'receiver') {
+      assert.equal(calls[0].sale, calls[1].sale);
+      assert.notEqual(calls[0].message, calls[1].message);
+      assert.deepEqual(calls.map(call => call.initial), [1, 0]);
+    }
+  });
+}

@@ -4,7 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { authorityCall } from '../cloudflare/register/authority.js';
 import { custody } from '../cloudflare/register/custody.js';
-import { day, expiry, idle, renew, renewalNotice } from '../cloudflare/register/renewal.js';
+import { day, expiry, idle, renew, renewalNotice, InvalidRenewalCheckpoint } from '../cloudflare/register/renewal.js';
+import { vault } from '../register/vault.js';
 import { unwrap } from '../cloudflare/register/unwrap.js';
 import { registerChannel } from '../register/channel.js';
 import { authorities } from '../register/pins.js';
@@ -36,7 +37,8 @@ function setup(t, phase = 'idle') {
   const calls = [];
   let time = at;
   const state = () => open().read().state;
-  if (phase !== 'idle') store.save({ ...state(), id, started: time, phase });
+  if (phase !== 'idle') store.save({ ...state(), id, started: time, phase,
+    ...(['ack', 'verify'].includes(phase) ? { previous: pair, pair: replacement } : {}) });
   const step = (reply, options = {}) => renew(state(), {
     stage: 'live', automatic: true, now: () => time, save: next => open().save(next),
     validate: candidate => registerChannel(owner, { ...material(data), ...candidate }, () => time).ready(),
@@ -103,8 +105,7 @@ test('a valid status delay survives a malformed header or a requested wait of mo
 
 test('known renewal requests respect the longer of server delay and local backoff across restart', async t => {
   for (const phase of ['poll', 'claim', 'ack', 'verify']) {
-    const { state, step, store, advance } = setup(t, phase);
-    if (['ack', 'verify'].includes(phase)) store.save({ ...state(), previous: pair, pair: replacement });
+    const { state, step, advance } = setup(t, phase);
     const requests = [];
     const status = ['claim', 'verify'].includes(phase) ? 503 : 429;
     const delay = status === 429 ? '3600' : new Date(at + 3600000).toUTCString();
@@ -348,5 +349,45 @@ test('the private signer only accepts the same register and receipt payload on r
   }
   for (const change of [{ check: true }, { sent: at + 300001 }, { body: 'sample' }, { id: 'wrong' }]) {
     assert.throws(() => open().claim(sale, { ...attempt, ...change }, at));
+  }
+});
+
+function savedRenewal({ sql, key }) {
+  const box = vault({ recoveryKey: Buffer.from(key, 'hex'), scope: 'signer/' + owner.scope });
+  const raw = () => sql('SELECT sealed FROM custody')[0].sealed;
+  const read = () => box.read('renewal', raw());
+  const write = state => sql('UPDATE custody SET sealed=?', box.seal('renewal', { ...read(), state }));
+  return { raw, read, write };
+}
+
+test('legacy renewal resumes the known request and upgrades only on a committed transition', async t => {
+  const fixture = setup(t, 'poll');
+  const { read, write, raw } = savedRenewal(fixture);
+  const old = read().state;
+  delete old.format;
+  write(old);
+  const before = raw();
+  assert.equal(fixture.state().format, 1);
+  assert.equal(raw(), before);
+  await fixture.step({ state: 'ISSUED' });
+  assert.deepEqual(fixture.calls, ['status']);
+  assert.equal(read().state.format, 1);
+  assert.equal(read().state.phase, 'claim');
+  assert.equal(read().state.id, id);
+});
+
+test('unknown or incomplete renewal checkpoints block activation and external work without erasing evidence', async t => {
+  const fixture = setup(t, 'poll');
+  const { read, write, raw } = savedRenewal(fixture);
+  const current = read().state;
+  for (const change of [{ format: 2 }, { phase: 'future' }, { id: undefined }, { phase: 'ack' },
+    { phase: 'idle' }, { due: null }, { failures: -1 }]) {
+    write({ ...current, ...change });
+    const before = raw();
+    assert.throws(fixture.state, InvalidRenewalCheckpoint);
+    assert.throws(() => fixture.open().initialize(pair), InvalidRenewalCheckpoint);
+    assert.throws(() => fixture.step({ id }), InvalidRenewalCheckpoint);
+    assert.equal(raw(), before);
+    assert.deepEqual(fixture.calls, []);
   }
 });

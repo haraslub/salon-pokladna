@@ -7,6 +7,7 @@ import { validPeriod } from './period.js';
 import { registerAlerts } from './alerts.js';
 
 const minute = 60000;
+const pageSize = 60;
 const interval = 12 * 60 * minute;
 const followUp = 5 * minute;
 const ensure = ok => { if (!ok) throw new Conflict(); };
@@ -21,7 +22,6 @@ export class Reconciliation {
     this.sql("CREATE INDEX IF NOT EXISTS review_reports ON sale(sequence) WHERE status='review'");
     this.sql('CREATE TABLE IF NOT EXISTS reconciliation (id INTEGER PRIMARY KEY CHECK(id=1), due INTEGER NOT NULL, progress TEXT, summary TEXT, problem INTEGER NOT NULL)');
     this.sql('INSERT OR IGNORE INTO reconciliation VALUES(1,?,NULL,NULL,0)', this.now() + 15000);
-    this.sql('CREATE TABLE IF NOT EXISTS pending_alert (code TEXT PRIMARY KEY, due INTEGER NOT NULL)');
     // Persist the signal with the decision, including alarm-driven retries.
     this.sql(`CREATE TRIGGER IF NOT EXISTS needs_attention AFTER UPDATE ON sale
       WHEN NEW.status='rejected' OR (NEW.status='accepted' AND NEW.warnings!='[]')
@@ -83,8 +83,8 @@ export class Reconciliation {
   page(progress) {
     const { register, stage } = this.book.config;
     const { after, through } = progress;
-    const rows = this.sql('SELECT * FROM receipt WHERE id>? AND id<=? ORDER BY id LIMIT 60', after, through);
-    ensure(rows.length === Math.min(60, through - after));
+    const rows = this.sql('SELECT * FROM receipt WHERE id>? AND id<=? ORDER BY id LIMIT ?', after, through, pageSize);
+    ensure(rows.length === Math.min(pageSize, through - after));
     const confirmations = [];
     for (const row of rows) {
       ensure(row.id === ++progress.after);
@@ -142,16 +142,33 @@ export class Reconciliation {
     const task = this.state();
     if (task.due > this.now()) return;
     try {
+      const checkpoint = task.progress === null ? null : JSON.parse(task.progress);
+      // Format identifies the saved cursor. Version tracks journal changes.
+      // Preserve newer formats for a compatible release. An untagged cursor
+      // has the same fields and gains its tag at the next successful write.
+      if (checkpoint?.format !== undefined && checkpoint.format !== 1) {
+        this.sql('UPDATE reconciliation SET due=?,problem=1 WHERE id=1', this.now() + followUp);
+        this.alert('reconciliation');
+        return;
+      }
       this.book.checkJournal();
       const high = this.book.count();
       const version = this.revision();
-      const checkpoint = task.progress && JSON.parse(task.progress);
+      if (task.progress !== null) {
+        ensure(checkpoint && ['through', 'after', 'net', 'accepted', 'confirmed', 'version', 'retries']
+          .every(key => Number.isSafeInteger(checkpoint[key])));
+        ensure(checkpoint.after >= 0 && checkpoint.after % pageSize === 0 &&
+          (checkpoint.after < checkpoint.through || (checkpoint.after === 0 && checkpoint.through === 0)) &&
+          checkpoint.through <= high &&
+          checkpoint.accepted >= 0 && checkpoint.accepted <= checkpoint.after &&
+          checkpoint.version >= 0 && checkpoint.version <= version &&
+          checkpoint.retries >= 0 && checkpoint.retries <= 3);
+      }
       // The scan's version determines when a full recheck is needed.
       // Only a change to this page during the RPC can invalidate its answer.
-      const before = checkpoint?.after ? checkpoint :
-        { through: high, after: 0, net: 0, accepted: 0, confirmed: 0, version };
+      const before = checkpoint?.after ? { ...checkpoint, format: 1 } :
+        { format: 1, through: high, after: 0, net: 0, accepted: 0, confirmed: 0, version };
       const progress = { ...before, retries: 0 };
-      ensure(progress.through <= high);
       const rows = this.page(progress);
       let matched;
       try { matched = await compare(rows, high); } catch { /* retry below */ }

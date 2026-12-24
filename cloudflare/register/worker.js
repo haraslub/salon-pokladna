@@ -190,10 +190,7 @@ export class SalonRegister extends DurableObject {
       }
       const bookFields = ['register', 'count', 'revision', 'catalogue', 'paymentChecks'];
       if (path === '/api/book' && (exact(input, bookFields) || exact(input, [...bookFields, 'offset']))) {
-        const saved = this.store.saveBook(input);
-        this.office?.bookSaved();
-        this.office?.put('sync', Date.now());
-        return ok(saved);
+        return ok(this.office ? this.office.saveBook(input) : this.store.saveBook(input));
       }
       if (path === '/api/backup-failed' && exact(input, ['register'])) {
         if (!this.store.open()) return ok({ recorded: false });
@@ -255,6 +252,9 @@ export class SalonRegister extends DurableObject {
     try {
       const job = this.store.ledger.next();
       if (job && job.due <= Date.now()) {
+        // An interrupted transmission may repeatedly end this invocation.
+        // Give a queued alert a chance to leave before reclaiming its lease.
+        if (job.active) await this.audit.forward(code => FISCAL.notify(reference, code));
         condition = await this.condition();
         if (condition === 'ready') await this.store.ledger.drain(3);
       }

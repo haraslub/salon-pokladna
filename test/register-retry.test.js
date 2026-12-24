@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { change, samples } from '../app/model.js';
+import { checksum } from '../register/evidence.js';
 import { failedWrites } from '../register/retry.js';
 
 const when = Date.parse('2027-01-03T11:00:00Z');
@@ -75,4 +76,26 @@ test('the open retry is usable if the second store fills up, and a leftover mark
   local.removeItem = () => { throw new Error('Unavailable'); };
   start().clear(marker);
   assert.equal(await start().restore(request.next), undefined);
+});
+
+test('older retry markers stay recoverable and an unknown format stays untouched', async () => {
+  const { start, data } = fixture();
+  const state = open('qr');
+  const next = change(state, confirm, when);
+  const retry = start();
+  const { detail } = JSON.parse(await retry.keep(state, { action: confirm, next }));
+  assert.equal(detail.format, 1);
+  delete detail.format;
+  const legacy = JSON.stringify({ detail, check: await checksum(detail, next.entries) });
+  data.set(retry.key, legacy);
+  const restored = await retry.restore(state);
+  assert.deepEqual(restored.next, next);
+  assert.equal(await retry.keep(state, restored), legacy);
+  assert.equal(data.get(retry.key), legacy);
+  const future = { ...detail, format: 2 };
+  const marker = JSON.stringify({ detail: future, check: await checksum(future, next.entries) });
+  data.set(retry.key, marker);
+  await assert.rejects(retry.restore(state), /Review required/);
+  await assert.rejects(retry.restore(next), /Review required/);
+  assert.equal(data.get(retry.key), marker);
 });

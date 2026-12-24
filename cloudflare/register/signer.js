@@ -8,7 +8,7 @@ import { Revoked } from '../../register/lists.js';
 import { notifications, registerAlerts } from '../../register/alerts.js';
 import { custody, EvidenceConflict } from './custody.js';
 import { alarmScheduler } from './alarms.js';
-import { canRenew, day, expiry, renew, renewalNotice } from './renewal.js';
+import { canRenew, day, expiry, renew, renewalNotice, InvalidRenewalCheckpoint } from './renewal.js';
 
 const stage = SALON_RELEASE;
 const identity = pair => createHash('sha256').update(pair.cert).digest('hex');
@@ -91,7 +91,19 @@ export class SigningOffice extends DurableObject {
   monitor(ref) {
     this.#allow(ref);
     if (!this.store.active()) return null;
-    const { state } = this.store.read();
+    const diagnostics = {
+      automatic: this.owner.automatic,
+      history: this.sql('SELECT at,phase,expires FROM renewal_log ORDER BY id DESC'),
+      deliveries: this.env.ALERT_URL === 'off' ? [] : this.sql('SELECT code,due,failures,quiet FROM notification')
+    };
+    let state;
+    try { state = this.store.read().state; }
+    catch (error) {
+      if (!(error instanceof InvalidRenewalCheckpoint)) throw error;
+      // Preserve read-only diagnostics without interpreting unknown key state.
+      return { ...diagnostics, ...unavailable(), renewal: 'review', review: true, usable: false,
+        alerts: this.alerts.status(), checked: null, phase: 'review', next: null, failures: null, certificateExpiry: null };
+    }
     const last = this.sql('SELECT * FROM readiness WHERE certificate=?', identity(state.pair))[0];
     let channel;
     try { channel = this.#current(); } catch { /* Expired material must not hide the history. */ }
@@ -101,11 +113,9 @@ export class SigningOffice extends DurableObject {
     const status = channel ? this.#status(channel) :
       { expires: 0, renewal: 'review', alerts: this.alerts.status(), review: this.store.review() };
     return { ...status, condition, checked: last?.checked ?? null, usable: condition === 'ready',
-      automatic: this.owner.automatic, phase: state.phase,
+      ...diagnostics, phase: state.phase,
       next: canRenew(state, this.owner.automatic) ? Math.max(this.#renewAfter, state.due) : null,
-      failures: state.failures, certificateExpiry: expiry(state.pair),
-      history: this.sql('SELECT at,phase,expires FROM renewal_log ORDER BY id DESC'),
-      deliveries: this.env.ALERT_URL === 'off' ? [] : this.sql('SELECT code,due,failures,quiet FROM notification') };
+      failures: state.failures, certificateExpiry: expiry(state.pair) };
   }
 
   #channel(pair) {
@@ -131,10 +141,15 @@ export class SigningOffice extends DurableObject {
     if (this.#processing || (!this.owner.automatic && this.env.ALERT_URL === 'off')) return;
     await this.#arm(() => {
       const now = Date.now();
-      const { state } = this.store.read();
-      const running = canRenew(state, this.owner.automatic);
-      return Math.max(now + 1000, Math.min(this.alerts.next() ?? Infinity,
-        running ? Math.max(this.#renewAfter, state.due) : Infinity, now + day / 2));
+      let next = Infinity;
+      try {
+        const { state } = this.store.read();
+        if (canRenew(state, this.owner.automatic)) next = Math.max(this.#renewAfter, state.due);
+      } catch (error) {
+        // Keep the notification queue working during a version mismatch.
+        if (!(error instanceof InvalidRenewalCheckpoint)) throw error;
+      }
+      return Math.max(now + 1000, Math.min(this.alerts.next() ?? Infinity, next, now + day / 2));
     }, watchdog);
   }
 
@@ -166,6 +181,10 @@ export class SigningOffice extends DurableObject {
       return { condition: 'ready', ...this.#status(channel) };
     } catch (error) {
       if (!this.store.active()) return unavailable();
+      if (error instanceof InvalidRenewalCheckpoint) {
+        this.alerts.record('renewal');
+        return { ...unavailable(), renewal: 'review', alerts: this.alerts.status(), review: true };
+      }
       if (!channel || error instanceof Revoked) {
         this.#remember(channel, 'certificate');
         this.alerts.record('certificate');
@@ -250,7 +269,9 @@ export class SigningOffice extends DurableObject {
         else if (channel.expires < channel.certificateExpiry && channel.expires - Date.now() <= 30 * day) {
           this.alerts.record('expiry');
         }
-      } catch { this.alerts.record('certificate'); }
+      } catch (error) {
+        this.alerts.record(error instanceof InvalidRenewalCheckpoint ? 'renewal' : 'certificate');
+      }
       await this.alerts.send();
     } finally {
       this.#processing = false;

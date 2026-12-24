@@ -49,6 +49,14 @@ The suite uses local servers, temporary databases, fictional records, simulated 
 
 Tests capture the attachment before the phone’s share sheet opens. They never pick a recipient. Try Android’s share sheet and the return from an email app on the actual device. Never send a real receipt during testing.
 
+### Restart and upgrade checks
+
+The [interruption tests](../test/register-interruption.test.js) run in the finance job. A child process exits after the journal write, lease, signer intent, simulated external acceptance, signer confirmation or final journal update. A second process reopens the files and repeats the same QR receipt. Expect one receipt, one confirmation and no bank match. A lost reply before the signer saves its confirmation requires a second call with unchanged sale data and a new message ID. The simulated receiver recognises repeats. These checks cannot establish how an external service handles duplicates.
+
+The [approval tests](../test/register-approval.test.js) interrupt a catalogue sync after recording the price change. Check that the previous catalogue, revision and pending approval survive together. Retry, reopen and repeat the upload. The history must show only one completed change. A phone edit that differs from the approved proposal must survive as a conflict.
+
+The phone's failed-write marker, the reconciliation cursor and the encrypted renewal state use format 1. Untagged records from the previous release remain readable. Preserve the phone marker until the exact receipt is saved. The next persisted scan or renewal step tags the checkpoint. An unsupported format needs a compatible release. Preserve the data, including any unresolved request ID, and check the affected workflow before proceeding. Never reset a renewal to idle to force a new request.
+
 ### Signer and reconciliation
 
 From `cloudflare/`, `npm run test:register` builds four Workers locally. It checks both register and signer pairs, then exercises the [renewal scenario](../cloudflare/register/check-renewal.js) with a disposable signing hierarchy and a simulated CA. The private service must finish without phone traffic, survive a restart and sign the next sale with the replacement. The old sale keeps its confirmation. The scenario also checks the acknowledgement delay, completion of the last comparison and quiet state before restart. Activation, backup failure and rejection must each deliver a fixed message to a local receiver.

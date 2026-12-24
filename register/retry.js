@@ -17,11 +17,17 @@ export function failedWrites(stage, change, storage = () => globalThis.localStor
     try {
       const count = state.entries.length;
       const entries = next.entries.slice(count);
-      const detail = { register: state.register, generation: state.generation, revision: state.revision,
+      const detail = { format: 1, register: state.register, generation: state.generation, revision: state.revision,
         count, at: entries[0].createdAt, action };
       const marker = JSON.stringify({ detail, check: await checksum(detail, entries) });
       const previous = read();
-      if (previous && previous !== marker) return;
+      if (previous && previous !== marker) {
+        // Leave an earlier release's exact marker intact on a second
+        // failed save. Its checksum covers the original, untagged detail.
+        const { format, ...legacy } = detail;
+        const old = JSON.stringify({ detail: legacy, check: await checksum(legacy, entries) });
+        return previous === old && read() === previous ? previous : undefined;
+      }
       storage().setItem(key, marker);
       return marker;
     } catch { /* Keep the retry on the open page if both stores fail. */ }
@@ -32,6 +38,7 @@ export function failedWrites(stage, change, storage = () => globalThis.localStor
     if (marker === null) return;
     const { detail, check } = JSON.parse(marker);
     const { register, generation, revision, count, at, action } = detail;
+    if (detail.format !== undefined && detail.format !== 1) throw new Error('Review required');
     if (register !== state.register || generation !== state.generation ||
         !Number.isSafeInteger(count) || count < 0 || count > state.entries.length || !validPeriod(stage, at) ||
         !['confirm', 'reverse', 'correctPrice', 'refund'].includes(action.type)) throw new Error('Review required');

@@ -88,8 +88,19 @@ try {
   assert.equal((await request('/api/decision', { ...decision, accept: false })).status, 409);
   // A lost approval reply can be recovered on the paired phone.
   assert.deepEqual((await operator('decision', decision)).after, propose.after);
-  await operator('book', { register, count: 1, revision: 3, catalogue: propose.after, paymentChecks: [] });
+  const upload = { register, count: 1, revision: 3, catalogue: propose.after, paymentChecks: [] };
+  await t.failBookSync(true);
+  assert.equal((await request('/api/book', upload)).status, 503);
+  await t.failBookSync(false);
+  const reopened = await operator('open', { join: false });
+  assert.equal(reopened.revision, 2);
+  assert.deepEqual(reopened.catalogue, catalogue);
+  assert.deepEqual((await operator('proposal', data)).offer, { ...offer, applying: true });
+  await operator('book', upload);
+  await operator('book', upload);
   assert.equal((await operator('proposal', data)).offer, null);
+  const history = await office('events', { before: 100 });
+  assert.equal(history.filter(row => row.event === 'prices.saved').length, 1);
   const latest = (await office('overview')).version;
   assert.equal((await admin('propose', propose)).status, 409);
   assert.equal((await admin('verify-backup', { version, nonce })).status, 409);

@@ -445,3 +445,104 @@ test('late and rejected receipts trigger fixed alerts, retained across failed de
   check();
   assert.deepEqual(alert(), ['backup', 'reporting']);
 });
+
+test('interrupted claims back off, notify and leave independent receipts and late confirmations usable', async t => {
+  const { db, book, advance, audit, alert, requests } = setup(t);
+  book.append([purchase]);
+  const claim = () => book.ledger.claim(register, 1);
+  const first = claim();
+  for (const [i, seconds] of [30, 60, 120, 240, 300, 300].entries()) {
+    assert.equal(book.ledger.find(register, 1).due, book.now() + seconds * 1000);
+    assert.deepEqual(alert(), i < 3 ? [] : ['reporting']);
+    assert.equal(audit().review(), false);
+    advance(seconds * 1000 - 1);
+    assert.equal(claim(), null);
+    advance(1);
+    if (i === 0) book.append([{ ...purchase, id: 2 }]);
+    assert.equal(claim().attempt.first, false);
+    if (i === 1) {
+      assert.equal(book.ledger.next().sequence, 2);
+      await book.ledger.drain(1);
+      assert.equal(book.state(2).status, 'accepted');
+    }
+  }
+  assert.equal(db.sql("SELECT COUNT(*) AS n FROM attempt WHERE status='interrupted'")[0].n, 6);
+  await audit().forward(code => code === 'reporting');
+  assert.deepEqual(alert(), []);
+  book.ledger.finish(first, accepted());
+  assert.equal(book.state(1).status, 'accepted');
+  assert.equal(book.ledger.next(), undefined);
+  assert.equal(requests.length, 1);
+});
+
+test('an untagged scan resumes on its next page and upgrades on write', async t => {
+  const { db, advance, insert, compare, audit, requests } = setup(t);
+  await insert(121);
+  advance(minute);
+  await audit().scan(compare);
+  const old = JSON.parse(audit().state().progress);
+  assert.equal(old.format, 1);
+  delete old.format;
+  db.sql('UPDATE reconciliation SET progress=?', JSON.stringify(old));
+  advance(1000);
+  await audit().scan((rows, count) => {
+    assert.equal(rows[0].sale.sequence, 61);
+    return compare(rows, count);
+  });
+  const current = JSON.parse(audit().state().progress);
+  assert.equal(current.format, 1);
+  assert.equal(current.after, 120);
+  advance(1000);
+  await audit().scan(compare);
+  assert.equal(JSON.parse(audit().state().summary).accepted, 121);
+  assert.equal(requests.length, 121);
+});
+
+test('a newer scan format stays intact for review and cannot clear an earlier problem', async t => {
+  const { db, advance, audit, alert } = setup(t);
+  const future = JSON.stringify({ format: 2, cursor: 'unknown' });
+  db.sql('UPDATE reconciliation SET progress=?,problem=1', future);
+  let calls = 0;
+  for (let i = 0; i < 2; i++) {
+    if (i === 1) db.sql('UPDATE issued SET last=1');
+    advance(5 * minute);
+    await audit().scan(() => { calls++; return true; });
+    assert.equal(audit().state().progress, future);
+    assert.equal(audit().review(), true);
+  }
+  assert.equal(calls, 0);
+  assert.deepEqual(alert(), ['reconciliation']);
+});
+
+test('an invalid cursor cannot skip receipts or publish totals', async t => {
+  const { db, advance, insert, audit, compare } = setup(t);
+  await insert(61);
+  advance(minute);
+  await audit().scan(compare);
+  const cursor = JSON.parse(audit().state().progress);
+  db.sql('UPDATE reconciliation SET progress=?', JSON.stringify({ ...cursor, after: 61 }));
+  advance(1000);
+  await audit().scan(compare);
+  assert.equal(audit().review(), true);
+  assert.equal(audit().state().summary, null);
+  advance(5 * minute);
+  await audit().scan(compare);
+  assert.equal(JSON.parse(audit().state().progress).after, 60);
+  assert.equal(audit().review(), true);
+});
+
+test('a saved cursor cannot finish a whole page without consulting the signer', async t => {
+  const { db, advance, insert, audit, compare } = setup(t);
+  await insert(60);
+  const completed = { format: 1, through: 60, after: 60, net: 4800000, accepted: 60, confirmed: 4800000,
+    version: audit().revision(), retries: 0 };
+  db.sql('UPDATE reconciliation SET progress=?,problem=1', JSON.stringify(completed));
+  advance(minute);
+  await audit().scan(compare);
+  assert.equal(audit().review(), true);
+  assert.equal(audit().state().summary, null);
+  advance(5 * minute);
+  await audit().scan(compare);
+  assert.equal(audit().review(), false);
+  assert.equal(JSON.parse(audit().state().summary).accepted, 60);
+});

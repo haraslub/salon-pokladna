@@ -23,12 +23,15 @@ export class Cashbook {
     this.config = config;
     this.channel = channel;
     this.vault = vault(config);
+    this.sql('CREATE TABLE IF NOT EXISTS pending_alert (code TEXT PRIMARY KEY, due INTEGER NOT NULL)');
     this.ledger = new Ledger(storage, (sale, attempt) => {
       if (!this.open()) throw new NotOpen();
       return this.channel.send(sale, attempt);
     }, now, {
       allows: (register, at) => register === config.register && validPeriod(config.stage, at),
-      matches: row => this.matches(row)
+      matches: row => this.matches(row),
+      // Persist escalation with the claim, before contacting the signer.
+      onStall: () => this.sql("INSERT OR IGNORE INTO pending_alert VALUES('reporting',0)")
     });
     this.sql("CREATE INDEX IF NOT EXISTS sale_conflict ON sale(sequence) WHERE status='conflict'");
     this.sql('CREATE TABLE IF NOT EXISTS identity (id INTEGER PRIMARY KEY CHECK(id=1), scope TEXT NOT NULL, generation INTEGER NOT NULL, phone TEXT NOT NULL)');
@@ -183,7 +186,7 @@ export class Cashbook {
     return { revision: row?.revision ?? 0, catalogue: data.catalogue, paymentChecks: paymentChecks.concat(tail), completed };
   }
 
-  saveBook({ catalogue, paymentChecks, revision, count, offset = 0 }) {
+  saveBook({ catalogue, paymentChecks, revision, count, offset = 0 }, onSaved) {
     assert(positiveRevision(revision) && validCatalogue(catalogue) && Array.isArray(paymentChecks));
     const before = this.readBook();
     assert(Number.isSafeInteger(offset) && offset >= 0);
@@ -208,6 +211,9 @@ export class Cashbook {
       const tail = paymentChecks.slice(completed * checksPerPage);
       const value = this.vault.seal('book', { catalogue, completed, tail });
       this.sql('INSERT OR REPLACE INTO book VALUES (1,?,?)', revision, value);
+      // A managed register closes the proposal and records the sync in
+      // this same synchronous transaction. No network work belongs here.
+      onSaved?.(catalogue);
       return { revision };
     });
   }
