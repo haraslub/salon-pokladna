@@ -6,6 +6,11 @@ import { initSupport, pruneSupport } from './support.js';
 // never accept catalogue labels, account numbers, credentials or JSX/HTML.
 export const deadlineMs = 48 * 3600000;
 const leaseMs = 30000;
+const maxDelay = 300000;
+const approachingDeadline = (sale, now) => {
+  const left = sale.at + deadlineMs - now;
+  return left > 0 && left <= 600000;
+};
 const fields = ['register', 'sequence', 'at', 'cents', 'kind', 'parent'];
 export class AwaitingRecord extends Error {}
 export class Conflict extends Error {}
@@ -41,7 +46,8 @@ const schema = [
   `CREATE TABLE IF NOT EXISTS attempt (
     id TEXT PRIMARY KEY, register TEXT NOT NULL, sequence INTEGER NOT NULL, sent INTEGER NOT NULL,
     status TEXT NOT NULL, code INTEGER, trace TEXT,
-    FOREIGN KEY(register,sequence) REFERENCES sale(register,sequence))`
+    FOREIGN KEY(register,sequence) REFERENCES sale(register,sequence))`,
+  'CREATE INDEX IF NOT EXISTS recent_attempts ON attempt(register,sequence)'
 ];
 
 const keys = row => [row.register, row.sequence];
@@ -141,14 +147,29 @@ export class Ledger {
     row.register, row.sequence, row.parent, row.parent)[0];
   }
 
+  // Only consecutive abandoned attempts extend the next lease. The
+  // attempt log survives restarts and late replies can resolve old leases.
+  // Read at most four rows, enough to reach the five-minute ceiling.
+  transmissionLease(row, now) {
+    if (!row.active) return leaseMs;
+    this.sql("UPDATE attempt SET status='interrupted' WHERE id=? AND status='sending'", row.active);
+    const recent = this.sql(`SELECT status FROM attempt WHERE register=? AND sequence=?
+      ORDER BY rowid DESC LIMIT 4`, ...keys(row));
+    let interrupted = 0;
+    for (const attempt of recent) {
+      if (attempt.status !== 'interrupted') break;
+      interrupted++;
+    }
+    if (interrupted >= 3) this.scope?.onStall?.();
+    return approachingDeadline(row, now) ? leaseMs : Math.min(maxDelay, leaseMs * 2 ** interrupted);
+  }
+
   claim(register, sequence) {
     return this.transaction(() => {
       const row = this.find(register, sequence);
       const now = this.now();
       if (!row || row.due === null || row.due > now || this.dependency(row)) return null;
-      if (row.active) {
-        this.sql("UPDATE attempt SET status='interrupted' WHERE id=? AND status='sending'", row.active);
-      }
+      const lease = this.transmissionLease(row, now);
       // Check the register's original receipt in this same transaction,
       // before consuming a transmission attempt. Leave a disagreement
       // for review without repeatedly waking the retry alarm.
@@ -161,7 +182,7 @@ export class Ledger {
       this.sql(`INSERT INTO attempt(id,register,sequence,sent,status) VALUES (?,?,?,?,'sending')`,
         attempt.id, register, sequence, now);
       this.sql(`UPDATE sale SET attempts=attempts+1,status='sending',active=?,due=?
-        WHERE register=? AND sequence=?`, attempt.id, now + leaseMs, register, sequence);
+        WHERE register=? AND sequence=?`, attempt.id, now + lease, register, sequence);
       return { sale: Object.fromEntries(fields.map(k => [k, row[k]])), attempt, count: row.attempts + 1 };
     });
   }
@@ -172,10 +193,9 @@ export class Ledger {
       throw new Error('Invalid channel result');
     }
     const now = this.now();
-    const left = sale.at + deadlineMs - now;
     // Reserve more retry opportunities near the original elapsed deadline.
     // Never discard an overdue sale or reset the deadline after a retry.
-    const ceiling = left > 0 && left <= 600000 ? 15000 : 300000;
+    const ceiling = approachingDeadline(sale, now) ? 15000 : maxDelay;
     const delay = Math.min(ceiling, 5000 * 2 ** Math.min(count - 1, 6));
     const due = status === 'retry' ? now + delay : null;
     this.transaction(() => {

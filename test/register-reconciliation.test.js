@@ -445,3 +445,32 @@ test('late and rejected receipts trigger fixed alerts, retained across failed de
   check();
   assert.deepEqual(alert(), ['backup', 'reporting']);
 });
+
+test('interrupted claims back off, notify and leave independent receipts and late confirmations usable', async t => {
+  const { db, book, advance, audit, alert, requests } = setup(t);
+  book.append([purchase]);
+  const claim = () => book.ledger.claim(register, 1);
+  const first = claim();
+  for (const [i, seconds] of [30, 60, 120, 240, 300, 300].entries()) {
+    assert.equal(book.ledger.find(register, 1).due, book.now() + seconds * 1000);
+    assert.deepEqual(alert(), i < 3 ? [] : ['reporting']);
+    assert.equal(audit().review(), false);
+    advance(seconds * 1000 - 1);
+    assert.equal(claim(), null);
+    advance(1);
+    if (i === 0) book.append([{ ...purchase, id: 2 }]);
+    assert.equal(claim().attempt.first, false);
+    if (i === 1) {
+      assert.equal(book.ledger.next().sequence, 2);
+      await book.ledger.drain(1);
+      assert.equal(book.state(2).status, 'accepted');
+    }
+  }
+  assert.equal(db.sql("SELECT COUNT(*) AS n FROM attempt WHERE status='interrupted'")[0].n, 6);
+  await audit().forward(code => code === 'reporting');
+  assert.deepEqual(alert(), []);
+  book.ledger.finish(first, accepted());
+  assert.equal(book.state(1).status, 'accepted');
+  assert.equal(book.ledger.next(), undefined);
+  assert.equal(requests.length, 1);
+});

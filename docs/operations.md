@@ -32,6 +32,19 @@ If an installation stops, review both Workers before retrying. A private setting
 - **Změny ještě nejsou zálohované** means changes to prices or transfer checks still need to reach the register. Reconnect and keep Salon open. Three consecutive unsuccessful background uploads, a definitive refusal or an unsuccessful upload during a manual backup can trigger a notice. If a reporting result changes during download, take a fresh backup.
 - **Pokladnu je potřeba obnovit** means new payments must stop. During an outage of the signing service, an open register can still save earlier offline receipts within its allowed period. A backup can contain pending EET records. Verify their final status separately. If Salon says records exist only on the phone, keep it intact and call support.
 
+## Recovery rules
+
+| Interrupted operation | What Salon can repeat | What needs a decision |
+| --- | --- | --- |
+| Cash collection, cash refund or QR display | Reopen the saved basket or refund | Confirm what happened and when before collecting or returning money again. Check transfers separately in the bank. |
+| Failed phone save | Rebuild the same request from the original draft and time | Explicitly retry the save. A changed draft or receipt needs review. |
+| Report to EET | Retry the same sale with a new message ID. Reuse a saved signer confirmation. | Review a rejection before releasing that attempt. Never recreate the sale. |
+| Administrator proposal | Resume the same approved price change on the paired phone | Review conflicting edits. Check current seller settings after a lost response. |
+| Certificate renewal | Poll a known request and verify a lost acknowledgement | Check an uncertain initial request in DIS+ before requesting another certificate. |
+| Receipt sharing or printing | Rebuild a copy from the original receipt | Choose whether to share or print again. |
+
+A network error schedules a retry. If execution stops before the outcome is saved, the register waits for the current attempt's lease to expire. Repeated interruptions extend the lease from 30 seconds to 60, 120, 240 and at most 300 seconds. A new attempt during the last ten minutes before the original 48-hour mark uses 30 seconds. Three consecutive expired leases queue a reporting alert. The register keeps retrying outstanding reports even after escalation. A verified late reply can still settle the same unchanged sale.
+
 ## Optional administrator alerts
 
 During `enable`, press Enter to leave alerts off. To opt in, enter a private HTTPS webhook at the hidden prompt, confirm `UPOZORNENI` and complete activation. Use an owner-approved endpoint that accepts a JSON POST with a single `text` field and returns a 2xx response. The URL is sensitive. Keep it in the signer's [secret settings](https://developers.cloudflare.com/workers/configuration/secrets/) and out of shared channels.
@@ -40,7 +53,7 @@ Check that the activation notice arrives after each change of destination. A rep
 
 | Alert | Administrator response |
 | --- | --- |
-| Rejection, warning or unresolved report at least 15 minutes old | Check the original receipt under **Pomoc** now. Verify its status before any retry. |
+| Rejection, warning, three consecutive interrupted attempts or unresolved report at least 15 minutes old | Check the original receipt under **Pomoc** now. Verify its status before any retry. |
 | Reconciliation needs review | Stop taking new payments if records disagree. Protect the original phone and files. Compare the register with DIS+. |
 | Backup or sync failed | Reconnect the phone, resolve pending data and verify a fresh independent backup. |
 | Certificate, expiry or renewal needs review | Check validity, revocation lists, the owner portal and the renewal procedure below. |

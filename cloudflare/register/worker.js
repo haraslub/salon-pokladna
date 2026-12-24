@@ -255,6 +255,9 @@ export class SalonRegister extends DurableObject {
     try {
       const job = this.store.ledger.next();
       if (job && job.due <= Date.now()) {
+        // An interrupted transmission may repeatedly end this invocation.
+        // Give a queued alert a chance to leave before reclaiming its lease.
+        if (job.active) await this.audit.forward(code => FISCAL.notify(reference, code));
         condition = await this.condition();
         if (condition === 'ready') await this.store.ledger.drain(3);
       }
