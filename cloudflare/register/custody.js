@@ -6,7 +6,7 @@ import { amountText, required, uuid4 } from '../../reporting/soap.js';
 import { validPeriod } from '../../register/period.js';
 import { validResult } from '../../register/evidence.js';
 import { vault } from '../../register/vault.js';
-import { expiry, idle } from './renewal.js';
+import { expiry, idle, renewalCheckpoint } from './renewal.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const fields = (data, names) => data && typeof data === 'object' &&
@@ -46,10 +46,12 @@ export function custody(sql, owner, key) {
   }
   const read = () => {
     const row = sql('SELECT sealed FROM custody WHERE id=1')[0];
-    return row && box.read('renewal', row.sealed);
+    if (!row) return;
+    const { seed, state } = box.read('renewal', row.sealed);
+    return { seed, state: renewalCheckpoint(state) };
   };
   function write(seed, state) {
-    const sealed = box.seal('renewal', { seed, state });
+    const sealed = box.seal('renewal', { seed, state: renewalCheckpoint(state) });
     sql('INSERT OR REPLACE INTO custody VALUES(1,?)', sealed);
   }
   // Select without writing. The signer validates this exact pair, including

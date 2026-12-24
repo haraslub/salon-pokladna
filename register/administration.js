@@ -32,6 +32,12 @@ export class Administration {
     this.sql(`CREATE TRIGGER IF NOT EXISTS office_alert AFTER INSERT ON pending_alert
       BEGIN INSERT INTO activity(at,event) VALUES(unixepoch()*1000,'alert.'||NEW.code); END`);
     this.restore();
+    // A previous release could save prices before settling the offer.
+    // Reconcile only an approval already started by this phone generation.
+    const offer = this.proposal();
+    if (offer?.kind === 'prices' && offer.applying) {
+      this.store.transaction(() => this.bookSaved(this.store.book().catalogue));
+    }
   }
 
   get(name) {
@@ -82,13 +88,25 @@ export class Administration {
 
   // Price changes use the phone's normal revisioned catalogue write.
   // Never push over edits made on an offline device.
-  bookSaved() {
+  saveBook(input) {
+    return this.store.saveBook(input, catalogue => {
+      this.bookSaved(catalogue);
+      this.put('sync', this.store.now());
+    });
+  }
+
+  bookSaved(catalogue) {
     const offer = this.proposal();
-    if (offer?.kind !== 'prices') return;
-    const { catalogue } = this.store.book();
-    if (same(catalogue, offer.before)) return;
+    if (offer?.kind !== 'prices' || same(catalogue, offer.before)) return;
     this.put('proposal', null);
-    this.log(same(catalogue, offer.after) ? 'prices.saved' : 'prices.conflict');
+    this.log(offer.applying && same(catalogue, offer.after) ? 'prices.saved' : 'prices.conflict');
+  }
+
+  recordProposal(offer, event) {
+    this.store.transaction(() => {
+      this.put('proposal', offer);
+      this.log(event);
+    });
   }
 
   decide({ id, accept, count }) {
@@ -97,8 +115,7 @@ export class Administration {
     check(offer && id === offer.id);
     if (!accept) {
       check(!offer.applying);
-      this.put('proposal', null);
-      this.log('proposal.declined');
+      this.recordProposal(null, 'proposal.declined');
       return {};
     }
     check(count === this.store.count());
@@ -186,8 +203,7 @@ export class Administration {
       check(offer && offer.id === input.id);
       if (action === 'pending') return offer;
       check(!offer.applying);
-      this.put('proposal', null);
-      this.log('proposal.withdrawn');
+      this.recordProposal(null, 'proposal.withdrawn');
       return {};
     }
     const version = this.version();
@@ -242,8 +258,7 @@ export class Administration {
             (typeof after.iban === 'string' && receivingAccount(after.iban)?.iban === after.iban)));
       }
       requireInput(!same(before, after));
-      this.put('proposal', { kind, id: randomUUID(), generation: config.generation, before, after });
-      this.log('proposal.' + kind);
+      this.recordProposal({ kind, id: randomUUID(), generation: config.generation, before, after }, 'proposal.' + kind);
       return {};
     }
     throw new InvalidSale();

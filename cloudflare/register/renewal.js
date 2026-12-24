@@ -5,7 +5,7 @@ import { Buffer } from 'node:buffer';
 import { required } from '../../reporting/soap.js';
 import { validPeriod } from '../../register/period.js';
 import { Revoked } from '../../register/lists.js';
-import { authorityCall, AuthorityDelay } from './authority.js';
+import { authorityCall, AuthorityDelay, identifier } from './authority.js';
 import { unwrap } from './unwrap.js';
 
 export const day = 86400000;
@@ -16,12 +16,37 @@ export function expiry(pair) {
   return Date.parse(new X509Certificate(Buffer.from(pair.cert, 'base64')).validTo);
 }
 
+export class InvalidRenewalCheckpoint extends Error {}
+
+// Decode before using any saved key or choosing an external operation.
+// Untagged snapshots have the same phases. Never turn an unknown phase or
+// a missing request ID into a new certificate request.
+export function renewalCheckpoint(state) {
+  const check = valid => { if (!valid) throw new InvalidRenewalCheckpoint(); };
+  const hasPair = value => typeof value?.key === 'string' && value.key.length > 0 &&
+    typeof value.cert === 'string' && value.cert.length > 0;
+  const { phase, format, pair, previous, id, started, due, failures } = state ?? {};
+  check(format === undefined || format === 1);
+  check(hasPair(pair) && Number.isSafeInteger(due) && Number.isSafeInteger(failures) && failures >= 0);
+  if (id !== undefined) check(typeof id === 'string' && identifier.test(id));
+  if (previous !== undefined) check(hasPair(previous));
+  // A review can retain evidence from any phase, but can never run.
+  if (phase !== 'review') {
+    const request = ['poll', 'claim', 'ack', 'verify'].includes(phase);
+    check(request || phase === 'idle' || phase === 'uncertain');
+    check(phase === 'idle' ? started === undefined : Number.isSafeInteger(started));
+    check(request === (id !== undefined));
+    check((phase === 'ack' || phase === 'verify') === (previous !== undefined));
+  }
+  return { ...state, format: 1 };
+}
+
 export function idle(pair) {
-  return { pair, phase: 'idle', due: expiry(pair) - renewBefore, failures: 0 };
+  return { format: 1, pair, phase: 'idle', due: expiry(pair) - renewBefore, failures: 0 };
 }
 
 export function canRenew(state, automatic) {
-  return automatic && !['uncertain', 'review'].includes(state.phase);
+  return automatic && ['idle', 'poll', 'claim', 'ack', 'verify'].includes(state.phase);
 }
 
 export function renewalNotice(state, now, automatic) {

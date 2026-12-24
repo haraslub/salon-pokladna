@@ -120,6 +120,15 @@ export async function sandbox({ stage = 'live', change = {}, at = simulated[stag
   const request = (path, body, extra) => mf.dispatchFetch(origin + path, { method: 'POST',
     headers: { ...headers, ...extra }, body: JSON.stringify(body) });
   return { mf, now, env, privateEnv, origin, login, headers, request, assertion, service, release, device,
+    // Inject only in the local copy. Replacing the module also restarts
+    // the Worker so the test reads the committed database after failure.
+    failBookSync: async enabled => {
+      const sync = 'this.put("sync", this.store.now());';
+      if (web.split(sync).length !== 2) throw new Error('Review catalogue fault injection');
+      options.workers[0].modules[0].contents = script(enabled ?
+        web.replace(sync, 'throw new Error("Simulated sync failure");') : web);
+      await mf.setOptions(convertV4MiniflareOptions(options));
+    },
     change: async (next, privateNext) => {
       Object.assign(env, next);
       if (privateNext) Object.assign(privateEnv, privateNext);

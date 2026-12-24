@@ -190,10 +190,7 @@ export class SalonRegister extends DurableObject {
       }
       const bookFields = ['register', 'count', 'revision', 'catalogue', 'paymentChecks'];
       if (path === '/api/book' && (exact(input, bookFields) || exact(input, [...bookFields, 'offset']))) {
-        const saved = this.store.saveBook(input);
-        this.office?.bookSaved();
-        this.office?.put('sync', Date.now());
-        return ok(saved);
+        return ok(this.office ? this.office.saveBook(input) : this.store.saveBook(input));
       }
       if (path === '/api/backup-failed' && exact(input, ['register'])) {
         if (!this.store.open()) return ok({ recorded: false });

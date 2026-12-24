@@ -7,6 +7,7 @@ import { validPeriod } from './period.js';
 import { registerAlerts } from './alerts.js';
 
 const minute = 60000;
+const pageSize = 60;
 const interval = 12 * 60 * minute;
 const followUp = 5 * minute;
 const ensure = ok => { if (!ok) throw new Conflict(); };
@@ -82,8 +83,8 @@ export class Reconciliation {
   page(progress) {
     const { register, stage } = this.book.config;
     const { after, through } = progress;
-    const rows = this.sql('SELECT * FROM receipt WHERE id>? AND id<=? ORDER BY id LIMIT 60', after, through);
-    ensure(rows.length === Math.min(60, through - after));
+    const rows = this.sql('SELECT * FROM receipt WHERE id>? AND id<=? ORDER BY id LIMIT ?', after, through, pageSize);
+    ensure(rows.length === Math.min(pageSize, through - after));
     const confirmations = [];
     for (const row of rows) {
       ensure(row.id === ++progress.after);
@@ -144,13 +145,29 @@ export class Reconciliation {
       this.book.checkJournal();
       const high = this.book.count();
       const version = this.revision();
-      const checkpoint = task.progress && JSON.parse(task.progress);
+      const checkpoint = task.progress === null ? null : JSON.parse(task.progress);
+      // Format identifies the saved cursor. Version tracks journal changes.
+      // Preserve newer formats for a compatible release. An untagged cursor
+      // has the same fields and gains its tag at the next successful write.
+      if (checkpoint?.format !== undefined && checkpoint.format !== 1) {
+        this.sql('UPDATE reconciliation SET due=?,problem=1 WHERE id=1', this.now() + followUp);
+        this.alert('reconciliation');
+        return;
+      }
+      if (task.progress !== null) {
+        ensure(checkpoint && ['through', 'after', 'net', 'accepted', 'confirmed', 'version', 'retries']
+          .every(key => Number.isSafeInteger(checkpoint[key])));
+        ensure(checkpoint.after >= 0 && checkpoint.after % pageSize === 0 &&
+          checkpoint.after <= checkpoint.through && checkpoint.through <= high &&
+          checkpoint.accepted >= 0 && checkpoint.accepted <= checkpoint.after &&
+          checkpoint.version >= 0 && checkpoint.version <= version &&
+          checkpoint.retries >= 0 && checkpoint.retries <= 3);
+      }
       // The scan's version determines when a full recheck is needed.
       // Only a change to this page during the RPC can invalidate its answer.
-      const before = checkpoint?.after ? checkpoint :
-        { through: high, after: 0, net: 0, accepted: 0, confirmed: 0, version };
+      const before = checkpoint?.after ? { ...checkpoint, format: 1 } :
+        { format: 1, through: high, after: 0, net: 0, accepted: 0, confirmed: 0, version };
       const progress = { ...before, retries: 0 };
-      ensure(progress.through <= high);
       const rows = this.page(progress);
       let matched;
       try { matched = await compare(rows, high); } catch { /* retry below */ }

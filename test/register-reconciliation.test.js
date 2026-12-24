@@ -474,3 +474,58 @@ test('interrupted claims back off, notify and leave independent receipts and lat
   assert.equal(book.ledger.next(), undefined);
   assert.equal(requests.length, 1);
 });
+
+test('an untagged scan resumes on its next page and upgrades on write', async t => {
+  const { db, advance, insert, compare, audit, requests } = setup(t);
+  await insert(121);
+  advance(minute);
+  await audit().scan(compare);
+  const old = JSON.parse(audit().state().progress);
+  assert.equal(old.format, 1);
+  delete old.format;
+  db.sql('UPDATE reconciliation SET progress=?', JSON.stringify(old));
+  advance(1000);
+  await audit().scan((rows, count) => {
+    assert.equal(rows[0].sale.sequence, 61);
+    return compare(rows, count);
+  });
+  const current = JSON.parse(audit().state().progress);
+  assert.equal(current.format, 1);
+  assert.equal(current.after, 120);
+  advance(1000);
+  await audit().scan(compare);
+  assert.equal(JSON.parse(audit().state().summary).accepted, 121);
+  assert.equal(requests.length, 121);
+});
+
+test('a newer scan format stays intact for review and cannot clear an earlier problem', async t => {
+  const { db, advance, audit, alert } = setup(t);
+  const future = JSON.stringify({ format: 2, cursor: 'unknown' });
+  db.sql('UPDATE reconciliation SET progress=?,problem=1', future);
+  let calls = 0;
+  for (let i = 0; i < 2; i++) {
+    advance(5 * minute);
+    await audit().scan(() => { calls++; return true; });
+    assert.equal(audit().state().progress, future);
+    assert.equal(audit().review(), true);
+  }
+  assert.equal(calls, 0);
+  assert.deepEqual(alert(), ['reconciliation']);
+});
+
+test('an invalid cursor cannot skip receipts or publish totals', async t => {
+  const { db, advance, insert, audit, compare } = setup(t);
+  await insert(61);
+  advance(minute);
+  await audit().scan(compare);
+  const cursor = JSON.parse(audit().state().progress);
+  db.sql('UPDATE reconciliation SET progress=?', JSON.stringify({ ...cursor, after: 61 }));
+  advance(1000);
+  await audit().scan(compare);
+  assert.equal(audit().review(), true);
+  assert.equal(audit().state().summary, null);
+  advance(5 * minute);
+  await audit().scan(compare);
+  assert.equal(JSON.parse(audit().state().progress).after, 60);
+  assert.equal(audit().review(), true);
+});

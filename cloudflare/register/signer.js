@@ -8,7 +8,7 @@ import { Revoked } from '../../register/lists.js';
 import { notifications, registerAlerts } from '../../register/alerts.js';
 import { custody, EvidenceConflict } from './custody.js';
 import { alarmScheduler } from './alarms.js';
-import { canRenew, day, expiry, renew, renewalNotice } from './renewal.js';
+import { canRenew, day, expiry, renew, renewalNotice, InvalidRenewalCheckpoint } from './renewal.js';
 
 const stage = SALON_RELEASE;
 const identity = pair => createHash('sha256').update(pair.cert).digest('hex');
@@ -131,10 +131,15 @@ export class SigningOffice extends DurableObject {
     if (this.#processing || (!this.owner.automatic && this.env.ALERT_URL === 'off')) return;
     await this.#arm(() => {
       const now = Date.now();
-      const { state } = this.store.read();
-      const running = canRenew(state, this.owner.automatic);
-      return Math.max(now + 1000, Math.min(this.alerts.next() ?? Infinity,
-        running ? Math.max(this.#renewAfter, state.due) : Infinity, now + day / 2));
+      let next = Infinity;
+      try {
+        const { state } = this.store.read();
+        if (canRenew(state, this.owner.automatic)) next = Math.max(this.#renewAfter, state.due);
+      } catch (error) {
+        // Keep the notification queue working during a version mismatch.
+        if (!(error instanceof InvalidRenewalCheckpoint)) throw error;
+      }
+      return Math.max(now + 1000, Math.min(this.alerts.next() ?? Infinity, next, now + day / 2));
     }, watchdog);
   }
 
@@ -166,6 +171,10 @@ export class SigningOffice extends DurableObject {
       return { condition: 'ready', ...this.#status(channel) };
     } catch (error) {
       if (!this.store.active()) return unavailable();
+      if (error instanceof InvalidRenewalCheckpoint) {
+        this.alerts.record('renewal');
+        return { ...unavailable(), renewal: 'review', alerts: this.alerts.status(), review: true };
+      }
       if (!channel || error instanceof Revoked) {
         this.#remember(channel, 'certificate');
         this.alerts.record('certificate');
