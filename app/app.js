@@ -167,7 +167,7 @@ function render(focusId, first = false) {
     return !busy && !problem && !trial?.session?.locked() && state === displayed &&
       stored.revision === displayed.revision;
   }
-  const ctx = { state, route, go, save, showError, incident: trial?.incident, current, dirty, ready: !problem, offline: problem ? null : offline };
+  const ctx = { state, route, go, save, showError, clearError, incident: trial?.incident, current, dirty, ready: !problem, offline: problem ? null : offline };
   const contents = screens[page](ctx);
   main.replaceChildren(...contents.flat(Infinity).filter(node => node instanceof Node));
   const focus = focusId && document.getElementById(focusId);
@@ -184,7 +184,7 @@ function navigate(page, params, focusId, replace = false, first = false) {
   if (page === 'tools' && trial?.cashier && !trial.salon && !params?.section) {
     const section = {
       qrAccount: 'checkout', receiptSeller: 'checkout', contact: 'checkout',
-      daily: 'reports', exportRecords: 'reports',
+      daily: route?.technical ? 'service' : 'reports', exportRecords: 'reports',
       backup: 'service', events: 'service', help: 'service'
     }[route?.page];
     if (section) params = { ...params, section };

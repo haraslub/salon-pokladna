@@ -57,7 +57,7 @@ function practice({ go, offline }) {
   ];
 }
 
-function receiptSeller({ state, go, save, showError }) {
+function receiptSeller({ state, go, save, showError, clearError }) {
   const seller = state.receiptSellers?.at(-1);
   const panel = box('stack');
   const edit = form([
@@ -73,6 +73,7 @@ function receiptSeller({ state, go, save, showError }) {
     let preview;
     try { preview = change(state, action).receiptSellers.at(-1); }
     catch (error) { return showError(error); }
+    clearError();
     const question = heading('Souhlasí údaje?');
     question.tabIndex = -1;
     panel.replaceChildren(question, box('sheet stack', text(preview.name, 'bold'), text('IČO ' + preview.ico)),
@@ -113,7 +114,7 @@ function cashierSettings({ state, go, offline, route }) {
     button('Záznam potíží', () => go('events')),
     button('Diagnostika', () => go('help', { technical: true })),
     heading('Stav EET'), trial.summary(),
-    !state.entries.length && text('Zatím žádné prodeje.'),
+    state.entries.length ? button('Hlášení za den', () => go('daily', { technical: true })) : text('Zatím žádné prodeje.'),
     trial.reconnect(),
     text('Jen ukázkové prodeje. Částka, čas a čísla záznamu jdou do testu Finanční správy.', 'hint'),
     heading('Připojení'), connection(offline)

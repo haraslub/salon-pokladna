@@ -37,7 +37,7 @@ export function entryButton({ state, go, route }, entry, grouped = false) {
       span('method', METHODS[method], type === 'sale' && span('receipt-id', ' · č. ' + id)),
       label !== status.saved && span('state-label', icon(saved ? 'undo' : signs[entry.status]), label),
       transfer && span(check && check.result !== 'pending' ? 'transfer-ok' : 'transfer-wait', transferLabel(entry, check)),
-      trial && !trial.cashier && trial.status(id),
+      trial && (!trial.cashier || route.technical) && trial.status(id),
       !saved && span('edit-link', 'Dokončit')
     ), icon('next')
   ], () => go(saved ? 'receipt' : 'result', { id, count: route.count }), 'history-item ' + entry.status);
@@ -59,14 +59,16 @@ function daily(ctx) {
   const date = route.date ?? days[0];
   const selected = recent.filter(entry => day(entry.savedAt) === date);
   const index = days.indexOf(date);
+  const technical = route.technical;
+  const reports = !trial.cashier || technical;
   return [
-    back(() => go('tools'), trial?.cashier ? 'Zpět na přehledy' : 'Zpět do správy'),
-    title('Kontrola dne'), heading(date),
-    totals(state, selected[0].savedAt), !trial.cashier && trial.summary(false, date),
-    !trial.cashier && text(trial.salon ? 'Prodeje se odesílají hned. Tady zkontrolujete částky.' :
+    back(() => go('tools'), technical ? 'Zpět na servis' : trial.cashier ? 'Zpět na přehledy' : 'Zpět do správy'),
+    title(technical ? 'Hlášení za den' : 'Kontrola dne'), heading(date),
+    totals(state, selected[0].savedAt), reports && trial.summary(false, date),
+    reports && text(trial.salon ? 'Prodeje se odesílají hned. Tady zkontrolujete částky.' :
       'Každý prodej se posílá do testu hned. Tady jen kontrolujete částky.', 'hint'),
-    index > 0 && button('Novější den', () => go('daily', { date: days[index - 1] })),
-    index + 1 < days.length && button('Starší den', () => go('daily', { date: days[index + 1] })),
+    index > 0 && button('Novější den', () => go('daily', { technical, date: days[index - 1] })),
+    index + 1 < days.length && button('Starší den', () => go('daily', { technical, date: days[index + 1] })),
     heading('Záznamy za den · ' + selected.length),
     selected.map(entry => entryButton(ctx, entry, true)),
     button('Potřebuji pomoc', () => go('help'))
