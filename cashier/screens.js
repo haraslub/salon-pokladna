@@ -21,7 +21,7 @@ export function savedSale({ go }, entry) {
 
 function pendingQr(state) {
   const checks = lastChecks(state);
-  return state.entries.filter(entry => entry.status === 'saved' && entry.method === 'qr' &&
+  return state.entries.filter(entry => entry.status === 'saved' && entry.type === 'sale' && entry.method === 'qr' &&
     checks.get(entry.id)?.result !== 'matched');
 }
 
@@ -61,7 +61,7 @@ function qrChecks({ state, route, go, save, incident }) {
       reviewed([icon('check'), 'Ano, peníze přišly'], () => mark(id, 'matched'))
     ];
   }
-  const last = state.paymentChecks.at(-1);
+  const last = state.paymentChecks?.at(-1);
   const checked = last?.result === 'matched' && last.id === route.checked;
   return [
     back(toSale, 'Zpět k prodeji'), title('QR platby'),
@@ -208,7 +208,7 @@ export function callForHelp(onCall) {
   }, 'call'), hint];
 }
 
-function confirm({ state, route, go, save, incident }) {
+function confirm({ state, route, go, save, incident, hosted }) {
   const { lines, method } = state.draft;
   const { amount, rounding } = quote(state, method, lines);
   const qr = method === 'qr';
@@ -221,7 +221,7 @@ function confirm({ state, route, go, save, incident }) {
     panel('Prodej pozastaven', amount, METHODS[method], 'wait', 'attention'),
     text('Peníze znovu nevybírejte.', 'bold center'),
     text(qr ? 'Zeptejte se zákaznice, zda platbu odeslala.' : 'Ověřte, zda už máte peníze.', 'center'),
-    callForHelp(() => incident('help')),
+    hosted ? button('Zavolat pro pomoc', () => go('help'), 'call') : callForHelp(() => incident('help')),
     button('Zpět ke kontrole', ask)
   ];
   if (route.paid) return [title('Zkontrolujte prodej'), review, notice('Peníze znovu nevybírejte.', 'attention'),
@@ -232,7 +232,7 @@ function confirm({ state, route, go, save, incident }) {
     reviewed(qr ? 'Ještě neodeslala' : 'Ještě nezaplatila',
       () => save({ type: 'method', method: null }, 'sale'), '')];
   return [title(METHODS[method]), review,
-    qr && box('practice-code', icon('qr'), 'Zkouška · neplatit'),
+    hosted ? text('Zkouška EET · neplatit', 'center hint') : qr && box('practice-code', icon('qr'), 'Zkouška · neplatit'),
     text(question, 'bold center'),
     reviewed([icon('check'), qr ? 'Ano, odeslala' : 'Převzala jsem ' + money(amount)], finish),
     qr && pause(),

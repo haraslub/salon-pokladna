@@ -11,6 +11,7 @@ import { catalogue } from './catalog.js';
 import { reviewing } from './review.js';
 import { offlineNotice, training } from './practice.js';
 
+const guarded = trial?.salon || trial?.cashier;
 const screens = { ...selling, ...catalogue, ...reviewing,
   ...(trial?.salon ? { practice: training.practice, tools: training.tools } : { ...training, backup, restored }), ...trial?.screens };
 const main = document.querySelector('main');
@@ -130,7 +131,7 @@ function render(focusId, first = false) {
     button([icon(art), label], () => go(name), 'tab')));
   if (locked) nav.replaceChildren();
   renderStorage();
-  if (trial?.salon) {
+  if (guarded) {
     const changed = problem instanceof Outdated || problem instanceof Unreadable;
     if (trial.cashier) document.querySelector('header button').hidden = !!locked ||
       state.draft.lines.length > 0 || !['sale', 'result', 'overview'].includes(page);
@@ -232,7 +233,7 @@ async function recheckReview() {
     // Hide the old QR immediately. Rendering the code checks the revision.
     return render();
   }
-  if (!trial?.salon || !['confirm', 'checkPrice', 'returnReview', 'checkTransfer'].includes(route.page)) return;
+  if (!guarded || !['qrChecks', 'confirm', 'checkPrice', 'returnReview', 'checkTransfer'].includes(route.page)) return;
   const view = route;
   const same = () => route === view && !busy && !interrupted && !trial.session.locked();
   try {
@@ -255,7 +256,7 @@ if (trial) {
     if (document.hidden && trial.cashier && state?.draft.method && !busy && !interrupted && !problem) {
       navigate('confirm', { resumed: true }, null, true);
     }
-    if (!document.hidden && (trial.salon || document.querySelector('#qr-content canvas'))) recheckReview();
+    if (!document.hidden && (guarded || document.querySelector('#qr-content canvas'))) recheckReview();
   });
   window.addEventListener('pageshow', event => {
     if (event.persisted) {
@@ -279,7 +280,7 @@ async function retryDraft() {
     dirty = false;
     trial?.incident?.('draftRecovered');
     problem = null;
-    if (trial?.salon) trial.sync(state);
+    if (guarded) trial.sync(state);
     navigate(route.page, route, null, true);
     announcement.textContent = 'Rozdělaný prodej je uložený.';
   } catch (error) {
@@ -297,10 +298,10 @@ async function save(action, page, params = {}, focusId) {
   clearError();
   let next;
   try {
-    if (trial?.salon) trial.guard(state, action);
+    if (guarded) trial.guard(state, action);
     if (action.type === 'restore') {
       if (!emptyPhone(state)) throw new InputError('Tady už máte vlastní data.');
-      next = { ...action.state, revision: state.revision };
+      next = { ...(trial?.expand ? trial.expand(action.state) : action.state), revision: state.revision };
     } else {
       next = change(state, action);
       trial?.checkNewEntries(state, next);
@@ -335,7 +336,7 @@ async function commit(request) {
     const changed = error instanceof Outdated || error instanceof Unreadable;
     trial?.incident?.(changed ? 'conflict' : 'write', next.entries.length > state.entries.length ?
       next.entries.length : undefined, error.name);
-    if (trial?.salon && (changed || next.entries.length > state.entries.length)) {
+    if (guarded && (changed || next.entries.length > state.entries.length)) {
       interrupted = changed ? null : request;
       if (interrupted) {
         interrupted.marker = await trial.failed.keep(state, request);
@@ -360,7 +361,7 @@ async function commit(request) {
     busy = false;
     main.removeAttribute('aria-busy');
   }
-  if (trial?.salon || (trial && ['confirm', 'reverse', 'refund', 'correctPrice', 'restore'].includes(action.type))) {
+  if (guarded || (trial && ['confirm', 'reverse', 'refund', 'correctPrice', 'restore'].includes(action.type))) {
     trial.sync(state);
   }
   navigate(page, params, focusId, action.type !== 'method' || !action.method);
@@ -454,10 +455,10 @@ async function start() {
     state = await localData();
   } catch (error) {
     problem = error instanceof Unreadable || error instanceof Outdated ? error : { initial: true };
-    if (trial?.salon) return trial.session.lock('storage');
+    if (guarded) return trial.session.lock('storage');
     state = trial ? trial.init(samples()) : samples();
   }
-  if (trial?.salon) {
+  if (guarded) {
     try {
       interrupted = await trial.failed.restore(state);
       if (interrupted) {

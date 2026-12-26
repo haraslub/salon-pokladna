@@ -20,7 +20,8 @@ export function emptyPhone(state) {
 function safeArchive(state, trial) {
   const keys = ['items', 'draft', 'nextItem', 'favourites', 'version', 'revision', 'simulation', 'entries', 'receiptSellers'];
   if (trial) keys.push('register', 'paymentChecks');
-  if (!names(state, keys) || !validSnapshot(state) || (trial && !trial.valid(state))) return false;
+  if (trial?.cashier) keys.push('favouriteSlots');
+  if (!names(state, keys) || !validSnapshot(state, { cashier: !!trial?.cashier && state.favouriteSlots !== undefined }) || (trial && !trial.valid(state))) return false;
   if (state.nextItem >= Number.MAX_SAFE_INTEGER || !names(state.draft, ['lines', 'corrects', 'method'])) return false;
   if (!state.items.every(item => names(item, ['name', 'price', 'id', 'icon', 'kind']) &&
     (item.icon === undefined || ['face', 'brow', 'jar', 'bottle'].includes(item.icon)))) return false;

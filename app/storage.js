@@ -24,12 +24,13 @@ function snapshot(db, next) {
     read.onsuccess = () => {
       try {
         result = read.result === undefined ? (trial ? trial.init(samples()) : samples()) : read.result;
+        if (trial?.expand) result = trial.expand(result);
         if (!validSnapshot(result, { cashier: !!trial?.cashier }) || (trial && !trial.valid(result))) throw new Unreadable();
         if (!next) return;
         if (result.revision !== next.revision) throw new Outdated();
         result = { ...next, revision: next.revision + 1 };
         if (!validSnapshot(result, { cashier: !!trial?.cashier }) || (trial && !trial.valid(result))) throw new Unreadable();
-        store.put(result, KEY);
+        store.put(trial?.pack ? trial.pack(result) : result, KEY);
       } catch (error) {
         problem = error;
         tx.abort();

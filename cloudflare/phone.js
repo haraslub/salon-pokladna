@@ -224,6 +224,7 @@ async function openSession() {
   if (first) {
     trial.session = { profile: active.profile, readiness, lock, locked, signOutButton,
       get helpAvailable() { return active.helpAvailable === true; } };
+    trial.enableCashier?.(trial);
     trial.screens.signout = confirmSignOut;
     if (active.profile === 'helper') {
       const { lookup } = await import('./lookup.js');
@@ -249,7 +250,7 @@ function check() {
 window.addEventListener('online', check);
 window.addEventListener('pageshow', event => { if (event.persisted) check(); });
 window.addEventListener('storage', event => {
-  if (trial.salon && event.key === trial.failed.key && event.newValue) return lock('unsaved');
+  if ((trial.salon || trial.cashier) && event.key === trial.failed.key && event.newValue) return lock('unsaved');
   if (event.key !== key && event.key !== null) return;
   if (event.newValue === JSON.stringify(pending)) return retrySignOut();
   if (event.oldValue === JSON.stringify(pending) && event.newValue === null) return signedOut();

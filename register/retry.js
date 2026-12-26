@@ -4,7 +4,7 @@ import { validPeriod } from './period.js';
 // Only after a failed IndexedDB commit. Save enough to rebuild the
 // original request from the untouched draft or receipt. No new sale,
 // item labels, identity, account details or automatic confirmation.
-export function failedWrites(stage, change, storage = () => globalThis.localStorage) {
+export function failedWrites(stage, change, storage = () => globalThis.localStorage, validAt = validPeriod) {
   const key = 'salon:' + stage + ':unsaved';
   const read = () => storage().getItem(key);
   function clear(marker) {
@@ -40,7 +40,7 @@ export function failedWrites(stage, change, storage = () => globalThis.localStor
     const { register, generation, revision, count, at, action } = detail;
     if (detail.format !== undefined && detail.format !== 1) throw new Error('Review required');
     if (register !== state.register || generation !== state.generation ||
-        !Number.isSafeInteger(count) || count < 0 || count > state.entries.length || !validPeriod(stage, at) ||
+        !Number.isSafeInteger(count) || count < 0 || count > state.entries.length || !validAt(stage, at) ||
         !['confirm', 'reverse', 'correctPrice', 'refund'].includes(action.type)) throw new Error('Review required');
 
     // The browser may have closed after a successful retry but before

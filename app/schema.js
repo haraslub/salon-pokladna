@@ -33,7 +33,7 @@ export function validSnapshot(state, { cashier = false } = {}) {
     ids.add(item.id);
   }
   if (cashier) {
-    if (![3, 5].includes(state.favouriteSlots) || favourites.length !== state.favouriteSlots) return false;
+    if (![3, 5].includes(state.favouriteSlots) || favourites.length !== Math.min(items.length, state.favouriteSlots)) return false;
   } else if (state.favouriteSlots !== undefined || favourites.length > MAX_FAVOURITES) return false;
   if (new Set(favourites).size !== favourites.length) return false;
   for (const id of favourites) if (!ids.has(id)) return false;

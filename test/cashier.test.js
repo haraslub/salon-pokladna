@@ -48,3 +48,26 @@ test('diagnostics bound the history, omit arbitrary error text and survive a sto
   assert.ok(reopened.temporary());
   assert.match(reopened.lines()[0], /Další pokus/);
 });
+
+import { expand, pack } from '../cashier/hosted.js';
+import { archive, unpack } from '../app/archive.js';
+
+test('hosted checkout retains trial receipts, account profile data and old four-slot storage on rollback', () => {
+  const old = { ...samples(), favourites: [5, 6, 8, 3], register: 'PG-000000000001' };
+  const draft = change(change(old, { type: 'add', id: 1 }), { type: 'method', method: 'qr' });
+  assert.deepEqual(expand(draft).draft, draft.draft);
+  const saved = change(draft, { type: 'confirm' });
+  const state = expand(saved);
+  assert.deepEqual(state.entries, saved.entries);
+  assert.deepEqual(state.favourites.slice(0, 4), old.favourites);
+  assert.equal(state.favourites.length, 5);
+  const five = select(state, [8, 2, 4, 1, 5]);
+  assert.ok(validSnapshot(pack(five)));
+  assert.deepEqual(expand(pack(five)), five);
+  const trial = { cashier: true, valid: s => s.register === old.register };
+  assert.deepEqual(expand(unpack(archive(saved, trial), trial).state), state);
+  assert.deepEqual(unpack(archive(five, trial), trial).state, five);
+  const tiny = expand({ ...old, favourites: [], items: old.items.slice(0, 2) });
+  assert.ok(validSnapshot(tiny, { cashier: true }));
+  assert.deepEqual(tiny.favourites, [1, 2]);
+});

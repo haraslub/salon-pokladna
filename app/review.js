@@ -37,7 +37,7 @@ export function entryButton({ state, go, route }, entry, grouped = false) {
       span('method', METHODS[method], type === 'sale' && span('receipt-id', ' · č. ' + id)),
       label !== status.saved && span('state-label', icon(saved ? 'undo' : signs[entry.status]), label),
       transfer && span(check && check.result !== 'pending' ? 'transfer-ok' : 'transfer-wait', transferLabel(entry, check)),
-      trial && trial.status(id),
+      trial && (!trial.cashier || route.page === 'daily') && trial.status(id),
       !saved && span('edit-link', 'Dokončit')
     ), icon('next')
   ], () => go(saved ? 'receipt' : 'result', { id, count: route.count }), 'history-item ' + entry.status);
@@ -200,7 +200,7 @@ function receipt(ctx) {
       ticket.register && text(ticket.register, 'hint'),
       ticket.note && text(ticket.note, 'hint')),
     trial?.receiptActions ? trial.receiptActions(ticket) : receiptActions(ticket),
-    trial && trial.status(id, { alertsOnly: true }),
+    trial && !trial.cashier && trial.status(id, { alertsOnly: true }),
     source && button('Původní prodej č. ' + source, () => go('receipt', { id: source })),
     sale && info.remaining < signedAmount(entry) && heading(saleStatus(state, entry)),
     trial?.cashier ? button([icon('phone'), 'Potřebuji opravu'], () => {

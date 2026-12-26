@@ -51,6 +51,7 @@ function practice({ go, offline }) {
       link('book', 'Návod', 'guide', 'custom')) :
     box('pair preferences', link('edit', 'Ceník', 'catalog'), size.control,
       link('book', 'Návod', 'guide', 'custom'), link('gear', 'Správa', 'tools', 'admin')),
+    trial?.cashier && !trial.salon && button('Další nastavení', () => go('tools')),
     size.result, trial?.session?.signOutButton?.(go),
     box('settings-warning', connection(offline))
   ];

@@ -150,7 +150,7 @@ function basket(ctx) {
       h('h1', { class: 'row sum', tabIndex: -1 }, 'Celkem',
         h('strong', { class: priceClass(amount) }, money(amount)))),
     box('pair payments', payment(ctx, 'cash'), (!trial?.salon || trial.hasQr) && payment(ctx, 'qr')),
-    !trial?.salon && h('details', { class: 'other-payments' },
+    !trial?.salon && !trial?.cashier && h('details', { class: 'other-payments' },
       h('summary', {}, 'Další způsoby platby', icon('down')),
       box('stack', ['card', 'bank', 'other'].map(method => payment(ctx, method)))),
     box('stack order-actions',
