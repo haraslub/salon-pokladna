@@ -10,12 +10,14 @@ const operator = () => trial.session?.profile !== 'helper' && !trial.session?.lo
 const valid = value => /^(?:[1-9]\d{8}|\+[1-9]\d{7,14})$/.test(value);
 function number() {
   if (!operator()) return '';
+  if (trial.supportPhone) return trial.supportPhone;
   const saved = localStorage.getItem(key());
   return saved && valid(saved) ? saved : '';
 }
 
 export function contact({ route, go, showError }) {
   const leave = () => go(route.fromHelp ? 'help' : 'tools');
+  if (trial.supportPhone) return [back(leave), title('Pomoc'), call(go)];
   const start = [back(leave), title('Telefon na podporu')];
   let saved;
   try { saved = number(); }
@@ -47,11 +49,12 @@ function call(go) {
   try { phone = number(); } catch { /* The setup screen explains unavailable storage. */ }
   const label = [icon('phone'), 'Zavolat pro pomoc'];
   const setup = () => go('contact', { fromHelp: true });
+  if (!phone && trial.supportPhone) return null;
   if (!phone) return [button(label, setup, 'primary'), text('Nejdřív doplňte číslo na podporu.', 'hint center')];
   return h('a', { class: 'call', href: 'tel:' + phone, onclick(event) {
     try { if (number() === phone) return; } catch { /* A changed or unavailable number needs review. */ }
     event.preventDefault();
-    setup();
+    if (!trial.supportPhone) setup();
   } }, label);
 }
 

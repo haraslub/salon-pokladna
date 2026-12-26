@@ -274,7 +274,7 @@ function tools({ go }) {
     text('Jen ukázkové prodeje. Částka, čas a čísla záznamu jdou do testu Finanční správy.'),
     trial.session?.profile !== 'helper' && [
       button('Účet pro QR platby', () => go('qrAccount')),
-      button('Telefon na podporu', () => go('contact'))
+      !trial.supportPhone && button('Telefon na podporu', () => go('contact'))
     ]
   ];
 }

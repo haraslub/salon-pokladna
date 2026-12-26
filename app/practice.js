@@ -99,7 +99,7 @@ function cashierSettings({ state, go, offline, route }) {
     ...start('Pokladna'),
     button('Údaje na účtence', () => go('receiptSeller')),
     button('Účet pro QR platby', () => go('qrAccount')),
-    button('Telefon na podporu', () => go('contact'))
+    !trial.supportPhone && button('Telefon na podporu', () => go('contact'))
   ];
   if (route.section === 'reports') return [
     ...start('Přehledy'),
@@ -124,7 +124,8 @@ function cashierSettings({ state, go, offline, route }) {
   ], () => go('tools', { section }), 'history-item settings-group');
   return [
     back(() => go('practice'), 'Zpět na nastavení'), title('Další nastavení'),
-    group('checkout', 'receipt', 'Pokladna', 'Údaje na účtence, účet pro QR platby a telefon pro pomoc'),
+    group('checkout', 'receipt', 'Pokladna', trial.supportPhone ?
+      'Údaje na účtence a účet pro QR platby' : 'Údaje na účtence, účet pro QR platby a telefon pro pomoc'),
     group('reports', 'stats', 'Přehledy', 'Kontrola dne a export pro účetní'),
     group('service', 'gear', 'Servis', 'Záloha a obnova, stav EET, připojení a záznam potíží')
   ];
