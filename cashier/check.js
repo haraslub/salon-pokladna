@@ -37,6 +37,36 @@ async function run(width, large, reader) {
   };
   const visible = word => p.getByText(word, { exact: true }).first().waitFor();
   const no = async word => assert.equal(await p.getByText(word, { exact: true }).count(), 0, name + word);
+  const checkLater = async id => {
+    const reminder = 'QR ke kontrole · 1';
+    const payment = new RegExp('Č. ' + id + '.*800 Kč');
+    await tap('Prodej');
+    if (!reader) await p.reload();
+    await visible(reminder);
+    await screen('reminder');
+    await tap(reminder);
+    await visible('Ke kontrole · 1');
+    await no('Hotovo');
+    await screen('checks');
+    await tap(payment);
+    assert.equal((await p.locator('main').innerText()).match(/800 Kč/g)?.length, 1);
+    await screen('bank');
+    await tap('Zkontroluji později');
+    await visible(reminder);
+    await tap(reminder);
+    await tap(payment);
+    await burst('Ano, peníze přišly', 3);
+    await visible('Všechny QR platby jsou zkontrolované.');
+    await screen('checked');
+    await tap('Vrátit ke kontrole');
+    await visible('Ke kontrole · 1');
+    await tap(payment);
+    await tap('Ano, peníze přišly');
+    await tap('Hotovo');
+    if (!reader) await p.reload();
+    await visible('Jiná částka');
+    await no(reminder);
+  };
   if (reader) {
     await p.route('**/*', r => {
       if (r.request().url() !== 'https://salon.invalid/local') {
@@ -107,14 +137,17 @@ async function run(width, large, reader) {
     await tap('Ano, odeslala');
     await tap('Uložit bez další platby');
     await visible('Účtenka č. 2');
+    await no('QR ke kontrole · 1');
+    await no('Ano, peníze přišly');
     await screen('qr');
     await tap('Účtenky');
     assert.deepEqual(await p.locator('main h2').allTextContents(), ['Dnes', '25. 12. 2026']);
     await screen('receipts');
     await tap('Přehled zkoušky');
-    await visible('QR ke kontrole · 1');
+    await visible('Čeká na ruční kontrolu.');
     await visible('EET potvrzeno · simulace');
     await tap('Zpět do pokladny');
+    await checkLater(2);
   }
   if (width === 360 && !large) {
     await tap('Jiná částka');
@@ -182,6 +215,8 @@ async function run(width, large, reader) {
     await visible('Účtenka č. 3');
     assert.equal((await p.locator('.sale-panel').innerText()).replace(/\s+/gu, ' '), 'Prodej uložen 800 Kč QR');
     await no('Platba neověřena');
+    await no('QR ke kontrole · 1');
+    await no('Ano, peníze přišly');
     await screen('qr');
     await tap('Nový prodej');
     await visible('Jiná částka');
@@ -198,14 +233,15 @@ async function run(width, large, reader) {
     await tap('Přehled zkoušky');
     await visible('EET čeká · automatický pokus do 30 s');
     await screen('log');
-    await tap('Ověřit přijetí');
-    await tap('Zatím ne');
-    await visible('QR ke kontrole · 1');
-    await tap('Ověřit přijetí');
-    await tap('Ano, ověřeno');
-    await visible('Přijetí ověřeno ručně.');
-    await no('QR ke kontrole · 1');
+    await visible('Čeká na ruční kontrolu.');
+    await no('Ověřit přijetí');
     await tap('Zpět do pokladny');
+    await checkLater(3);
+    await tap('Přehled zkoušky');
+    await visible('Přijetí ověřeno ručně.');
+    assert.match(await p.locator('.events').innerText(), /QR vráceno ke kontrole/);
+    await tap('Zpět do pokladny');
+    await tap('Účtenky');
     assert.equal(await p.locator('main .history-item').count(), 3);
     await tap('Pomoc');
     await tap('Zavolat pro pomoc');

@@ -2,12 +2,12 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { change, dayTotals, METHODS, signedAmount } from '../app/model.js';
 import { money, InputError } from '../app/money.js';
-import { back, box, button, h, heading, notice, reviewed, row, text, title } from '../app/ui.js';
+import { back, box, button, h, heading, notice, row, text, title } from '../app/ui.js';
 import { lastChecks } from '../app/transfers.js';
 import { icon } from '../app/icons.js';
 import { failedWrites } from '../register/retry.js';
 import { events, protectTaps } from './events.js';
-import { callForHelp, screens, savedSale, lastSale, failurePanel, editBasket } from './screens.js';
+import { callForHelp, screens, awaitingTransfers, savedSale, lastSale, failurePanel, editBasket } from './screens.js';
 
 const dbName = 'salon-local-review-v1';
 // The private reader is an isolated document without a storage origin.
@@ -39,14 +39,10 @@ function guide({ go }) {
     text('Pro jinou cenu vyberte „Jiná částka“. Ceník tím nezměníte.'),
     text('Zkontrolujte celkovou částku. U hotovosti potvrďte až po převzetí peněz.'),
     text('U QR se zeptejte zákaznice, zda platbu odeslala. Po uložení už v účtenkách nic nepotvrzujete.'),
+    text('Po práci otevřete „QR ke kontrole“. Přijetí potvrďte, až platbu uvidíte na účtu. Pokud si nejste jistá, zvolte „Zkontroluji později“.'),
     text('Pokud si nejste jistá platbou, prodej pozastavte. Nevybírejte peníze znovu.'),
     back(() => go('practice'))];
 }
-function pending(state) {
-  const checks = lastChecks(state);
-  return state.entries.filter(entry => entry.method === 'qr' && checks.get(entry.id)?.result !== 'matched');
-}
-
 // Only simulated reporting. Bank checks never follow a reporting acknowledgement.
 const delays = new Map();
 function schedule(id, expires) {
@@ -63,10 +59,11 @@ function schedule(id, expires) {
     if (dialog.open) paint();
   }, Math.max(0, expires - Date.now()));
 }
-let seen;
+let seen, seenChecks;
 function sync(state) {
   if (seen === undefined) {
     seen = state.entries.length;
+    seenChecks = state.paymentChecks.length;
     try {
       const delayed = JSON.parse(scratch?.getItem(dbName + ':delays') || '[]');
       for (const [id, at] of delayed) {
@@ -74,6 +71,10 @@ function sync(state) {
       }
     } catch { incident('storage'); }
   }
+  for (const check of state.paymentChecks.slice(seenChecks)) {
+    incident(check.result === 'matched' ? 'verified' : 'reopened', check.id);
+  }
+  seenChecks = state.paymentChecks.length;
   for (const entry of state.entries.slice(seen)) {
     if (entry.method === 'qr') incident('qr', entry.id);
     if (delayNext) {
@@ -90,35 +91,19 @@ function paint() {
   const state = api?.getState();
   const lines = log.lines();
   const today = state && dayTotals(state);
-  const transfers = state ? new Set(pending(state)) : new Set();
+  const checks = state && lastChecks(state);
   const report = entry =>
     box('sheet stack', heading('Č. ' + entry.id + ' · ' + money(signedAmount(entry))),
       text(METHODS[entry.method] + ' · ' + new Date(entry.savedAt).toLocaleString('cs-CZ'), 'hint'),
       text(delays.has(entry.id) ? 'EET čeká · automatický pokus do 30 s' : 'EET potvrzeno · simulace',
         'notice ' + (delays.has(entry.id) ? 'attention' : 'positive')),
-      transfers.has(entry) && [
-        text('Přijetí peněz ověřte v bance.'),
-        !state.draft.method && !api.interrupted() && button('Ověřit přijetí', () => {
-          dialog.replaceChildren(box('stack', heading('Účtenka č. ' + entry.id),
-            text('Ověřili jste v bance přijetí ' + money(signedAmount(entry)) + '?'),
-            button('Zatím ne', paint), reviewed('Ano, ověřeno', async () => {
-              close();
-              await api.save({ type: 'checkTransfer', result: 'matched', id: entry.id }, 'overview');
-              if (!pending(api.getState()).some(e => e.id === entry.id)) {
-                incident('verified', entry.id);
-                paint();
-                dialog.showModal();
-              }
-            })));
-        })],
-      entry.method === 'qr' && !transfers.has(entry) && text('Přijetí ověřeno ručně.'));
-  const other = state?.entries.filter(entry => !transfers.has(entry)).reverse() ?? [];
+      entry.method === 'qr' && text(checks.get(entry.id)?.result === 'matched' ?
+        'Přijetí ověřeno ručně.' : 'Čeká na ruční kontrolu.'));
   const toggle = (label, active, fn) => button([active && icon('check'), label], () => { fn(); paint(); },
     active ? 'chosen' : '', { 'aria-pressed': String(active) });
   dialog.replaceChildren(box('stack', button('Zpět do pokladny', close, 'primary'),
     heading('Přehled zkoušky'), text('Pouze ukázka. Nic se neodesílá.', 'hint'),
     log.temporary() && notice('Po zavření náhledu se historie nezachová.', 'attention'),
-    transfers.size > 0 && [heading('QR ke kontrole · ' + transfers.size), [...transfers].reverse().map(report)],
     today && box('sheet summary', row('Dnešní prodeje', today.net, 'sum'),
       row('Hotově', today.methods.cash ?? 0), row('QR', today.methods.qr ?? 0)),
     state && !api.interrupted() && [
@@ -127,7 +112,7 @@ function paint() {
       state.draft.method && button('Přerušit platbu', () => { close(); api.go('confirm', { resumed: true }); })
     ],
     heading('Záznam potíží'), lines.length ? h('pre', { class: 'events' }, lines.join('\n\n')) : text('Zatím bez potíží.'),
-    other.length > 0 && [heading(transfers.size ? 'Ostatní prodeje' : 'Uložené prodeje'), other.map(report)],
+    state?.entries.length > 0 && [heading('Uložené prodeje'), state.entries.slice().reverse().map(report)],
     !state?.entries.length && text('Zatím žádné prodeje.'),
     button('Zavřít', close)));
 }
@@ -158,7 +143,7 @@ export const trial = {
   failed: failedWrites('local-review', change, () => scratch),
   guard(state, action) {
     if (['discount', 'reverse', 'correctPrice', 'refund', 'reenter'].includes(action.type) ||
-        (state.draft.lines.length && ['saveItem', 'reorder', 'deleteItem', 'setFavourites'].includes(action.type)) ||
+        (state.draft.lines.length && ['saveItem', 'reorder', 'deleteItem', 'setFavourites', 'checkTransfer'].includes(action.type)) ||
         (state.draft.method && !['confirm', 'method'].includes(action.type))) {
       throw new InputError('Nejdřív dokončete prodej.');
     }
@@ -169,7 +154,7 @@ export const trial = {
       throw new DOMException('Simulated storage error', 'QuotaExceededError');
     }
   },
-  checkNewEntries() {}, summary: () => null, awaitingTransfers: () => null, status: () => null, sellerDetails: () => [],
+  checkNewEntries() {}, summary: () => null, awaitingTransfers, status: () => null, sellerDetails: () => [],
   receiptActions: () => sessionOnly ? text('Tisk je dostupný v místní kopii.', 'hint') :
     button([icon('print'), 'Vytisknout'], () => window.print()),
   screens: { ...screens, guide, help },

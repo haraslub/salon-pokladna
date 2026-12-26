@@ -8,10 +8,11 @@ const labels = {
   pause: 'Nejistá platba pozastavena', resume: 'Přerušená platba',
   pending: 'Čeká na odeslání EET', sent: 'Zpoždění EET vyřešeno',
   qr: 'QR uloženo ke kontrole', verified: 'Přijetí ručně ověřeno',
+  deferred: 'Kontrola QR odložena', reopened: 'QR vráceno ke kontrole',
   help: 'Otevřena pomoc', retry: 'Další pokus o uložení', register: 'Obnovu je třeba zkontrolovat',
   offline: 'Odpojeno', online: 'Připojeno', price: 'Změna ceny', correction: 'Žádost o opravu'
 };
-const pages = { sale: 'Prodej', confirm: 'Potvrzení platby', result: 'Výsledek', edit: 'Úprava ceny',
+const pages = { qrChecks: 'Kontrola QR', sale: 'Prodej', confirm: 'Potvrzení platby', result: 'Výsledek', edit: 'Úprava ceny',
   receipt: 'Účtenka', priceReview: 'Kontrola ceny', overview: 'Účtenky', units: 'Počet kusů',
   custom: 'Jiná částka', list: 'Nabídka', favourites: 'Oblíbené', start: 'Spuštění',
   help: 'Pomoc', catalog: 'Ceník', practice: 'Nastavení', pick: 'Výběr položky' };

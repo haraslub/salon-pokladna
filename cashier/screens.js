@@ -1,5 +1,6 @@
 import { itemById, MAX_QTY, METHODS, quote, signedAmount } from '../app/model.js';
-import { clock, money, priceFrom } from '../app/money.js';
+import { clock, day, money, priceFrom } from '../app/money.js';
+import { lastChecks } from '../app/transfers.js';
 import { icon } from '../app/icons.js';
 import { back, box, button, h, heading, itemLines, notice, priceClass, reviewed, roundingRow, row, span, text, title } from '../app/ui.js';
 
@@ -22,6 +23,69 @@ export function lastSale({ state }) {
   const last = state.entries.at(-1);
   return last && box('recent-sale', row('Poslední prodej', signedAmount(last), 'bold'),
     box('row', span('', METHODS[last.method] + ' · ' + clock(last.savedAt)), span('', 'Účtenka č. ' + last.id)));
+}
+
+function pendingQr(state) {
+  const checks = lastChecks(state);
+  return state.entries.filter(entry => entry.status === 'saved' && entry.method === 'qr' &&
+    checks.get(entry.id)?.result !== 'matched');
+}
+
+// Only show this reminder between sales, never in the receipt list or at checkout.
+export function awaitingTransfers({ state, route, go }) {
+  if (route.page !== 'sale' || state.draft.lines.length) return null;
+  const count = pendingQr(state).length;
+  return count > 0 && button([icon('wait'), span('grow', 'QR ke kontrole · ' + count), icon('next')],
+    () => go('qrChecks'), 'category qr-reminder');
+}
+
+function qrChecks({ state, route, go, save, incident }) {
+  const pending = pendingQr(state);
+  const selected = pending.find(entry => entry.id === route.id);
+  const toSale = () => go('sale');
+  const stamp = entry => day(entry.savedAt) + ' · ' + clock(entry.savedAt);
+  const mark = (id, result) => save({ type: 'checkTransfer', id, result }, 'qrChecks',
+    result === 'matched' ? { checked: id } : { reopened: id });
+  if (selected) {
+    const { id } = selected;
+    const amount = signedAmount(selected);
+    const similar = state.entries.some(other => other.id !== id && other.method === 'qr' &&
+      day(other.savedAt) === day(selected.savedAt) && signedAmount(other) === amount);
+    return [
+      back(() => go('qrChecks'), 'Zpět na seznam'),
+      title('Vidíte platbu na účtu?'),
+      box('sheet stack center', text(stamp(selected)), text(money(amount), 'amount ' + priceClass(amount)),
+        text(selected.lines.map(line => line.name).join(', '), 'bold'),
+        text('Účtenka č. ' + id, 'hint')),
+      similar && text('Stejná částka se ten den opakuje. Každý převod počítejte jen jednou.', 'bold'),
+      text('Nanečisto · bez připojení k bance', 'center hint'),
+      button('Zkontroluji později', () => {
+        incident('deferred', id);
+        if (pending.length > 1) go('qrChecks');
+        else toSale();
+      }),
+      reviewed([icon('check'), 'Ano, peníze přišly'], () => mark(id, 'matched'))
+    ];
+  }
+  const last = state.paymentChecks.at(-1);
+  const checked = last?.result === 'matched' && last.id === route.checked;
+  return [
+    back(toSale, 'Zpět k prodeji'), title('QR platby'),
+    checked && [notice('Účtenka č. ' + last.id + ' · přijetí potvrzeno.'),
+      button([icon('undo'), 'Vrátit ke kontrole'], () => mark(last.id, 'pending'))],
+    route.reopened && text('Účtenka č. ' + route.reopened + ' je zpět v seznamu.'),
+    pending.length ? [
+      text('Až budete mít čas, porovnejte platby s výpisem z účtu.'),
+      heading('Ke kontrole · ' + pending.length),
+      pending.map(entry => button([
+        span('grow', span('history-date', stamp(entry)),
+          span('history-amount', 'Č. ' + entry.id,
+            h('strong', { class: priceClass(signedAmount(entry)) }, money(signedAmount(entry)))),
+          span('edit-link', 'Zkontrolovat')),
+        icon('next')], () => go('qrChecks', { id: entry.id }), 'history-item'))
+    ] : text('Všechny QR platby jsou zkontrolované.'),
+    !pending.length && button('Hotovo', toSale, 'primary')
+  ];
 }
 
 export function failurePanel({ next, marker }, retry) {
@@ -181,4 +245,4 @@ function confirm({ state, route, go, save, incident }) {
     back(() => go('sale', { editPayment: true }), 'Upravit prodej')];
 }
 
-export const screens = { units, favourites, priceReview, confirm };
+export const screens = { qrChecks, units, favourites, priceReview, confirm };
