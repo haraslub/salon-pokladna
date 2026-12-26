@@ -28,16 +28,28 @@ test('sign-out is deliberate, easy to cancel and keeps the receipt and unfinishe
     await expect(button('Odhlásit se')).toHaveCount(0);
     await tap(/Ošetření/);
     await tap('Hotově');
-    await tap('Potvrdit prodej');
-    await expect(page.getByText('Test EET potvrzen', { exact: true })).toBeVisible();
+    await button(/Převzala/).press('Enter');
+    await expect(page.getByText('Prodej uložen', { exact: true })).toBeVisible();
+    await expect.poll(() => access.accepted.length).toBe(1);
     await tap('Nový prodej');
-    await tap(/Krém/);
     await tap('Nastavení');
+    // A draft hides settings on that phone. Another open window can still sign out.
+    const other = await page.context().newPage();
+    try {
+      await other.goto(page.url());
+      const draft = controls(other);
+      await draft.tap(/Krém/);
+      await draft.button('Přidat 1 kus').press('Enter');
+      await expect(draft.button('Hotově')).toBeVisible();
+      await expect(draft.button('Nastavení')).toBeHidden();
+    } finally { await other.close(); }
     await quickRepeat(page, button('Odhlásit se'));
     await heading('Odhlásit se?');
     await expect(page.locator('main')).toContainText('Cloudflare');
     await expect(page.locator('main')).toContainText('Google');
-    await tap('Zůstat v Salonu');
+    expect(access.signouts).toBe(0);
+    await button('Zůstat v Salonu').press('Enter');
+    await heading('Nastavení');
     await expect(button('Odhlásit se')).toBeFocused();
     expect(access.signouts).toBe(0);
     await button('Odhlásit se').press('Enter');
@@ -53,7 +65,7 @@ test('sign-out is deliberate, easy to cancel and keeps the receipt and unfinishe
     await tap(login);
     await sum('250');
     await tap('Účtenky');
-    await sum('800');
+    await expect(page.locator('main .history-item')).toHaveText(/800\s*Kč/);
     expect([access.signouts, access.signins]).toEqual([1, 1]);
     expect(access.accepted.map(row => [row.sequence, row.cents])).toEqual([[1, 80000]]);
   });
@@ -68,7 +80,8 @@ test('an offline logout locks both tabs, survives a restart and pauses the outbo
       await controls(other).sum('800');
       const reconnect = await disconnect(page, server);
       await ui.tap('Hotově');
-      await ui.tap('Potvrdit prodej');
+      await ui.button(/Převzala/).press('Enter');
+      await expect(page.getByText('Prodej uložen', { exact: true })).toBeVisible();
       await review(ui);
       await ui.tap(confirm);
       await locked(page, retry);
@@ -91,12 +104,11 @@ test('an offline logout locks both tabs, survives a restart and pauses the outbo
       expect(access.signins).toBe(0);
       await resume();
       await ui.tap(login);
-      await ui.tap('Účtenky');
-      await ui.tap('Nastavení');
-      await ui.tap('Správa');
+      await ui.heading('Výběr položek');
+      await page.goto(new URL('/?udrzba', page.url()).href);
       await expect(page.getByText('Test EET potvrzen u všech záznamů.')).toBeVisible();
       await ui.tap('Účtenky');
-      await ui.sum('800');
+      await expect(page.locator('main .history-item')).toHaveText(/800\s*Kč/);
       expect(access.accepted.map(row => [row.sequence, row.cents])).toEqual([[1, 80000]]);
       await locked(other, login);
     } finally { await other.close(); }
@@ -154,17 +166,22 @@ test('a late successful session check cannot restore offline access after logout
   });
 });
 
-test('with local storage blocked the open tabs still lock and retry survives reload', async ({ page }) => {
-  await page.context().addInitScript(() => {
+test('losing storage while signed in still locks both tabs and preserves the sign-out retry', async ({ page }) => {
+  const blockStorage = () => {
+    if (sessionStorage.getItem('test-storage-restored')) return;
     Object.defineProperty(window, 'localStorage', {
       get() { throw new DOMException('Unavailable', 'SecurityError'); }
     });
-  });
+  };
   await phone(page, async (ui, access) => {
     const other = await page.context().newPage();
     try {
       await other.goto(page.url());
       await controls(other).heading('Výběr položek');
+      // Opening the cashier needs storage to check for an interrupted sale.
+      await page.context().addInitScript(blockStorage);
+      await page.evaluate(blockStorage);
+      await other.evaluate(blockStorage);
       await review(ui);
       access.logoutError = 503;
       await ui.tap(confirm);
@@ -177,57 +194,83 @@ test('with local storage blocked the open tabs still lock and retry survives rel
       await locked(page, login);
       await locked(other, login);
       await ui.tap(login);
+      await expect(page.getByRole('dialog')).toContainText('Pokladna potřebuje kontrolu.');
+      await expect(page.locator('main')).toBeHidden();
+      await page.evaluate(() => sessionStorage.setItem('test-storage-restored', 'yes'));
+      await ui.tap('Zkusit znovu');
       await ui.heading('Výběr položek');
       expect([access.signouts, access.signins]).toEqual([2, 1]);
     } finally { await other.close(); }
   });
 });
 
-test('a failed save warns before logout and cancelling keeps the unsaved draft', async ({ page }) => {
-  await phone(page, async (ui, access) => {
-    await page.evaluate(() => {
-      const put = IDBObjectStore.prototype.put;
-      IDBObjectStore.prototype.put = function (...args) {
-        const request = put.apply(this, args);
-        this.transaction.abort();
-        return request;
-      };
+for (const profile of ['operator', 'helper']) {
+  test(profile + ' protects an unsaved draft from sign-out', async ({ page }) => {
+    await phone(page, async (ui, access) => {
+      access.profile = profile;
+      await page.reload();
+      await ui.heading('Výběr položek');
+      await page.evaluate(() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (...args) {
+          const request = put.apply(this, args);
+          IDBObjectStore.prototype.put = put;
+          this.transaction.abort();
+          return request;
+        };
+      });
+      await ui.tap(/Ošetření/);
+      if (profile === 'operator') {
+        await ui.heading('Nejdřív uložte rozdělaný prodej.');
+        await expect(ui.button('Nastavení')).toBeHidden();
+        await expect(ui.button('Odhlásit se')).toHaveCount(0);
+        await ui.tap('Zkusit uložit');
+      } else {
+        await review(ui);
+        await expect(page.locator('main')).toContainText('Neuložené změny se ztratí.');
+        await ui.tap('Zůstat v Salonu');
+        await ui.tap('Zpět k prodeji');
+      }
+      await ui.sum('800');
+      expect(access.signouts).toBe(0);
     });
-    await ui.tap(/Ošetření/);
-    await review(ui);
-    await expect(page.locator('main')).toContainText('Neuložené změny se ztratí.');
-    await ui.tap('Zůstat v Salonu');
-    await ui.tap('Zpět k prodeji');
-    await ui.sum('800');
-    expect(access.signouts).toBe(0);
   });
-});
 
-test('an unreadable register still lets the user sign out without touching its contents', async ({ page }) => {
-  await phone(page, async (ui, access) => {
-    await ui.tap(/Ošetření/);
-    await page.addInitScript(() => {
-      const get = IDBObjectStore.prototype.get;
-      IDBObjectStore.prototype.get = function (...args) {
-        const read = get.apply(this, args);
-        read.addEventListener('success', () => { if (read.result) read.result.favourites = [990]; });
-        return read;
-      };
+  test(profile + ' keeps an unreadable register intact during recovery', async ({ page }) => {
+    await phone(page, async (ui, access) => {
+      access.profile = profile;
+      await page.reload();
+      await ui.heading('Výběr položek');
+      await ui.tap(/Ošetření/);
+      await page.addInitScript(() => {
+        const get = IDBObjectStore.prototype.get;
+        IDBObjectStore.prototype.get = function (...args) {
+          const read = get.apply(this, args);
+          read.addEventListener('success', () => { if (read.result) read.result.favourites = [990]; });
+          return read;
+        };
+      });
+      await page.reload();
+      if (profile === 'operator') {
+        await expect(page.getByRole('dialog')).toContainText('Uložené prodeje nejdou otevřít.');
+        await expect(ui.button('Odhlásit se')).toHaveCount(0);
+        expect(access.signouts).toBe(0);
+      } else {
+        await ui.heading('Cvičení nelze otevřít');
+        await ui.tap('Odhlásit se');
+        await ui.tap(confirm);
+        await locked(page, login);
+      }
+      expect(access.requests).toEqual([]);
+      const clean = await page.context().newPage();
+      try {
+        await clean.goto(page.url());
+        if (profile === 'helper') await controls(clean).tap('Přihlásit znovu');
+        await controls(clean).sum('800');
+      } finally { await clean.close(); }
     });
-    await page.reload();
-    await ui.heading('Cvičení nelze otevřít');
-    await ui.tap('Odhlásit se');
-    await ui.tap(confirm);
-    await locked(page, login);
-    expect(access.requests).toEqual([]);
-    const clean = await page.context().newPage();
-    try {
-      await clean.goto(page.url());
-      await controls(clean).tap('Přihlásit znovu');
-      await controls(clean).sum('800');
-    } finally { await clean.close(); }
   });
-});
+}
 
 test('an overlapping second touch cannot confirm or remove the next keyboard stop', async ({ page }) => {
   await page.clock.install({ time: new Date() });
@@ -240,10 +283,9 @@ test('an overlapping second touch cannot confirm or remove the next keyboard sto
     await ui.tap('Zůstat v Salonu');
     await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
     // Place the initiating touch over the next button on every viewport.
-    // Keep the 400 ms guard active even on a slow browser or screen reader.
+    // The cashier guards the touch coordinates and keeps keyboard focus available.
     await ui.button('Odhlásit se').dispatchEvent('click', { detail: 1, clientX: x, clientY: y });
     await ui.heading('Odhlásit se?');
-    await expect(control).toBeDisabled();
     await page.keyboard.press('Tab');
     await expect(control).toBeFocused();
     await expect(control).toBeInViewport();
