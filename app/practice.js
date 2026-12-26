@@ -46,6 +46,9 @@ function practice({ go, offline }) {
   return [
     back(() => go('sale'), 'Zpět k prodeji'), title('Nastavení'),
     trial && trial.summary(true),
+    trial?.cashier ? box('pair preferences', link('edit', 'Ceník', 'catalog'),
+      link('star', 'Oblíbené položky', 'favourites', 'product'), size.control,
+      link('book', 'Návod', 'guide', 'custom')) :
     box('pair preferences', link('edit', 'Ceník', 'catalog'), size.control,
       link('book', 'Návod', 'guide', 'custom'), link('gear', 'Správa', 'tools', 'admin')),
     size.result, trial?.session?.signOutButton?.(go),

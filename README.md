@@ -89,6 +89,12 @@ npm run browsers
 npm run test:browser
 ```
 
+### Local cashier review
+
+After installing the root dependencies, run `node cashier/build.js` and open `dist/salon-local.html` in a browser. Run `PLAYWRIGHT_BROWSERS_PATH=.playwright node cashier/check.js` for the touch and storage checks. Use only sample sales. The self-contained file uses a separate practice database where browser storage is available. An isolated reader keeps data only until reload. No reporting, bank, call or account connection is present.
+
+Choose **Přehled zkoušky** below the checkout to simulate a failed final save or a delayed report and review the last 100 diagnostic events. A blocked save retains the original request for **Zkusit uložit**. Keep the window open if storage is unavailable. Delayed reports are simulated separately from receipt storage and manual transfer checks. The review controls are for testing and provide no account separation. This build is independent of the hosted packages.
+
 The [release checklist](docs/testing.md#run-local-tests) explains the four pull request checks, the 100,000-sale simulation and how to reproduce a failing batch. For the complete run, install both browser engines as described there and run `npm run test:release -- --webkit`. All those checks use fictional records and local services. The separate `test:eet` and `start:eet` commands use the remote developer environment.
 
 ## Contribute safely

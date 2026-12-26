@@ -105,6 +105,21 @@ export function priceField(label, value = '') {
 }
 
 export function form(children, submitLabel, onsubmit) {
+  // A self-contained review can run in a reader without form navigation.
+  // Read its fields locally, with no submission or outbound request.
+  if (document.body.dataset.demo === 'local') {
+    const fields = h('form', { class: 'stack', noValidate: true }, children);
+    const accept = () => onsubmit(new FormData(fields));
+    fields.append(button(submitLabel, accept, 'primary'));
+    fields.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.defaultPrevented && !event.isComposing &&
+          event.target instanceof HTMLInputElement && event.target.type === 'text') {
+        event.preventDefault();
+        accept();
+      }
+    });
+    return fields;
+  }
   return h('form', {
     class: 'stack', noValidate: true,
     onsubmit(event) {

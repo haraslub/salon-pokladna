@@ -134,6 +134,7 @@ function result(ctx) {
   const { id, method, type } = entry;
   const saved = entry.status === 'saved';
   const pending = entry.status === 'pending';
+  if (trial?.cashier && saved && type === 'sale') return trial.savedSale(ctx, entry);
   const success = trial?.salon ? { sale: 'Prodej uložen', refund: 'Vrácení uloženo', reverse: 'Storno uloženo' } :
     { sale: 'Uloženo nanečisto', refund: 'Vráceno nanečisto', reverse: 'Stornováno nanečisto' };
   return [
@@ -198,11 +199,15 @@ function receipt(ctx) {
       text(ticket.method, 'bold'),
       ticket.register && text(ticket.register, 'hint'),
       ticket.note && text(ticket.note, 'hint')),
-    receiptActions(ticket),
+    trial?.receiptActions ? trial.receiptActions(ticket) : receiptActions(ticket),
     trial && trial.status(id, { alertsOnly: true }),
     source && button('Původní prodej č. ' + source, () => go('receipt', { id: source })),
     sale && info.remaining < signedAmount(entry) && heading(saleStatus(state, entry)),
-    receiptMenu(ctx, entry, info?.remaining),
+    trial?.cashier ? button([icon('phone'), 'Potřebuji opravu'], () => {
+      trial.incident('correction', id);
+      go('help');
+    }) :
+      receiptMenu(ctx, entry, info?.remaining),
     sale && [
       !info.remaining && [
         text('Už není co vrátit.', 'hint'),

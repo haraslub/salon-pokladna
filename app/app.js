@@ -18,7 +18,7 @@ const nav = document.querySelector('nav');
 const banner = document.querySelector('#storage');
 const alert = document.querySelector('#alert');
 const announcement = document.querySelector('#announcement');
-const draftEdits = ['add', 'custom', 'quantity', 'method', 'discount'];
+const draftEdits = ['add', 'addUnits', 'custom', 'quantity', 'method', 'discount'];
 let state;
 let route;
 let busy = false;
@@ -85,6 +85,10 @@ function home() {
 function renderStorage() {
   banner.replaceChildren();
   if (!problem) return;
+  if (interrupted && trial?.cashier) {
+    banner.append(trial.failurePanel(interrupted, () => commit(interrupted)));
+    return;
+  }
   trial?.trace(problem instanceof Outdated ? 'conflict' : problem instanceof Unreadable ? 'unreadable' : 'storage');
   document.querySelector('#offline')?.remove();
   let message = 'Neuloženo. Nezavírejte stránku. Zkuste to znovu.';
@@ -117,15 +121,27 @@ function render(focusId, first = false) {
   clearError();
   const { page } = route;
   trial?.trace(page);
+  if (trial?.cashier && page === 'confirm' && (route.resumed || route.paused)) {
+    trial.incident(route.paused ? 'pause' : 'resume', state.entries.length + 1);
+  }
+  const locked = trial?.cashier && (state.draft.method || problem);
   const links = [['sale', 'Prodej', 'bag'], ['overview', 'Účtenky', 'receipt'], [trial ? 'help' : 'guide', 'Pomoc', 'help']];
   nav.replaceChildren(...links.filter(([name]) => name !== page && (!state.cashRefund || name !== 'overview')).map(([name, label, art]) =>
     button([icon(art), label], () => go(name), 'tab')));
+  if (locked) nav.replaceChildren();
   renderStorage();
   if (trial?.salon) {
     const changed = problem instanceof Outdated || problem instanceof Unreadable;
+    if (trial.cashier) document.querySelector('header button').hidden = !!locked ||
+      state.draft.lines.length > 0 || !['sale', 'result', 'overview'].includes(page);
     document.querySelector('header button').disabled = !!interrupted || changed || !!state.cashRefund;
     if (interrupted || changed) {
       nav.replaceChildren();
+      if (interrupted && trial.cashier) {
+        main.replaceChildren();
+        scrollTo(0, 0);
+        return;
+      }
       main.replaceChildren(title(interrupted ? money(signedAmount(interrupted.next.entries.at(-1))) :
         'Zkontrolujte poslední prodej.'));
       return;
@@ -140,13 +156,17 @@ function render(focusId, first = false) {
       return;
     }
   }
+  if (trial?.cashier && dirty) {
+    main.replaceChildren(title('Nejdřív uložte rozdělaný prodej.'));
+    return;
+  }
   const displayed = state;
   async function current() {
     const stored = await localData();
     return !busy && !problem && !trial?.session?.locked() && state === displayed &&
       stored.revision === displayed.revision;
   }
-  const ctx = { state, route, go, save, showError, current, dirty, ready: !problem, offline: problem ? null : offline };
+  const ctx = { state, route, go, save, showError, incident: trial?.incident, current, dirty, ready: !problem, offline: problem ? null : offline };
   const contents = screens[page](ctx);
   main.replaceChildren(...contents.flat(Infinity).filter(node => node instanceof Node));
   const focus = focusId && document.getElementById(focusId);
@@ -167,7 +187,7 @@ function navigate(page, params, focusId, replace = false, first = false) {
   render(focusId, first);
   // If a confirmation opens under the finger, a second touch must not
   // accept it. Only delay that overlapping button, never compare amounts.
-  if (previousTap) {
+  if (previousTap && !trial?.cashier) {
     const { x, y } = previousTap;
     // The short cancellation screen can put a navigation tab where the
     // cancel button was, especially after scrolling a long order.
@@ -184,7 +204,10 @@ function navigate(page, params, focusId, replace = false, first = false) {
 }
 
 function go(page, params = {}, focusId) {
-  if (busy || interrupted) return;
+  if (busy || interrupted || (trial?.cashier && (dirty || trial.session.locked()))) return;
+  if (trial?.cashier && state.draft.method && page === 'sale' && !params.editPayment) {
+    return navigate('confirm', { resumed: true });
+  }
   if (state.cashRefund && page === 'sale') return navigate('returnReview', { action: state.cashRefund, resumed: true });
   if (page === 'sale' && state.draft.method) {
     if (trial?.live && !params.editPayment) return navigate('confirm', { resumed: true });
@@ -229,6 +252,9 @@ if (trial) {
   } catch { /* Recheck on return if the browser blocks tab messages. */ }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) interruptPayout();
+    if (document.hidden && trial.cashier && state?.draft.method && !busy && !interrupted && !problem) {
+      navigate('confirm', { resumed: true }, null, true);
+    }
     if (!document.hidden && (trial.salon || document.querySelector('#qr-content canvas'))) recheckReview();
   });
   window.addEventListener('pageshow', event => {
@@ -251,12 +277,14 @@ async function retryDraft() {
   try {
     state = await store(state);
     dirty = false;
+    trial?.incident?.('draftRecovered');
     problem = null;
     if (trial?.salon) trial.sync(state);
     navigate(route.page, route, null, true);
     announcement.textContent = 'Rozdělaný prodej je uložený.';
   } catch (error) {
     problem = error;
+    trial?.incident?.('write', undefined, error.name);
     renderStorage();
     setHeadingFocus(banner.firstChild);
   } finally {
@@ -288,21 +316,31 @@ async function save(action, page, params = {}, focusId) {
 async function commit(request) {
   if (busy || !request || trial?.session?.locked()) return;
   const { action, next, page, params, focusId } = request;
+  if (interrupted) trial?.incident?.('retry', next.entries.length);
   busy = true;
   main.setAttribute('aria-busy', 'true');
   try {
     state = await store(next);
     trial?.trace('stored');
-    if (interrupted) trial.failed.clear(interrupted.marker);
+    if (action.type === 'saveItem' && action.id) trial?.incident?.('price');
+    if (interrupted) {
+      trial.failed.clear(interrupted.marker);
+      trial?.incident?.('recovered', next.entries.length);
+    }
     interrupted = null;
     problem = null;
     dirty = false;
   } catch (error) {
     problem = error;
     const changed = error instanceof Outdated || error instanceof Unreadable;
+    trial?.incident?.(changed ? 'conflict' : 'write', next.entries.length > state.entries.length ?
+      next.entries.length : undefined, error.name);
     if (trial?.salon && (changed || next.entries.length > state.entries.length)) {
       interrupted = changed ? null : request;
-      if (interrupted) interrupted.marker = await trial.failed.keep(state, request);
+      if (interrupted) {
+        interrupted.marker = await trial.failed.keep(state, request);
+        if (!interrupted.marker) trial.incident?.('volatile', next.entries.length);
+      }
       render();
       setHeadingFocus(banner.firstChild);
       return;
@@ -354,6 +392,7 @@ window.addEventListener('popstate', event => {
   route = same && Object.hasOwn(screens, saved.route?.page) ? saved.route : { page: 'sale' };
   // Looking up a receipt or asking for help is not an answer to the
   // interrupted-payment question. Back must never redisplay a payable QR.
+  if (trial?.cashier && state.draft.method) return navigate('confirm', { resumed: true }, null, true);
   if (trial?.live && state.draft.method && ['sale', 'confirm'].includes(route.page)) {
     return navigate('confirm', { resumed: true }, null, true);
   }
@@ -421,10 +460,14 @@ async function start() {
   if (trial?.salon) {
     try {
       interrupted = await trial.failed.restore(state);
-      if (interrupted) problem = new Error('Payment not saved');
+      if (interrupted) {
+        problem = new Error('Payment not saved');
+        trial.incident?.('restored', interrupted.next.entries.length);
+      }
     } catch { return trial.session.lock('register'); }
   }
   if (trial && (!problem || interrupted)) trial.sync(state);
+  trial?.mount?.({ getState: () => state, go, save, interrupted: () => !!interrupted || !!problem });
   const mode = trial?.label ?? (trial ? 'Zkouška EET' : 'Nanečisto');
   document.querySelector('header').replaceChildren(
     box('logo', icon('lotus'), box('brand-name', span('brand-title', 'Salon'), span('mode', mode))),

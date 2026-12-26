@@ -78,8 +78,11 @@ function saveItem(state, action) {
   const item = { id: old?.id ?? state.nextItem, name, kind, price };
   if (old?.icon && old.name === name) item.icon = old.icon;
   let favourites = state.favourites;
+  if (state.favouriteSlots && !favourite && favourites.includes(id)) {
+    throw new InputError('Nejdřív vyberte jinou oblíbenou položku.');
+  }
   if (!favourite) favourites = favourites.filter(key => key !== item.id);
-  else if (!favourites.includes(item.id) && favourites.length === MAX_FAVOURITES) {
+  else if (!favourites.includes(item.id) && favourites.length === (state.favouriteSlots ?? MAX_FAVOURITES)) {
     requireInput(favourites.includes(action.replace), 'Vyberte, co nahradit.', 'replace');
     favourites = favourites.map(key => key === action.replace ? item.id : key);
   } else if (!favourites.includes(item.id)) {
@@ -312,14 +315,32 @@ export function change(state, action, now = Date.now()) {
       refundQuote(state, action.refund);
       return { ...state, cashRefund: { ...action.refund, startedAt: now } };
     case 'saveSeller': return saveSeller(state, action);
+    case 'setFavourites': {
+      const ids = action.ids;
+      requireInput(state.favouriteSlots && !state.draft.lines.length && Array.isArray(ids) &&
+        [3, 5].includes(ids.length) && new Set(ids).size === ids.length && ids.every(key => itemById(state, key)),
+      'Vyberte různé položky.');
+      return { ...state, favouriteSlots: ids.length, favourites: ids.slice() };
+    }
     case 'saveItem': return saveItem(state, action);
     case 'reorder': return reorder(state, action);
     case 'deleteItem':
+      requireInput(!state.favouriteSlots || !state.favourites.includes(id),
+        'Nejdřív vyberte jinou oblíbenou položku.');
       requireInput(itemById(state, id));
       return {
         ...state, items: state.items.filter(i => i.id !== id),
         favourites: state.favourites.filter(key => key !== id)
       };
+    case 'addUnits': {
+      requireInput(state.favouriteSlots && itemById(state, id)?.kind === 'product' &&
+        !state.draft.lines.some(line => line.itemId === id) &&
+        Number.isSafeInteger(action.qty) && action.qty > 0);
+      const added = addItem(state, action);
+      const lines = added.draft.lines;
+      lines[lines.length - 1] = { ...lines.at(-1), qty: action.qty };
+      return updateLines(state, lines);
+    }
     case 'add':
     case 'custom': return addItem(state, action);
     case 'discount': return discount(state, action);
