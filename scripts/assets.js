@@ -61,7 +61,7 @@ export function assetsFor(playground = false, { cloud = false, register = null }
     assets.set('/navod.pdf', readFileSync(new URL('../playground/guide.pdf', import.meta.url)));
     assets.set('/index.html', assets.get('/index.html').toString().replaceAll('Salon nanečisto', 'Salon · zkouška EET'));
     if (cloud) {
-      for (const name of ['cashier/hosted.js', 'cashier/screens.js', 'cashier/events.js',
+      for (const name of ['cashier/hosted.js', 'cashier/copies.js', 'cashier/screens.js', 'cashier/events.js',
         'register/retry.js', 'register/evidence.js', 'register/period.js']) {
         const source = readFileSync(new URL('../' + name, import.meta.url), 'utf8');
         assets.set('/' + name.split('/')[1], source.replaceAll('../app/', './').replaceAll('../register/', './'));

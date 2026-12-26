@@ -5,6 +5,7 @@ import { validSnapshot } from '../app/schema.js';
 import { InputError } from '../app/money.js';
 import { back, h, heading, text, title } from '../app/ui.js';
 import { failedWrites } from '../register/retry.js';
+import { automaticCopies } from './copies.js';
 import { events, protectTaps } from './events.js';
 import { screens, awaitingTransfers, savedSale, failurePanel, editBasket } from './screens.js';
 
@@ -37,6 +38,7 @@ export function enable(trial) {
   const key = trial.dbName + '-' + profile;
   const log = events(storage, key + ':events', () => ({ page, revision }));
   const incident = log.record;
+  const backup = trial.automaticBackup && automaticCopies(trial, incident);
   protectTaps(incident);
   for (const name of ['online','offline']) addEventListener(name, () => incident(name));
   addEventListener('error', () => incident('script'));
@@ -69,6 +71,7 @@ export function enable(trial) {
       seen = state.entries.length;
       checked = checks.length;
       sync(state);
+      if (backup) backup(state);
     },
     screens: {
       ...original, ...screens,

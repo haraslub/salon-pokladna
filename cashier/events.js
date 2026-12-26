@@ -1,5 +1,6 @@
 // Fixed codes only. No product text, form data, error messages or contact information.
 const labels = {
+  copyFailed: 'Automatická záloha čeká', copySaved: 'Záloha opět funguje',
   restored: 'Obnoven neuložený prodej', write: 'Zápis do telefonu selhal', recovered: 'Původní prodej znovu uložen',
   draftRecovered: 'Rozdělaný prodej znovu uložen', volatile: 'Obnova jen v otevřeném okně',
   conflict: 'Jiná nebo nečitelná verze dat', storage: 'Nedostupné úložiště',

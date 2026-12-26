@@ -62,7 +62,7 @@ function daily(ctx) {
   const technical = route.technical;
   const reports = !trial.cashier || technical;
   return [
-    back(() => go('tools'), technical ? 'Zpět na servis' : trial.cashier ? 'Zpět na přehledy' : 'Zpět do správy'),
+    back(() => go('tools'), technical ? 'Zpět na údržbu' : trial.cashier ? 'Zpět na přehledy' : 'Zpět do správy'),
     title(technical ? 'Hlášení za den' : 'Kontrola dne'), heading(date),
     totals(state, selected[0].savedAt), reports && trial.summary(false, date),
     reports && text(trial.salon ? 'Prodeje se odesílají hned. Tady zkontrolujete částky.' :

@@ -275,8 +275,8 @@ if (trial) {
   });
 }
 
-async function store(next) {
-  const saved = await localData(next);
+async function store(next, restoredRevision) {
+  const saved = await localData(next, undefined, restoredRevision);
   try { changes?.postMessage(null); } catch { /* The local commit already succeeded. */ }
   return saved;
 }
@@ -330,7 +330,9 @@ async function commit(request) {
   busy = true;
   main.setAttribute('aria-busy', 'true');
   try {
-    state = await store(next);
+    // Keep cloud backup revisions increasing across a verified phone replacement.
+    const restoredRevision = trial?.automaticBackup && action.type === 'restore' ? action.state.revision : 0;
+    state = await store(next, restoredRevision);
     trial?.trace('stored');
     if (action.type === 'saveItem' && action.id) trial?.incident?.('price');
     if (interrupted) {
@@ -482,6 +484,11 @@ async function start() {
   document.querySelector('header').replaceChildren(
     box('logo', icon('lotus'), box('brand-name', span('brand-title', 'Salon'), span('mode', mode))),
     button([icon('gear'), 'Nastavení'], () => go('practice'), 'settings', { disabled: problem instanceof Unreadable }));
+  if (trial?.cashier && !trial.salon && !problem && !state.draft.lines.length &&
+      new URL(location.href).searchParams.has('udrzba')) {
+    history.replaceState(null, '', location.pathname);
+    return navigate('tools', { section: 'service' }, null, true, true);
+  }
   navigate(home(), { resumed: state.draft.lines.length > 0 }, null, true, true);
 }
 start();

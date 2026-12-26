@@ -109,14 +109,16 @@ function cashierSettings({ state, go, offline, route }) {
     ] : text('Zatím žádné prodeje.')
   ];
   if (route.section === 'service') return [
-    ...start('Servis'),
+    back(() => go('sale'), 'Zpět k prodeji'), title('Údržba telefonu'),
     button('Záloha a obnova', () => go('backup')),
     button('Záznam potíží', () => go('events')),
     button('Diagnostika', () => go('help', { technical: true })),
-    heading('Stav EET'), trial.summary(),
-    state.entries.length ? button('Hlášení za den', () => go('daily', { technical: true })) : text('Zatím žádné prodeje.'),
-    trial.reconnect(),
-    text('Jen ukázkové prodeje. Částka, čas a čísla záznamu jdou do testu Finanční správy.', 'hint'),
+    trial.session.profile === 'operator' && [
+      heading('Stav EET'), trial.summary(),
+      state.entries.length ? button('Hlášení za den', () => go('daily', { technical: true })) : text('Zatím žádné prodeje.'),
+      trial.reconnect(),
+      text('Jen ukázkové prodeje. Částka, čas a čísla záznamu jdou do testu Finanční správy.', 'hint')
+    ],
     heading('Připojení'), connection(offline)
   ];
   const group = (section, art, label, description) => button([
@@ -126,8 +128,7 @@ function cashierSettings({ state, go, offline, route }) {
     back(() => go('practice'), 'Zpět na nastavení'), title('Další nastavení'),
     group('checkout', 'receipt', 'Pokladna', trial.supportPhone ?
       'Údaje na účtence a účet pro QR platby' : 'Údaje na účtence, účet pro QR platby a telefon pro pomoc'),
-    group('reports', 'stats', 'Přehledy', 'Kontrola dne a export pro účetní'),
-    group('service', 'gear', 'Servis', 'Záloha a obnova, stav EET, připojení a záznam potíží')
+    group('reports', 'stats', 'Přehledy', 'Kontrola dne a export pro účetní')
   ];
 }
 

@@ -85,7 +85,7 @@ export function helpOptions({ go, route }, preview) {
     title(route.technical ? 'Diagnostika' : 'Potřebujete pomoc?'),
     route.message && notice(route.message),
     !route.technical && [operator() && call(go),
-      button([icon('book'), 'Jak na prodej'], () => go('guide', { fromHelp: true })), open],
+      button([icon('book'), 'Jak na prodej'], () => go('guide', { fromHelp: true })), !trial.cashier && open],
     report
   ];
 }

@@ -12,7 +12,7 @@ export class Unreadable extends Error {}
 
 // Keep each receipt, draft change and its revision in the same transaction.
 // A stale tab must reload before it can change a more recent snapshot.
-function snapshot(db, next) {
+function snapshot(db, next, restoredRevision) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, next ? 'readwrite' : 'readonly');
     const store = tx.objectStore(STORE);
@@ -28,7 +28,7 @@ function snapshot(db, next) {
         if (!validSnapshot(result, { cashier: !!trial?.cashier }) || (trial && !trial.valid(result))) throw new Unreadable();
         if (!next) return;
         if (result.revision !== next.revision) throw new Outdated();
-        result = { ...next, revision: next.revision + 1 };
+        result = { ...next, revision: Math.max(next.revision, restoredRevision) + 1 };
         if (!validSnapshot(result, { cashier: !!trial?.cashier }) || (trial && !trial.valid(result))) throw new Unreadable();
         store.put(trial?.pack ? trial.pack(result) : result, KEY);
       } catch (error) {
@@ -56,12 +56,12 @@ function open(factory) {
   });
 }
 
-export async function localData(next, factory = trial?.factory ?? globalThis.indexedDB) {
+export async function localData(next, factory = trial?.factory ?? globalThis.indexedDB, restoredRevision = 0) {
   trial?.beforeWrite?.(next);
   const db = await open(factory);
   try {
     if (!db.objectStoreNames.contains(STORE)) throw new Unreadable();
-    return await snapshot(db, next);
+    return await snapshot(db, next, restoredRevision);
   } finally {
     db.close();
   }
