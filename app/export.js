@@ -94,7 +94,7 @@ function exportRecords({ go, route, state, current }) {
     } finally { excel.disabled = csv.disabled = false; }
   }
   return [
-    back(() => go('tools'), 'Zpět do správy'),
+    back(() => go('tools'), trial?.cashier ? 'Zpět na přehledy' : 'Zpět do správy'),
     title('Export pro účetní'),
     text(trial?.live ? 'Podklady pro účetní. Salon daňové přiznání neodesílá.' : 'Jen cvičné údaje. Nepoužívejte k daňovému přiznání.', 'hint'),
     box('sheet summary', heading(preview.range), text('Počet záznamů · ' + all.count),

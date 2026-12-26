@@ -1,7 +1,7 @@
 import { trial } from './mode.js';
 import { back, box, button, form, h, heading, notice, reviewed, span, text, title } from './ui.js';
 import { icon } from './icons.js';
-import { OUTCOMES } from './model.js';
+import { change, OUTCOMES } from './model.js';
 
 // A display preference belongs to this phone, outside sales and backups.
 const sizeKey = (trial?.dbName ?? 'salon-practice') + ':large-text';
@@ -57,23 +57,80 @@ function practice({ go, offline }) {
   ];
 }
 
-function receiptSeller({ state, go, save }) {
+function receiptSeller({ state, go, save, showError }) {
   const seller = state.receiptSellers?.at(-1);
+  const panel = box('stack');
+  const edit = form([
+    h('label', { class: 'field' }, 'Jméno a příjmení nebo název firmy',
+      h('textarea', { rows: 2, id: 'seller-name', name: 'name', value: seller?.name ?? '', maxLength: 120, required: true })),
+    h('label', { class: 'field' }, 'IČO',
+      h('input', { id: 'ico', name: 'ico', value: seller?.ico ?? '', inputMode: 'numeric', required: true }))
+  ], trial?.cashier ? 'Zkontrolovat údaje' : 'Uložit', data => {
+    const action = { type: 'saveSeller', name: data.get('name'), ico: data.get('ico') };
+    const commit = () => save(action, 'tools', { message: 'Údaje na účtence byly uloženy.' });
+    if (!trial?.cashier) return commit();
+    // Validate without writing the draft to storage or browser history.
+    let preview;
+    try { preview = change(state, action).receiptSellers.at(-1); }
+    catch (error) { return showError(error); }
+    const question = heading('Souhlasí údaje?');
+    question.tabIndex = -1;
+    panel.replaceChildren(question, box('sheet stack', text(preview.name, 'bold'), text('IČO ' + preview.ico)),
+      reviewed('Uložit údaje', commit), button('Upravit', () => {
+        panel.replaceChildren(edit);
+        edit.elements.name.focus();
+      }));
+    question.focus();
+    question.scrollIntoView({ block: 'center' });
+  });
+  panel.append(edit);
   return [
     back(() => go('tools')), title('Údaje na účtence'),
-    text('Změny se projeví jen na nových účtenkách.'),
-    form([
-      h('label', { class: 'field' }, 'Jméno a příjmení nebo název firmy',
-        h('textarea', { rows: 2, id: 'seller-name', name: 'name', value: seller?.name ?? '', maxLength: 120, required: true })),
-      h('label', { class: 'field' }, 'IČO',
-        h('input', { id: 'ico', name: 'ico', value: seller?.ico ?? '', inputMode: 'numeric', required: true }))
-    ], 'Uložit', data => save({ type: 'saveSeller', name: data.get('name'), ico: data.get('ico') },
-      'tools', { message: 'Údaje na účtence byly uloženy.' })),
+    text('Změny se projeví jen na nových účtenkách.'), panel,
     text('Jen na zkoušku. Použijte smyšlené údaje. Budou i ve sdíleném PDF a v záloze.', 'hint')
   ];
 }
 
+function cashierSettings({ state, go, offline, route }) {
+  const start = label => [back(() => go('tools'), 'Zpět na další nastavení'), title(label),
+    route.message && notice(route.message)];
+  if (route.section === 'checkout') return [
+    ...start('Pokladna'),
+    button('Údaje na účtence', () => go('receiptSeller')),
+    button('Účet pro QR platby', () => go('qrAccount')),
+    button('Telefon na podporu', () => go('contact'))
+  ];
+  if (route.section === 'reports') return [
+    ...start('Přehledy'),
+    state.entries.length ? [
+      button('Kontrola dne', () => go('daily')),
+      button('Export pro účetní', () => go('exportRecords'))
+    ] : text('Zatím žádné prodeje.')
+  ];
+  if (route.section === 'service') return [
+    ...start('Servis'),
+    button('Záloha a obnova', () => go('backup')),
+    button('Záznam potíží', () => go('events')),
+    button('Diagnostika', () => go('help', { technical: true })),
+    heading('Stav EET'), trial.summary(),
+    !state.entries.length && text('Zatím žádné prodeje.'),
+    trial.reconnect(),
+    text('Jen ukázkové prodeje. Částka, čas a čísla záznamu jdou do testu Finanční správy.', 'hint'),
+    heading('Připojení'), connection(offline)
+  ];
+  const group = (section, art, label, description) => button([
+    icon(art), span('grow', label, span('hint', description)), icon('next')
+  ], () => go('tools', { section }), 'history-item settings-group');
+  return [
+    back(() => go('practice'), 'Zpět na nastavení'), title('Další nastavení'),
+    group('checkout', 'receipt', 'Pokladna', 'Údaje na účtence, účet pro QR platby a telefon pro pomoc'),
+    group('reports', 'stats', 'Přehledy', 'Kontrola dne a export pro účetní'),
+    group('service', 'gear', 'Servis', 'Záloha a obnova, stav EET, připojení a záznam potíží')
+  ];
+}
+
 function tools(ctx) {
+  if (trial?.cashier && !trial.salon) return cashierSettings(ctx);
   const { state, save, go, offline, route } = ctx;
   return [
     back(() => go('practice'), 'Zpět na nastavení'), title('Správa'),

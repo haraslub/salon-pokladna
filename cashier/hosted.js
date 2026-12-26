@@ -3,7 +3,7 @@
 import { change } from '../app/model.js';
 import { validSnapshot } from '../app/schema.js';
 import { InputError } from '../app/money.js';
-import { back, button, h, heading, text, title } from '../app/ui.js';
+import { back, h, heading, text, title } from '../app/ui.js';
 import { failedWrites } from '../register/retry.js';
 import { events, protectTaps } from './events.js';
 import { screens, awaitingTransfers, savedSale, failurePanel, editBasket } from './screens.js';
@@ -41,7 +41,7 @@ export function enable(trial) {
   for (const name of ['online','offline']) addEventListener(name, () => incident(name));
   addEventListener('error', () => incident('script'));
   addEventListener('unhandledrejection', () => incident('promise'));
-  const { summary, trace, sync, screens: original, tools } = trial;
+  const { summary, trace, sync, screens: original } = trial;
   Object.assign(trial, {
     cashier: true, label: 'Zkouška EET', expand, pack, incident, awaitingTransfers, savedSale, failurePanel, editBasket,
     failed: failedWrites(key, change, () => storage, (_, at) => Number.isSafeInteger(at) && at > 0),
@@ -70,7 +70,6 @@ export function enable(trial) {
       checked = checks.length;
       sync(state);
     },
-    tools: ctx => [tools(ctx), button('Záznam potíží', () => ctx.go('events'))],
     screens: {
       ...original, ...screens,
       confirm: ctx => screens.confirm({ ...ctx, hosted: true }),

@@ -180,6 +180,15 @@ function render(focusId, first = false) {
 }
 
 function navigate(page, params, focusId, replace = false, first = false) {
+  // Back and successful saves both return to the settings group that owns the editor.
+  if (page === 'tools' && trial?.cashier && !trial.salon && !params?.section) {
+    const section = {
+      qrAccount: 'checkout', receiptSeller: 'checkout', contact: 'checkout',
+      daily: 'reports', exportRecords: 'reports',
+      backup: 'service', events: 'service', help: 'service'
+    }[route?.page];
+    if (section) params = { ...params, section };
+  }
   route = { page, ...params };
   const snapshot = { route, revision: state.revision };
   if (trial?.session) snapshot.profile = trial.session.profile;

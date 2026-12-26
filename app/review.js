@@ -37,7 +37,7 @@ export function entryButton({ state, go, route }, entry, grouped = false) {
       span('method', METHODS[method], type === 'sale' && span('receipt-id', ' · č. ' + id)),
       label !== status.saved && span('state-label', icon(saved ? 'undo' : signs[entry.status]), label),
       transfer && span(check && check.result !== 'pending' ? 'transfer-ok' : 'transfer-wait', transferLabel(entry, check)),
-      trial && (!trial.cashier || route.page === 'daily') && trial.status(id),
+      trial && !trial.cashier && trial.status(id),
       !saved && span('edit-link', 'Dokončit')
     ), icon('next')
   ], () => go(saved ? 'receipt' : 'result', { id, count: route.count }), 'history-item ' + entry.status);
@@ -60,10 +60,10 @@ function daily(ctx) {
   const selected = recent.filter(entry => day(entry.savedAt) === date);
   const index = days.indexOf(date);
   return [
-    back(() => go('tools'), 'Zpět do správy'),
+    back(() => go('tools'), trial?.cashier ? 'Zpět na přehledy' : 'Zpět do správy'),
     title('Kontrola dne'), heading(date),
-    totals(state, selected[0].savedAt), trial.summary(false, date),
-    text(trial.salon ? 'Prodeje se odesílají hned. Tady zkontrolujete částky.' :
+    totals(state, selected[0].savedAt), !trial.cashier && trial.summary(false, date),
+    !trial.cashier && text(trial.salon ? 'Prodeje se odesílají hned. Tady zkontrolujete částky.' :
       'Každý prodej se posílá do testu hned. Tady jen kontrolujete částky.', 'hint'),
     index > 0 && button('Novější den', () => go('daily', { date: days[index - 1] })),
     index + 1 < days.length && button('Starší den', () => go('daily', { date: days[index + 1] })),
