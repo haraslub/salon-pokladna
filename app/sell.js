@@ -40,8 +40,7 @@ function picker(ctx) {
     !trial?.cashier && state.favourites.length === 4 && button([icon('calculator'), 'Jiná částka'], () => go('custom')),
     button([icon('book'), span('grow', 'Další služby a produkty'), icon('next')], () => go('list'), 'category'),
     adding && row('Celkem', total(state.draft.lines), 'sum'),
-    !adding && trial && trial.awaitingTransfers(ctx),
-    !adding && trial?.cashier && trial.lastSale(ctx)
+    !adding && trial && trial.awaitingTransfers(ctx)
   ];
 }
 

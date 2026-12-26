@@ -43,6 +43,7 @@ async function run(width, large, reader) {
     await tap('Prodej');
     if (!reader) await p.reload();
     await visible(reminder);
+    await no('Poslední prodej');
     await screen('reminder');
     await tap(reminder);
     await visible('Ke kontrole · 1');
@@ -93,6 +94,7 @@ async function run(width, large, reader) {
   await burst('Nový prodej');
   await visible('Jiná částka');
   await no('Hotově');
+  await no('Poslední prodej');
   await tap('Účtenky');
   assert.equal(await p.locator('main .history-item').count(), 1);
   assert.equal(await p.locator('main .summary').count(), 0);

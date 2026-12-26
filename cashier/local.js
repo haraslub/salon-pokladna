@@ -7,7 +7,7 @@ import { lastChecks } from '../app/transfers.js';
 import { icon } from '../app/icons.js';
 import { failedWrites } from '../register/retry.js';
 import { events, protectTaps } from './events.js';
-import { callForHelp, screens, awaitingTransfers, savedSale, lastSale, failurePanel, editBasket } from './screens.js';
+import { callForHelp, screens, awaitingTransfers, savedSale, failurePanel, editBasket } from './screens.js';
 
 const dbName = 'salon-local-review-v1';
 // The private reader is an isolated document without a storage origin.
@@ -158,5 +158,5 @@ export const trial = {
   receiptActions: () => sessionOnly ? text('Tisk je dostupný v místní kopii.', 'hint') :
     button([icon('print'), 'Vytisknout'], () => window.print()),
   screens: { ...screens, guide, help },
-  incident, trace, mount, sync, savedSale, lastSale, failurePanel, editBasket
+  incident, trace, mount, sync, savedSale, failurePanel, editBasket
 };

@@ -19,12 +19,6 @@ export function savedSale({ go }, entry) {
   ];
 }
 
-export function lastSale({ state }) {
-  const last = state.entries.at(-1);
-  return last && box('recent-sale', row('Poslední prodej', signedAmount(last), 'bold'),
-    box('row', span('', METHODS[last.method] + ' · ' + clock(last.savedAt)), span('', 'Účtenka č. ' + last.id)));
-}
-
 function pendingQr(state) {
   const checks = lastChecks(state);
   return state.entries.filter(entry => entry.status === 'saved' && entry.method === 'qr' &&
