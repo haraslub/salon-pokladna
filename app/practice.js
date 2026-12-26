@@ -40,18 +40,21 @@ function connection(offline) {
 
 function practice({ go, offline }) {
   const size = textSize();
-  const link = (art, label, page, style = '') => button([
+  const link = (art, label, page, style = '', params) => button([
     span('tile-art', icon(art, 'drawing'), icon('next', 'tile-action')), span('tile-name', label)
-  ], () => go(page), 'tile ' + style);
+  ], () => go(page, params), 'tile ' + style);
   return [
     back(() => go('sale'), 'Zpět k prodeji'), title('Nastavení'),
     trial && trial.summary(true),
     trial?.cashier ? box('pair preferences', link('edit', 'Ceník', 'catalog'),
       link('star', 'Oblíbené položky', 'favourites', 'product'), size.control,
-      link('book', 'Návod', 'guide', 'custom')) :
+      link('book', 'Návod', 'guide', 'custom'),
+      !trial.salon && [
+        link('receipt', 'Pokladna', 'tools', 'custom', { section: 'checkout' }),
+        link('stats', 'Přehledy', 'tools', '', { section: 'reports' })
+      ]) :
     box('pair preferences', link('edit', 'Ceník', 'catalog'), size.control,
       link('book', 'Návod', 'guide', 'custom'), link('gear', 'Správa', 'tools', 'admin')),
-    trial?.cashier && !trial.salon && button('Další nastavení', () => go('tools')),
     size.result, trial?.session?.signOutButton?.(go),
     box('settings-warning', connection(offline))
   ];
@@ -92,8 +95,9 @@ function receiptSeller({ state, go, save, showError, clearError }) {
   ];
 }
 
-function cashierSettings({ state, go, offline, route }) {
-  const start = label => [back(() => go('tools'), 'Zpět na další nastavení'), title(label),
+function cashierSettings(ctx) {
+  const { state, go, offline, route } = ctx;
+  const start = label => [back(() => go('practice'), 'Zpět na nastavení'), title(label),
     route.message && notice(route.message)];
   if (route.section === 'checkout') return [
     ...start('Pokladna'),
@@ -121,15 +125,8 @@ function cashierSettings({ state, go, offline, route }) {
     ],
     heading('Připojení'), connection(offline)
   ];
-  const group = (section, art, label, description) => button([
-    icon(art), span('grow', label, span('hint', description)), icon('next')
-  ], () => go('tools', { section }), 'history-item settings-group');
-  return [
-    back(() => go('practice'), 'Zpět na nastavení'), title('Další nastavení'),
-    group('checkout', 'receipt', 'Pokladna', trial.supportPhone ?
-      'Údaje na účtence a účet pro QR platby' : 'Údaje na účtence, účet pro QR platby a telefon pro pomoc'),
-    group('reports', 'stats', 'Přehledy', 'Kontrola dne a export pro účetní')
-  ];
+  // Older history entries can still point at the former settings menu.
+  return practice(ctx);
 }
 
 function tools(ctx) {

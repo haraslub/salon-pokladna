@@ -79,7 +79,7 @@ export function enable(trial) {
       events: ({ go }) => [back(() => go('tools')), title('Záznam potíží'),
         log.temporary() && text('Historie se v telefonu neukládá.'),
         h('pre', { class: 'events' }, log.lines().join('\n\n') || 'Zatím bez potíží.')],
-      guide: ({ go }) => [back(() => go('practice')), title('Jak na prodej'),
+      guide: ({ go, route }) => [back(() => go(route.fromHelp ? 'help' : 'practice')), title('Jak na prodej'),
         text('Jen zkouška. Platbu neodesílejte. Uložené prodeje se hlásí do testu EET.'),
         text('Vyberte položku a způsob platby. Počet kusů změníte tlačítky plus a minus.'),
         heading('QR platby'), text('Po prodeji už v účtenkách nic nepotvrzujete. Až budete mít čas, otevřete „QR ke kontrole“.'),

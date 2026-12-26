@@ -10,9 +10,6 @@
 main:has(.next-sale) { gap:.9rem; }
 .next-sale { margin-top:clamp(.4rem,calc(85svh - 26rem),5rem); }
 .qr-reminder { background:#f6f1ec; border-color:var(--edge); color:#614b56; }
-.settings-group { gap:.6rem; padding:.85rem .7rem; line-height:1.28; }
-.settings-group > .icon:first-child { align-self:flex-start; color:var(--plum); }
-.settings-group .hint { display:block; font-size:.88rem; margin-top:.3rem; }
 .product-panel { padding:.85rem; gap:.25rem; }
 .product-panel .icon { width:2.6rem; height:2.6rem; }
 .unit-controls { display:grid; grid-template-columns:1fr minmax(3.2rem,1.35fr) 1fr; gap:.6rem; }
@@ -39,6 +36,14 @@ dialog::backdrop { background:#21132388; }
 .events { font:500 .85rem/1.35 'Figtree Variable',sans-serif; white-space:pre-wrap;
   max-height:12rem; overflow:auto; background:white; padding:.7rem; margin:0; border:1px solid var(--edge);
   border-radius:.75rem; user-select:text; }
+/* Keep the third row and sign-out in reach on shorter phones. */
+@media screen and (max-height: 750px) {
+  @container (width >= 15rem) {
+    .preferences:has(> :nth-child(6)) .tile {
+      min-height:clamp(4.5rem,15.5svh,6.05rem); padding-block:.42rem; gap:.3rem;
+    }
+  }
+}
 @container (width < 13rem) {
   .unit-controls { grid-template-columns:1fr 1.15fr 1fr; gap:.12rem; }
   .unit-count { font-size:1.4rem; }

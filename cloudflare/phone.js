@@ -108,7 +108,7 @@ function lock(reason = 'signin') {
 }
 
 function signOutButton(go) {
-  return button([icon('logout'), 'Odhlásit se'], () => go('signout'), '', { id: 'signout' });
+  return button([icon('logout'), 'Odhlásit se'], () => go('signout'), trial.cashier ? '' : 'plain', { id: 'signout' });
 }
 
 function confirmSignOut({ go, dirty }) {
