@@ -26,7 +26,7 @@ export function entryButton({ state, go, route }, entry, grouped = false) {
   const { id, type, method } = entry;
   const saved = entry.status === 'saved';
   const label = saved && type === 'sale' ? saleStatus(state, entry) : status[entry.status];
-  const transfer = trial && isTransfer(entry);
+  const transfer = trial && !trial.cashier && isTransfer(entry);
   const check = transfer && state.paymentChecks?.findLast(c => c.id === id);
   const when = saved ? entry.savedAt : entry.createdAt;
   return button([
@@ -80,7 +80,7 @@ function overview(ctx) {
   const saved = recent.filter(e => e.status === 'saved');
   const today = day(Date.now());
   const todayCount = saved.filter(entry => day(entry.savedAt) === today).length;
-  const count = route.count ?? Math.min(todayCount, 10);
+  const count = route.count ?? (trial?.cashier ? 10 : Math.min(todayCount, 10));
   let group;
   const rows = saved.slice(0, count).map((entry, index) => {
     const date = day(entry.savedAt);
@@ -92,11 +92,11 @@ function overview(ctx) {
   });
   return [
     back(() => go('sale'), 'Zpět k prodeji'), title('Účtenky'),
-    totals(state, Date.now(), 'Dnes'),
+    !trial?.cashier && totals(state, Date.now(), 'Dnes'),
     trial && trial.summary(true),
     trial && trial.awaitingTransfers(ctx),
     open.length > 0 && [heading('Ještě nezapočítáno'), open.map(e => entryButton(ctx, e))],
-    todayCount === 0 && text('Dnes zatím žádné účtenky.', 'hint'),
+    (trial?.cashier ? !saved.length : !todayCount) && text('Dnes zatím žádné účtenky.', 'hint'),
     rows,
     saved.length > count && button('Starší účtenky', () => go('overview', { count: count + 10 }, 'older-' + count))
   ];
@@ -182,7 +182,7 @@ function receipt(ctx) {
     kind: !sale && labels[type], link,
     items: lines.map(line => itemDetail(line, sale ? 1 : -1)),
     rounding: entry.rounding, total: signedAmount(entry), method: METHODS[method],
-    note: trial?.salon ? method === 'qr' && 'Převod ověřte v bance.' : 'Cvičná účtenka. Nepotvrzuje platbu.'
+    note: trial?.salon ? !trial.cashier && method === 'qr' && 'Převod ověřte v bance.' : 'Cvičná účtenka. Nepotvrzuje platbu.'
   };
   return [
     back(() => go('overview', { count: route.count }), 'Zpět na účtenky'),

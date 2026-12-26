@@ -1,8 +1,9 @@
 // Offline review adapter. Never built into a register or a reporting client.
 import { IDBFactory } from 'fake-indexeddb';
-import { change, METHODS, signedAmount } from '../app/model.js';
+import { change, dayTotals, METHODS, signedAmount } from '../app/model.js';
 import { money, InputError } from '../app/money.js';
-import { back, box, button, h, heading, notice, reviewed, text, title } from '../app/ui.js';
+import { back, box, button, h, heading, notice, reviewed, row, text, title } from '../app/ui.js';
+import { lastChecks } from '../app/transfers.js';
 import { icon } from '../app/icons.js';
 import { failedWrites } from '../register/retry.js';
 import { events, protectTaps } from './events.js';
@@ -37,22 +38,13 @@ function guide({ go }) {
   return [title('Jak na prodej'), text('Zvolte službu nebo produkt. U produktu nastavte počet pomocí plus a minus.'),
     text('Pro jinou cenu vyberte „Jiná částka“. Ceník tím nezměníte.'),
     text('Zkontrolujte celkovou částku. U hotovosti potvrďte až po převzetí peněz.'),
+    text('U QR se zeptejte zákaznice, zda platbu odeslala. Po uložení už v účtenkách nic nepotvrzujete.'),
     text('Pokud si nejste jistá platbou, prodej pozastavte. Nevybírejte peníze znovu.'),
     back(() => go('practice'))];
 }
 function pending(state) {
-  return state.entries.filter(entry => entry.method === 'qr' &&
-    !state.paymentChecks.some(check => check.id === entry.id && check.result === 'matched'));
-}
-function awaitingTransfers({ state, go }) {
-  const transfers = pending(state);
-  if (!transfers.length) return null;
-  return button([icon('wait'), 'Neověřené platby · ' + transfers.length], () => go('unverified'), 'attention');
-}
-function unverified({ state, go }) {
-  return [title('Neověřené platby'), text('Peníze znovu nevybírejte.'),
-    pending(state).map(e => button('Účtenka č. ' + e.id + ' · ' + money(signedAmount(e)),
-      () => go('receipt', { id: e.id }))), back(() => go('sale'))];
+  const checks = lastChecks(state);
+  return state.entries.filter(entry => entry.method === 'qr' && checks.get(entry.id)?.result !== 'matched');
 }
 
 // Only simulated reporting. Bank checks never follow a reporting acknowledgement.
@@ -97,35 +89,46 @@ const close = () => dialog.close();
 function paint() {
   const state = api?.getState();
   const lines = log.lines();
+  const today = state && dayTotals(state);
   const transfers = state ? new Set(pending(state)) : new Set();
-  const reports = state?.entries.slice().reverse().map(entry =>
+  const report = entry =>
     box('sheet stack', heading('Č. ' + entry.id + ' · ' + money(signedAmount(entry))),
       text(METHODS[entry.method] + ' · ' + new Date(entry.savedAt).toLocaleString('cs-CZ'), 'hint'),
       text(delays.has(entry.id) ? 'EET čeká · automatický pokus do 30 s' : 'EET potvrzeno · simulace',
         'notice ' + (delays.has(entry.id) ? 'attention' : 'positive')),
       transfers.has(entry) && [
-        text('Přijetí platby neověřeno.'),
+        text('Přijetí peněz ověřte v bance.'),
         !state.draft.method && !api.interrupted() && button('Ověřit přijetí', () => {
-          dialog.replaceChildren(box('stack', heading('Účtenka č. ' + entry.id), text('Ověřili jste přijetí v bance?'),
+          dialog.replaceChildren(box('stack', heading('Účtenka č. ' + entry.id),
+            text('Ověřili jste v bance přijetí ' + money(signedAmount(entry)) + '?'),
             button('Zatím ne', paint), reviewed('Ano, ověřeno', async () => {
               close();
               await api.save({ type: 'checkTransfer', result: 'matched', id: entry.id }, 'overview');
-              if (!pending(api.getState()).some(e => e.id === entry.id)) incident('verified', entry.id);
+              if (!pending(api.getState()).some(e => e.id === entry.id)) {
+                incident('verified', entry.id);
+                paint();
+                dialog.showModal();
+              }
             })));
         })],
-      entry.method === 'qr' && !transfers.has(entry) && text('Ověřeno ručně.')));
+      entry.method === 'qr' && !transfers.has(entry) && text('Přijetí ověřeno ručně.'));
+  const other = state?.entries.filter(entry => !transfers.has(entry)).reverse() ?? [];
   const toggle = (label, active, fn) => button([active && icon('check'), label], () => { fn(); paint(); },
     active ? 'chosen' : '', { 'aria-pressed': String(active) });
   dialog.replaceChildren(box('stack', button('Zpět do pokladny', close, 'primary'),
     heading('Přehled zkoušky'), text('Pouze ukázka. Nic se neodesílá.', 'hint'),
     log.temporary() && notice('Po zavření náhledu se historie nezachová.', 'attention'),
+    transfers.size > 0 && [heading('QR ke kontrole · ' + transfers.size), [...transfers].reverse().map(report)],
+    today && box('sheet summary', row('Dnešní prodeje', today.net, 'sum'),
+      row('Hotově', today.methods.cash ?? 0), row('QR', today.methods.qr ?? 0)),
     state && !api.interrupted() && [
       toggle('Příští uložení selže', failNext, () => { failNext = !failNext; }),
       toggle('Příští hlášení se opozdí', delayNext, () => { delayNext = !delayNext; }),
       state.draft.method && button('Přerušit platbu', () => { close(); api.go('confirm', { resumed: true }); })
     ],
     heading('Záznam potíží'), lines.length ? h('pre', { class: 'events' }, lines.join('\n\n')) : text('Zatím bez potíží.'),
-    heading('Uložené prodeje'), reports?.length ? reports : text('Zatím žádné prodeje.'),
+    other.length > 0 && [heading(transfers.size ? 'Ostatní prodeje' : 'Uložené prodeje'), other.map(report)],
+    !state?.entries.length && text('Zatím žádné prodeje.'),
     button('Zavřít', close)));
 }
 function mount(context) {
@@ -166,9 +169,9 @@ export const trial = {
       throw new DOMException('Simulated storage error', 'QuotaExceededError');
     }
   },
-  checkNewEntries() {}, summary: () => null, status: () => null, sellerDetails: () => [],
+  checkNewEntries() {}, summary: () => null, awaitingTransfers: () => null, status: () => null, sellerDetails: () => [],
   receiptActions: () => sessionOnly ? text('Tisk je dostupný v místní kopii.', 'hint') :
     button([icon('print'), 'Vytisknout'], () => window.print()),
-  screens: { ...screens, guide, help, unverified },
-  incident, trace, mount, sync, savedSale, lastSale, failurePanel, editBasket, awaitingTransfers
+  screens: { ...screens, guide, help },
+  incident, trace, mount, sync, savedSale, lastSale, failurePanel, editBasket
 };

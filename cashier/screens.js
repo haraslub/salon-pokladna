@@ -8,13 +8,11 @@ function panel(label, amount, method, art, style) {
     text(money(amount), 'amount ' + priceClass(amount)), text(method, 'bold'));
 }
 
-export function savedSale({ state, go }, entry) {
+export function savedSale({ go }, entry) {
   const { id, method } = entry;
-  const waiting = method === 'qr' && state.paymentChecks.findLast(check => check.id === id)?.result !== 'matched';
   return [
-    waiting ? panel('Platba neověřena', signedAmount(entry), 'QR', 'wait', 'attention') :
-      panel('Prodej uložen', signedAmount(entry), METHODS[method], 'check', 'positive'),
-    waiting && text('Prodej uložen. Peníze znovu nevybírejte.', 'center bold'),
+    panel('Prodej uložen', signedAmount(entry), METHODS[method], 'check', 'positive'),
+    method === 'qr' && text('Peníze znovu nevybírejte.', 'center bold'),
     button([icon('receipt'), 'Účtenka č. ' + id], () => go('receipt', { id })),
     reviewed([icon('plus'), 'Nový prodej'], () => go('sale'), 'primary next-sale')
   ];
@@ -159,25 +157,27 @@ function confirm({ state, route, go, save, incident }) {
   const review = box('sheet stack', itemLines(lines), roundingRow(rounding), row('Celkem', amount, 'sum'));
   const finish = () => save({ type: 'confirm' }, 'result', { id: state.entries.length + 1 });
   const ask = () => go('confirm', { resumed: true });
+  const question = qr ? 'Potvrdila zákaznice, že platbu odeslala?' : 'Máte už peníze?';
+  const pause = () => button('Nevím · pozastavit', () => go('confirm', { paused: true }), route.resumed ? 'call' : '');
   if (route.paused) return [
     panel('Prodej pozastaven', amount, METHODS[method], 'wait', 'attention'),
     text('Peníze znovu nevybírejte.', 'bold center'),
-    text(qr ? 'Ověřte platbu v bance.' : 'Ověřte, zda už máte peníze.', 'center'),
+    text(qr ? 'Zeptejte se zákaznice, zda platbu odeslala.' : 'Ověřte, zda už máte peníze.', 'center'),
     callForHelp(() => incident('help')),
     button('Zpět ke kontrole', ask)
   ];
   if (route.paid) return [title('Zkontrolujte prodej'), review, notice('Peníze znovu nevybírejte.', 'attention'),
     reviewed('Uložit bez další platby', finish), back(ask)];
   if (route.resumed) return [title('Rozdělaný prodej'), review,
-    heading(qr ? 'Zadala zákaznice platbu?' : 'Máte už peníze?'),
-    button('Nevím · pozastavit', () => go('confirm', { paused: true }), 'call'),
-    reviewed(qr ? 'Ano, zadala' : 'Ano, peníze mám', () => go('confirm', { paid: true }), ''),
-    reviewed(qr ? 'Ještě nezadala' : 'Ještě nezaplatila',
+    heading(question), pause(),
+    reviewed(qr ? 'Ano, odeslala' : 'Ano, peníze mám', () => go('confirm', { paid: true }), ''),
+    reviewed(qr ? 'Ještě neodeslala' : 'Ještě nezaplatila',
       () => save({ type: 'method', method: null }, 'sale'), '')];
   return [title(METHODS[method]), review,
     qr && box('practice-code', icon('qr'), 'Zkouška · neplatit'),
-    text(qr ? 'Zadala zákaznice platbu?' : 'Máte už peníze?', 'bold center'),
-    reviewed([icon('check'), qr ? 'Platba zadána' : 'Převzala jsem ' + money(amount)], finish),
+    text(question, 'bold center'),
+    reviewed([icon('check'), qr ? 'Ano, odeslala' : 'Převzala jsem ' + money(amount)], finish),
+    qr && pause(),
     back(() => go('sale', { editPayment: true }), 'Upravit prodej')];
 }
 

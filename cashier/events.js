@@ -7,7 +7,7 @@ const labels = {
   promise: 'Nedokončená operace', blocked: 'Opakované klepnutí zastaveno',
   pause: 'Nejistá platba pozastavena', resume: 'Přerušená platba',
   pending: 'Čeká na odeslání EET', sent: 'Zpoždění EET vyřešeno',
-  qr: 'Přijetí QR neověřeno', verified: 'Přijetí ručně ověřeno',
+  qr: 'QR uloženo ke kontrole', verified: 'Přijetí ručně ověřeno',
   help: 'Otevřena pomoc', retry: 'Další pokus o uložení', register: 'Obnovu je třeba zkontrolovat',
   offline: 'Odpojeno', online: 'Připojeno', price: 'Změna ceny', correction: 'Žádost o opravu'
 };
