@@ -74,8 +74,7 @@ function qrChecks({ state, route, go, save, incident }) {
       pending.map(entry => button([
         span('grow', span('history-date', stamp(entry)),
           span('history-amount', 'Č. ' + entry.id,
-            h('strong', { class: priceClass(signedAmount(entry)) }, money(signedAmount(entry)))),
-          span('edit-link', 'Zkontrolovat')),
+            h('strong', { class: priceClass(signedAmount(entry)) }, money(signedAmount(entry))))),
         icon('next')], () => go('qrChecks', { id: entry.id }), 'history-item'))
     ] : text('Všechny QR platby jsou zkontrolované.'),
     !pending.length && button('Hotovo', toSale, 'primary')

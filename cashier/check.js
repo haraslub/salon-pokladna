@@ -48,6 +48,7 @@ async function run(width, large, reader) {
     await tap(reminder);
     await visible('Ke kontrole · 1');
     await no('Hotovo');
+    await no('Zkontrolovat');
     await screen('checks');
     await tap(payment);
     assert.equal((await p.locator('main').innerText()).match(/800 Kč/g)?.length, 1);
