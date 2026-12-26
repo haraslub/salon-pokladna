@@ -59,6 +59,9 @@ async function run(width, large, reader) {
     await tap(payment);
     await burst('Ano, peníze přišly', 3);
     await visible('Všechny QR platby jsou zkontrolované.');
+    const done = await button('Hotovo').boundingBox();
+    const undo = await button('Vrátit ke kontrole').boundingBox();
+    assert.ok(done.y + done.height <= undo.y, name + ' Hotovo above undo');
     await screen('checked');
     await tap('Vrátit ke kontrole');
     await visible('Ke kontrole · 1');

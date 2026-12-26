@@ -65,10 +65,14 @@ function qrChecks({ state, route, go, save, incident }) {
   const checked = last?.result === 'matched' && last.id === route.checked;
   return [
     back(toSale, 'Zpět k prodeji'), title('QR platby'),
-    checked && [notice('Účtenka č. ' + last.id + ' · přijetí potvrzeno.'),
-      button([icon('undo'), 'Vrátit ke kontrole'], () => mark(last.id, 'pending'))],
+    checked && notice('Účtenka č. ' + last.id + ' · přijetí potvrzeno.'),
+    !pending.length && [
+      text('Všechny QR platby jsou zkontrolované.'),
+      button('Hotovo', toSale, 'primary')
+    ],
+    checked && button([icon('undo'), 'Vrátit ke kontrole'], () => mark(last.id, 'pending')),
     route.reopened && text('Účtenka č. ' + route.reopened + ' je zpět v seznamu.'),
-    pending.length ? [
+    pending.length > 0 && [
       text('Až budete mít čas, porovnejte platby s výpisem z účtu.'),
       heading('Ke kontrole · ' + pending.length),
       pending.map(entry => button([
@@ -76,8 +80,7 @@ function qrChecks({ state, route, go, save, incident }) {
           span('history-amount', 'Č. ' + entry.id,
             h('strong', { class: priceClass(signedAmount(entry)) }, money(signedAmount(entry))))),
         icon('next')], () => go('qrChecks', { id: entry.id }), 'history-item'))
-    ] : text('Všechny QR platby jsou zkontrolované.'),
-    !pending.length && button('Hotovo', toSale, 'primary')
+    ]
   ];
 }
 
