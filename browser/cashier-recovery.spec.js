@@ -426,6 +426,8 @@ for (const [label, open] of [['simplified', cashierPhone], ['standard', phone]])
       await expect(keys(page).button('Zkusit uložit')).toBeVisible();
       await page.evaluate(state => dispatchEvent(new PopStateEvent('popstate', { state })), old);
       await press('Zkusit uložit');
+      // The total already reflects the unsaved edit. Wait for the retry to commit.
+      await expect(page.locator('#announcement')).toHaveText('Rozdělaný prodej je uložený.');
       await sum('800');
       expect((await read(page)).draft.lines.map(line => line.itemId)).toEqual([1]);
       await page.reload();
