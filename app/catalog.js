@@ -1,5 +1,5 @@
-import { groupIds, itemById, KINDS, MAX_FAVOURITES } from './model.js';
-import { money, priceInput } from './money.js';
+import { groupIds, itemById, KINDS, MAX_FAVOURITES, mustReplaceFavourite } from './model.js';
+import { money, priceFrom, priceInput } from './money.js';
 import { icon } from './icons.js';
 import { trial } from './mode.js';
 import { back, box, button, form, h, heading, nameField, notice, priceField, reviewed, span, text, title } from './ui.js';
@@ -54,6 +54,18 @@ function edit({ state, go, save, route }) {
   const item = itemById(state, id);
   const copy = route.copy && itemById(state, route.copy);
   const source = item || copy;
+  function submit(data) {
+    const action = { type: 'saveItem', id, kind, name: data.get('name'), price: data.get('price'),
+      favourite: trial?.cashier ? state.favourites.includes(id) : data.has('favourite'),
+      replace: Number(data.get('replace')) };
+    if (trial?.cashier && item) {
+      let price;
+      try { price = priceFrom(action.price); } catch { /* Let the normal field validation explain. */ }
+      if (price && price !== item.price && action.name.trim()) return go('priceReview', { action });
+    }
+    return save(action, 'catalog', { message: 'Uloženo v ceníku', savedId: id ?? state.nextItem },
+      'item-' + (id ?? state.nextItem));
+  }
   const close = () => go('catalog', {}, item ? 'item-' + id : '');
   return [
     back(close, 'Zpět do ceníku'),
@@ -64,12 +76,12 @@ function edit({ state, go, save, route }) {
     form([
       nameField('Název', { value: source?.name ?? '', required: true }),
       priceField('Cena v Kč', source ? priceInput(source.price) : ''),
-      favouriteChoices(state, id)
-    ], 'Uložit', data => save({ type: 'saveItem', id, kind, name: data.get('name'),
-      price: data.get('price'), favourite: data.has('favourite'), replace: Number(data.get('replace')) }, 'catalog',
-    { message: 'Uloženo v ceníku', savedId: id ?? state.nextItem }, 'item-' + (id ?? state.nextItem))),
+      !trial?.cashier && favouriteChoices(state, id)
+    ], trial?.cashier && item ? 'Zkontrolovat změny' : 'Uložit', submit),
     button('Zrušit změny', close, 'plain'),
     item && button([icon('plus'), 'Vytvořit kopii'], () => go('edit', { copy: id, kind })),
+    item && mustReplaceFavourite(state, id) ?
+      text('Před smazáním změňte výběr v oblíbených.', 'hint') :
     item && button([icon('trash'), 'Smazat z ceníku'], () => go('remove', { id, kind }), 'danger')
   ];
 }

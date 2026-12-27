@@ -3,14 +3,15 @@ import { emptyPhone } from './archive.js';
 import { trial } from './mode.js';
 import { change, quote, samples, signedAmount } from './model.js';
 import { InputError, day, money, total } from './money.js';
-import { DB_NAME, localData, Outdated, Unreadable } from './storage.js';
+import { DB_NAME, localData, openCheckout, Outdated, reviewData, Unreadable, Unresolved, UnsavedElsewhere } from './storage.js';
 import { icon } from './icons.js';
-import { box, button, guardSecondTap, h, span, title } from './ui.js';
+import { box, button, guardSecondTap, h, reviewed, span, title } from './ui.js';
 import { selling } from './sell.js';
 import { catalogue } from './catalog.js';
 import { reviewing } from './review.js';
 import { offlineNotice, training } from './practice.js';
 
+const guarded = trial?.salon || trial?.cashier;
 const screens = { ...selling, ...catalogue, ...reviewing,
   ...(trial?.salon ? { practice: training.practice, tools: training.tools } : { ...training, backup, restored }), ...trial?.screens };
 const main = document.querySelector('main');
@@ -18,7 +19,8 @@ const nav = document.querySelector('nav');
 const banner = document.querySelector('#storage');
 const alert = document.querySelector('#alert');
 const announcement = document.querySelector('#announcement');
-const draftEdits = ['add', 'custom', 'quantity', 'method', 'discount'];
+const draftEdits = ['add', 'addUnits', 'custom', 'quantity', 'method', 'discount'];
+const receiptWrites = ['confirm', 'correctPrice', 'reverse', 'refund'];
 let state;
 let route;
 let busy = false;
@@ -82,9 +84,19 @@ function home() {
   return state.draft.method ? 'confirm' : 'sale';
 }
 
-function renderStorage() {
+function renderStorage(transient = false) {
   banner.replaceChildren();
+  if (transient) {
+    trial?.trace('storage');
+    banner.append(h('section', { class: 'storage stack', role: 'alert', tabIndex: -1 },
+      box('inline', icon('warning'), span('', 'Neuloženo. Zkuste to znovu.'))));
+    return;
+  }
   if (!problem) return;
+  if (interrupted?.action.type === 'confirm' && trial?.cashier) {
+    banner.append(trial.failurePanel(interrupted, () => commit(interrupted)));
+    return;
+  }
   trial?.trace(problem instanceof Outdated ? 'conflict' : problem instanceof Unreadable ? 'unreadable' : 'storage');
   document.querySelector('#offline')?.remove();
   let message = 'Neuloženo. Nezavírejte stránku. Zkuste to znovu.';
@@ -93,9 +105,13 @@ function renderStorage() {
     message = interrupted.action.type === 'confirm' ?
       'Prodej se neuložil. Peníze už nevybírejte.' : 'Oprava se neuložila. Peníze znovu nevracejte.';
     retry = button('Zkusit uložit', () => commit(interrupted), 'primary');
-  } else if (problem instanceof Outdated) {
-    message = 'Prodej se změnil v jiném okně. Zde se nic neuložilo.';
+  } else if (problem instanceof UnsavedElsewhere) {
+    message = 'Dokončete uložení v původním okně. Peníze znovu nevybírejte ani nevracejte.';
     retry = button('Načíst poslední stav', () => location.reload());
+  } else if (problem instanceof Outdated) {
+    const qr = registerQr() ? trial.changedQr : null;
+    message = qr?.message ?? 'Prodej se změnil v jiném okně. Zde se nic neuložilo.';
+    retry = button(qr?.reload ?? 'Načíst poslední stav', () => location.reload());
   } else if (problem instanceof Unreadable) {
     message = 'Uložená data nejdou přečíst. Nic se nesmazalo.';
     retry = button('Zkusit načíst znovu', () => location.reload());
@@ -109,23 +125,68 @@ function renderStorage() {
     interrupted && 'Nezavírejte Salon. Pokud to nepůjde, zavolejte podpoře.'));
 }
 
-function render(focusId, first = false) {
+function render(transition = {}) {
+  // An amount belongs to one verified screen. Retire the old announcement
+  // now, but publish the new one only when that screen actually mounts.
+  announcement.replaceChildren();
   if (state.cashRefund && !['returnReview', 'help', 'contact', 'signout'].includes(route.page)) {
     route = { page: 'returnReview', action: state.cashRefund, resumed: true };
   }
+  // A retry can have been recorded while this tab was reading a receipt
+  // or getting help. Do not mount any payment or payout controls until
+  // the view has passed a fresh check, even on Back or a cached launch.
+  // Verify a QR preview as a whole. Its amount, canvas and Back button
+  // must appear together, in their final positions, after the same read.
+  if (!dirty && !problem && !interrupted && paymentReview(route)) {
+    const waiting = h('p', { role: 'status' }, 'Ověřuji prodej…');
+    main.replaceChildren(waiting);
+    if (unseenQr()) {
+      // The cashier may cancel before a code has ever been visible.
+      // Leave the pending panel inert while that cancellation saves.
+      const cancel = reviewed('Zpět', () => {
+        if (busy || !waiting.isConnected || !unseenQr()) return;
+        cancel.disabled = true;
+        go('sale', { editPayment: true });
+      });
+      main.append(cancel);
+    }
+    nav.replaceChildren();
+    document.querySelector('header button').disabled = true;
+    reviewCurrent(route).then(valid => {
+      if (valid && waiting.isConnected) present(transition);
+    });
+    return;
+  }
+  present(transition);
+}
+
+function present({ focusId, first, tap, message }) {
   renderedDay = day(Date.now());
   clearError();
   const { page } = route;
   trial?.trace(page);
+  if (trial?.cashier && !problem && !dirty && !interrupted && page === 'confirm' && (route.resumed || route.paused)) {
+    trial.incident(route.paused ? 'pause' : 'resume', state.entries.length + 1);
+  }
+  const locked = trial?.cashier && (state.draft.method || problem);
   const links = [['sale', 'Prodej', 'bag'], ['overview', 'Účtenky', 'receipt'], [trial ? 'help' : 'guide', 'Pomoc', 'help']];
   nav.replaceChildren(...links.filter(([name]) => name !== page && (!state.cashRefund || name !== 'overview')).map(([name, label, art]) =>
     button([icon(art), label], () => go(name), 'tab')));
+  if (locked) nav.replaceChildren();
   renderStorage();
-  if (trial?.salon) {
+  document.querySelector('header button').disabled = !!interrupted || problem instanceof Unreadable ||
+    problem instanceof Outdated || !!state.cashRefund;
+  if (guarded || interrupted || problem instanceof Outdated) {
     const changed = problem instanceof Outdated || problem instanceof Unreadable;
-    document.querySelector('header button').disabled = !!interrupted || changed || !!state.cashRefund;
+    if (trial?.cashier) document.querySelector('header button').hidden = !!locked ||
+      state.draft.lines.length > 0 || !['sale', 'result', 'overview'].includes(page);
     if (interrupted || changed) {
       nav.replaceChildren();
+      if (interrupted?.action.type === 'confirm' && trial.cashier) {
+        main.replaceChildren();
+        scrollTo(0, 0);
+        return;
+      }
       main.replaceChildren(title(interrupted ? money(signedAmount(interrupted.next.entries.at(-1))) :
         'Zkontrolujte poslední prodej.'));
       return;
@@ -140,13 +201,24 @@ function render(focusId, first = false) {
       return;
     }
   }
+  if (trial?.cashier && dirty) {
+    main.replaceChildren(title('Nejdřív uložte rozdělaný prodej.'));
+    return;
+  }
   const displayed = state;
+  const view = route;
   async function current() {
-    const stored = await localData();
-    return !busy && !problem && !trial?.session?.locked() && state === displayed &&
+    if (paymentReview(view)) return reviewCurrent(view);
+    let stored;
+    try { stored = await reviewData(); }
+    catch (error) {
+      if (error instanceof Outdated) return false;
+      throw error;
+    }
+    return !busy && !problem && !trial?.session?.locked() && route === view && state === displayed &&
       stored.revision === displayed.revision;
   }
-  const ctx = { state, route, go, save, showError, current, dirty, ready: !problem, offline: problem ? null : offline };
+  const ctx = { state, route, go, save, showError, clearError, incident: trial?.incident, current, dirty, ready: !problem, offline: problem ? null : offline };
   const contents = screens[page](ctx);
   main.replaceChildren(...contents.flat(Infinity).filter(node => node instanceof Node));
   const focus = focusId && document.getElementById(focusId);
@@ -155,36 +227,51 @@ function render(focusId, first = false) {
     scrollTo(0, 0);
     if (!first) setHeadingFocus(main.querySelector('h1'));
   }
-  announcement.textContent = route.message ?? '';
+  announcement.textContent = message ?? route.message ?? '';
+  if (tap && !trial?.cashier) protectOverlap(page, tap);
 }
 
-function navigate(page, params, focusId, replace = false, first = false) {
+function navigate(page, params, focusId, replace = false, { first, message } = {}) {
+  // Back and successful saves both return to the settings group that owns the editor.
+  if (page === 'tools' && trial?.cashier && !trial.salon && !params?.section) {
+    const section = {
+      qrAccount: 'checkout', receiptSeller: 'checkout', contact: 'checkout',
+      daily: route?.technical ? 'service' : 'reports', exportRecords: 'reports',
+      backup: trial.automaticBackup || route?.technical ? 'service' : 'checkout', events: 'service', help: 'service'
+    }[route?.page];
+    if (section) params = { ...params, section };
+  }
   route = { page, ...params };
   const snapshot = { route, revision: state.revision };
   if (trial?.session) snapshot.profile = trial.session.profile;
+  if (trial?.cashier) snapshot.cashier = true;
   if (replace) history.replaceState(snapshot, '');
   else history.pushState(snapshot, '');
-  render(focusId, first);
-  // If a confirmation opens under the finger, a second touch must not
-  // accept it. Only delay that overlapping button, never compare amounts.
-  if (previousTap) {
-    const { x, y } = previousTap;
-    // The short cancellation screen can put a navigation tab where the
-    // cancel button was, especially after scrolling a long order.
-    const controls = page === 'clear' ? document.querySelectorAll('main button, nav button') :
-      main.querySelectorAll('[data-review]');
-    for (const control of controls) {
-      const rect = control.getBoundingClientRect();
-      if (x >= rect.left - 10 && x <= rect.right + 10 && y >= rect.top - 10 && y <= rect.bottom + 10) {
-        guardSecondTap(control, () => { previousTap = null; });
-      }
+  const tap = previousTap;
+  previousTap = null;
+  render({ focusId, first, tap, message });
+}
+
+function protectOverlap(page, { x, y }) {
+  // The result can lose a line when its reporting status changes.
+  // Protect those moving controls as a group for the first touch
+  // interval. Other screens need only protect the overlapping control.
+  const controls = ['clear', 'result'].includes(page) ? document.querySelectorAll('main button, nav button') :
+    main.querySelectorAll('[data-review]');
+  for (const control of controls) {
+    const rect = control.getBoundingClientRect();
+    if ((page === 'result' && main.contains(control)) ||
+        (x >= rect.left - 10 && x <= rect.right + 10 && y >= rect.top - 10 && y <= rect.bottom + 10)) {
+      guardSecondTap(control, () => { previousTap = null; });
     }
-    previousTap = null;
   }
 }
 
 function go(page, params = {}, focusId) {
-  if (busy || interrupted) return;
+  if (busy || interrupted || (trial?.cashier && (dirty || trial.session.locked()))) return;
+  if (trial?.cashier && state.draft.method && page === 'sale' && !params.editPayment) {
+    return navigate('confirm', { resumed: true });
+  }
   if (state.cashRefund && page === 'sale') return navigate('returnReview', { action: state.cashRefund, resumed: true });
   if (page === 'sale' && state.draft.method) {
     if (trial?.live && !params.editPayment) return navigate('confirm', { resumed: true });
@@ -202,34 +289,78 @@ function interruptPayout() {
   route = { page: 'returnReview', action: state.cashRefund, resumed: true };
   render();
 }
-async function recheckReview() {
-  if (!route || busy || interrupted || trial?.session?.locked()) return;
-  if ((route.page === 'qrPreview' && !route.sample) ||
-      (trial?.salon && route.page === 'confirm' && !route.resumed && state.draft.method === 'qr')) {
-    // Hide the old QR immediately. Rendering the code checks the revision.
-    return render();
-  }
-  if (!trial?.salon || !['confirm', 'checkPrice', 'returnReview', 'checkTransfer'].includes(route.page)) return;
-  const view = route;
-  const same = () => route === view && !busy && !interrupted && !trial.session.locked();
+function paymentReview(view) {
+  if (view.page === 'qrPreview') return !view.sample && !view.setup;
+  return (guarded || trial?.failed) &&
+    ['qrChecks', 'confirm', 'checkPrice', 'returnReview', 'checkTransfer'].includes(view.page);
+}
+
+function newConfirmation() {
+  return route?.page === 'confirm' && !route.resumed && !route.paused && !route.paid;
+}
+
+function registerQr() {
+  return trial?.salon && newConfirmation() && state?.draft.method === 'qr';
+}
+
+function unseenQr() {
+  return trial?.cashier && route?.page === 'qrPreview' && !route.sample && !route.setup &&
+    state?.draft.method === 'qr' && trial.qrDisplayed?.() === false;
+}
+
+// Check both before showing a payment and before leaving a QR preview.
+// A stale view must lose all actions, even if tab messaging was unavailable.
+async function reviewCurrent(view) {
+  const same = () => route === view && !busy && !problem && !interrupted && !trial?.session?.locked();
   try {
-    const stored = await localData();
-    if (!same() || stored.revision === state.revision) return;
+    const stored = await reviewData();
+    if (!same()) return false;
+    if (stored.revision === state.revision) return true;
     problem = new Outdated();
-    render();
-    setHeadingFocus(banner.firstChild);
-  } catch {
-    if (same()) trial.session.lock('storage');
+  } catch (error) {
+    if (!same()) return false;
+    problem = error instanceof Outdated ? error : new Unreadable();
   }
+  render();
+  setHeadingFocus(banner.firstChild);
+  return false;
+}
+
+function recheckReview() {
+  if (!route || busy || interrupted || problem || trial?.session?.locked() || !paymentReview(route)) return;
+  if (route.page === 'qrPreview' || registerQr()) return render();
+  return reviewCurrent(route);
 }
 if (trial) {
   try {
     changes = new BroadcastChannel(DB_NAME);
-    changes.onmessage = recheckReview;
-  } catch { /* Recheck on return if the browser blocks tab messages. */ }
+    changes.onmessage = event => {
+      if (event.data === 'unsaved' && trial.failed && !busy && !interrupted) return trial.session.lock('unsaved');
+      recheckReview();
+    };
+  } catch {
+    // Two windows can be visible side by side. Without tab messages,
+    // withdraw stale requests even if neither window loses focus.
+    let checking = false;
+    setInterval(async () => {
+      if (checking || document.hidden || !route || !paymentReview(route) || problem || busy ||
+          interrupted || trial.session?.locked()) return;
+      checking = true;
+      try { await reviewCurrent(route); }
+      finally { checking = false; }
+    }, 1000);
+  }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) interruptPayout();
-    if (!document.hidden && (trial.salon || document.querySelector('#qr-content canvas'))) recheckReview();
+    // A call for help, an explicit pause and an existing recovery prompt
+    // are already safe places to resume. Never abandon them on screen sleep.
+    const active = (route?.page === 'qrPreview' && !route.sample && !route.setup) || newConfirmation();
+    if (document.hidden && active && trial.cashier && state?.draft.method && !busy && !interrupted &&
+        !problem && !trial.session?.locked()) {
+      if (unseenQr()) return go('sale', { editPayment: true });
+      navigate('confirm', { resumed: true }, null, true);
+    }
+    if (!document.hidden) recheckReview();
   });
   window.addEventListener('pageshow', event => {
     if (event.persisted) {
@@ -239,10 +370,16 @@ if (trial) {
   });
 }
 
-async function store(next) {
-  const saved = await localData(next);
-  try { changes?.postMessage(null); } catch { /* The local commit already succeeded. */ }
-  return saved;
+async function store(next, restoredRevision, receipt) {
+  let saved;
+  try {
+    saved = await localData(next, undefined, restoredRevision, receipt);
+    return saved;
+  } finally {
+    if (saved || receipt?.request.marker) {
+      try { changes?.postMessage(null); } catch { /* Local evidence is already committed. */ }
+    }
+  }
 }
 
 async function retryDraft() {
@@ -251,13 +388,17 @@ async function retryDraft() {
   try {
     state = await store(state);
     dirty = false;
+    trial?.incident?.('draftRecovered');
     problem = null;
-    if (trial?.salon) trial.sync(state);
-    navigate(route.page, route, null, true);
-    announcement.textContent = 'Rozdělaný prodej je uložený.';
+    if (guarded) trial.sync(state);
+    navigate(route.page, route, null, true, { message: 'Rozdělaný prodej je uložený.' });
   } catch (error) {
     problem = error;
-    renderStorage();
+    if (error instanceof Outdated || error instanceof Unreadable) render();
+    else {
+      trial?.incident?.('write', undefined, error.name);
+      renderStorage();
+    }
     setHeadingFocus(banner.firstChild);
   } finally {
     busy = false;
@@ -269,13 +410,18 @@ async function save(action, page, params = {}, focusId) {
   clearError();
   let next;
   try {
-    if (trial?.salon) trial.guard(state, action);
+    if (guarded) trial.guard(state, action);
+    if (trial?.failed && dirty && (receiptWrites.includes(action.type) || (action.type === 'method' && action.method))) {
+      throw new InputError('Nejdřív uložte rozdělaný prodej.');
+    }
     if (action.type === 'restore') {
       if (!emptyPhone(state)) throw new InputError('Tady už máte vlastní data.');
-      next = { ...action.state, revision: state.revision };
+      next = { ...(trial?.expand ? trial.expand(action.state) : action.state), revision: state.revision };
     } else {
       next = change(state, action);
       trial?.checkNewEntries(state, next);
+      if (trial?.cashier && trial.prepareQr && action.type === 'method' && action.method === 'qr' &&
+          !trial.prepareQr(next)) return navigate('qrPreview', { setup: true });
     }
   } catch (error) {
     return showError(error);
@@ -283,33 +429,62 @@ async function save(action, page, params = {}, focusId) {
   return commit({ action, next, page, params, focusId });
 }
 
+// The browser may still evict a page. Ask for its leave warning only
+// while this window holds the sole copy of a payment confirmation.
+function keepOpen(event) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
 // Retry a failed final write with the original time, number and amounts.
 // Never ask the customer to pay a second time or display the QR again.
 async function commit(request) {
   if (busy || !request || trial?.session?.locked()) return;
   const { action, next, page, params, focusId } = request;
+  // An import contains receipts but never records a new payment.
+  const recording = receiptWrites.includes(action.type);
+  if (interrupted) trial?.incident?.('retry', next.entries.length);
   busy = true;
   main.setAttribute('aria-busy', 'true');
   try {
-    state = await store(next);
+    // Keep cloud backup revisions increasing across a verified phone replacement.
+    const restoredRevision = trial?.automaticBackup && action.type === 'restore' ? action.state.revision : 0;
+    const receipt = trial?.failed && recording ? { before: state, request } : undefined;
+    state = await store(next, restoredRevision, receipt);
     trial?.trace('stored');
-    if (interrupted) trial.failed.clear(interrupted.marker);
+    if (action.type === 'saveItem' && action.id) trial?.incident?.('price');
+    if (interrupted) {
+      window.removeEventListener('beforeunload', keepOpen);
+      trial?.incident?.('recovered', next.entries.length);
+    }
     interrupted = null;
     problem = null;
     dirty = false;
   } catch (error) {
-    problem = error;
     const changed = error instanceof Outdated || error instanceof Unreadable;
-    if (trial?.salon && (changed || next.entries.length > state.entries.length)) {
+    if (!changed) trial?.incident?.('write', recording ? next.entries.length : undefined, error.name);
+    // A rejected edit has no pending transaction. Keep the form and its
+    // warning together, without poisoning other screens or blocking a copy.
+    if (!changed && !recording && !dirty && !problem && !draftEdits.includes(action.type)) {
+      renderStorage(true);
+      setHeadingFocus(banner.firstChild);
+      return;
+    }
+    problem = error;
+    if (trial?.failed && (changed || recording)) {
       interrupted = changed ? null : request;
-      if (interrupted) interrupted.marker = await trial.failed.keep(state, request);
+      if (interrupted && !interrupted.marker) {
+        trial.incident?.('volatile', next.entries.length);
+        window.addEventListener('beforeunload', keepOpen);
+        try { changes?.postMessage('unsaved'); } catch { /* Ownership also guards competing writes. */ }
+      } else window.removeEventListener('beforeunload', keepOpen);
       render();
       setHeadingFocus(banner.firstChild);
       return;
     }
     // Keep an unsaved basket usable in memory. Never show a receipt, a reset
     // or a changed catalogue on a failed transaction. Preserve form inputs.
-    if (draftEdits.includes(action.type) && !(error instanceof Outdated || error instanceof Unreadable)) {
+    if (draftEdits.includes(action.type) && !changed) {
       dirty = true;
       state = next;
       navigate(page, params, null, true);
@@ -322,17 +497,21 @@ async function commit(request) {
     busy = false;
     main.removeAttribute('aria-busy');
   }
-  if (trial?.salon || (trial && ['confirm', 'reverse', 'refund', 'correctPrice', 'restore'].includes(action.type))) {
+  if (guarded || (trial && (receiptWrites.includes(action.type) || action.type === 'restore'))) {
     trial.sync(state);
   }
-  navigate(page, params, focusId, action.type !== 'method' || !action.method);
+  if (trial?.cashier && action.type === 'restore' && state.draft.method) {
+    return navigate('confirm', { resumed: true }, null, true);
+  }
+  let message;
   if (draftEdits.includes(action.type)) {
     const { method, lines } = state.draft;
     const amount = method ? quote(state, method, lines).amount : total(lines);
     const changed = action.type !== 'quantity' ? '' : action.qty ?
       lines[action.index].name + ' · ' + action.qty + '×. ' : 'Položka odebrána. ';
-    announcement.textContent = changed + 'Celkem ' + money(amount);
+    message = changed + 'Celkem ' + money(amount);
   }
+  navigate(page, params, focusId, action.type !== 'method' || !action.method, { message });
 }
 
 document.addEventListener('click', event => {
@@ -345,15 +524,21 @@ main.addEventListener('change', event => {
 });
 
 window.addEventListener('popstate', event => {
-  if (!state || busy || interrupted || trial?.session?.locked()) return;
+  // An in-memory edit still carries the old revision. Its history may
+  // refer to deleted lines or a payment that has never been displayed.
+  if (!state || busy || dirty || interrupted || problem instanceof Outdated ||
+      problem instanceof Unreadable || trial?.session?.locked()) return;
+  if (unseenQr()) return go('sale', { editPayment: true });
   if (state.cashRefund) return navigate('returnReview', { action: state.cashRefund, resumed: true }, null, true);
   const saved = event.state;
   // Two profiles can have the same revision. A prior history entry
   // must never reopen a review or helper screen from another profile.
-  const same = saved?.revision === state.revision && saved.profile === trial?.session?.profile;
+  const same = saved?.revision === state.revision && saved.profile === trial?.session?.profile &&
+    Boolean(saved.cashier) === Boolean(trial?.cashier);
   route = same && Object.hasOwn(screens, saved.route?.page) ? saved.route : { page: 'sale' };
   // Looking up a receipt or asking for help is not an answer to the
   // interrupted-payment question. Back must never redisplay a payable QR.
+  if (trial?.cashier && state.draft.method) return navigate('confirm', { resumed: true }, null, true);
   if (trial?.live && state.draft.method && ['sale', 'confirm'].includes(route.page)) {
     return navigate('confirm', { resumed: true }, null, true);
   }
@@ -367,7 +552,7 @@ function refreshDay() {
     route.resumed = true;
     return render();
   }
-  if (trial?.live && route?.page === 'confirm' && !busy && !interrupted && !trial.session.locked()) {
+  if (trial?.live && newConfirmation() && !busy && !interrupted && !trial.session.locked()) {
     route.resumed = true;
     return render();
   }
@@ -409,26 +594,64 @@ async function prepareOffline() {
   refresh();
 }
 
+function brand() {
+  const mode = trial?.label ?? (trial ? 'Zkouška EET' : 'Nanečisto');
+  return box('logo', icon('lotus'), box('brand-name', span('brand-title', 'Salon'), span('mode', mode)));
+}
+
+// The receipt book is readable but an earlier recovery record might be
+// hidden by browser permissions. Leave checkout, editing, downloads and
+// background jobs unmounted. No route from history can start a payment.
+function showHistory(records) {
+  function show(page = 'overview', params = {}, focusId) {
+    if (trial.session.locked()) return;
+    if (!['overview', 'receipt', 'signout'].includes(page)) page = 'overview';
+    const route = { page, count: 10, ...params };
+    const contents = screens[page]({ state: records, route, go: show, readOnly: true });
+    main.replaceChildren(...contents.flat(Infinity).filter(node => node instanceof Node));
+    nav.replaceChildren(...(page === 'signout' ? [] : [trial.session.signOutButton(show)]));
+    scrollTo(0, 0);
+    setHeadingFocus(document.getElementById(focusId) ?? main.querySelector('h1'));
+  }
+  document.querySelector('header').replaceChildren(brand());
+  banner.replaceChildren(h('section', { class: 'storage stack', role: 'alert' },
+    span('', 'Jen uložené účtenky. Poslední platbu nelze ověřit. Peníze znovu nevybírejte ani nevracejte.'),
+    span('', 'Obnovte přístup k úložišti. Nic nemažte.'),
+    button('Zkusit znovu', () => location.reload())));
+  show();
+}
+
 async function start() {
   prepareOffline().catch(() => setOffline('unavailable'));
   try {
-    state = await localData();
+    const opened = await openCheckout();
+    if (opened.readOnly) return showHistory(opened.state);
+    ({ state, interrupted } = opened);
   } catch (error) {
+    if (error instanceof UnsavedElsewhere) return trial.session.lock('otherWindow');
+    if (error instanceof Unresolved) {
+      trial.incident?.('register');
+      return trial.session.lock('register');
+    }
     problem = error instanceof Unreadable || error instanceof Outdated ? error : { initial: true };
-    if (trial?.salon) return trial.session.lock('storage');
+    if (guarded) return trial.session.lock('storage');
     state = trial ? trial.init(samples()) : samples();
   }
-  if (trial?.salon) {
-    try {
-      interrupted = await trial.failed.restore(state);
-      if (interrupted) problem = new Error('Payment not saved');
-    } catch { return trial.session.lock('register'); }
+  if (interrupted) {
+    problem = new Error('Payment not saved');
+    trial.incident?.('restored', interrupted.next.entries.length);
   }
   if (trial && (!problem || interrupted)) trial.sync(state);
+  trial?.mount?.({ getState: () => state, go, save, interrupted: () => !!interrupted || !!problem });
   const mode = trial?.label ?? (trial ? 'Zkouška EET' : 'Nanečisto');
   document.querySelector('header').replaceChildren(
     box('logo', icon('lotus'), box('brand-name', span('brand-title', 'Salon'), span('mode', mode))),
     button([icon('gear'), 'Nastavení'], () => go('practice'), 'settings', { disabled: problem instanceof Unreadable }));
-  navigate(home(), { resumed: state.draft.lines.length > 0 }, null, true, true);
+  if (trial?.cashier && !trial.salon && !problem && !state.draft.lines.length &&
+      new URL(location.href).searchParams.has('udrzba')) {
+    history.replaceState(null, '', location.pathname);
+    return navigate('tools', { section: 'service' }, null, true, { first: true });
+  }
+  navigate(home(), { resumed: state.draft.lines.length > 0 }, null, true, { first: true });
 }
 start();

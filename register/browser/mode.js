@@ -35,6 +35,10 @@ function picture(iban, cents) {
   return code;
 }
 
+// A change can arrive while preparing the code or after it was shown.
+// Both paths must withdraw the amount and offer the same recovery action.
+const changedQr = { message: 'Prodej se změnil. Zkontrolujte částku.', reload: 'Obnovit stránku' };
+
 function qrOption({ current, state, save }) {
   const panel = box('stack');
   panel.id = 'qr-content';
@@ -45,8 +49,8 @@ function qrOption({ current, state, save }) {
     try {
       if (unavailable()) return panel.replaceChildren(notice(unavailable(), 'danger'));
       if (!await current() || state.draft.method !== 'qr') {
-        return panel.replaceChildren(notice('Prodej se změnil. Zkontrolujte částku.', 'attention'),
-          button('Obnovit stránku', () => location.reload()));
+        return panel.replaceChildren(notice(changedQr.message, 'attention'),
+          button(changedQr.reload, () => location.reload()));
       }
       const account = receivingAccount(profile.iban);
       const confirm = reviewed([icon('check'), live ? 'Platba zadána' : 'Potvrdit zkoušku'],
@@ -140,6 +144,6 @@ export const trial = {
   dbName: 'salon-' + stage + '-v1',
   salon: true, stage, live, label, init, prepare, refresh: recheck, valid, sync, status, summary, tools, setup,
   guard, checkNewEntries, unavailable, reconnect, reportLabel, evidence, localNotice,
-  trace, get hasQr() { return !!profile?.iban; }, qrOption, sellerDetails, paymentReview, recoverPayment, recoverRefund,
+  trace, get hasQr() { return !!profile?.iban; }, qrOption, changedQr, sellerDetails, paymentReview, recoverPayment, recoverRefund,
   awaitingTransfers, paymentStatus, screens: { changes, guide, contact, seller, inspectQr, help, resume, backup, transferList, checkTransfer }
 };

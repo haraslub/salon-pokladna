@@ -1,4 +1,4 @@
-import { KINDS, MAX_FAVOURITES, MAX_QTY, METHODS, OUTCOMES, VERSION, refundQuote, validSellers } from './model.js';
+import { KINDS, MAX_FAVOURITES, MAX_QTY, METHODS, OUTCOMES, VERSION, inheritedSelection, refundQuote, validSellers } from './model.js';
 import { adjustment, MAX_PRICE, MAX_RECEIPT, total } from './money.js';
 import { validChecks } from './transfers.js';
 
@@ -20,7 +20,7 @@ function validLines(lines) {
 
 // A draft or receipt can refer to an item that has since been deleted.
 // Only the favourites must match today's catalogue.
-export function validSnapshot(state) {
+export function validSnapshot(state, { cashier = false } = {}) {
   if (state?.version !== VERSION || !Number.isSafeInteger(state.revision) || state.revision < 0 ||
       !positive(state.nextItem) || !known(OUTCOMES, state.simulation)) return false;
   const { items, favourites, draft, entries } = state;
@@ -32,7 +32,14 @@ export function validSnapshot(state) {
         item.id >= state.nextItem || ids.has(item.id)) return false;
     ids.add(item.id);
   }
-  if (favourites.length > MAX_FAVOURITES || new Set(favourites).size !== favourites.length) return false;
+  if (cashier) {
+    if (![3, 5].includes(state.favouriteSlots) || (state.favouriteSlots === 5 && items.length < 5) ||
+        favourites.length !== Math.min(items.length, state.favouriteSlots)) return false;
+    if (state.classicFavourites !== undefined && (state.favouriteSlots !== 3 ||
+        !inheritedSelection(items, state.classicFavourites, favourites))) return false;
+  } else if (state.favouriteSlots !== undefined || state.classicFavourites !== undefined ||
+      favourites.length > MAX_FAVOURITES) return false;
+  if (new Set(favourites).size !== favourites.length) return false;
   for (const id of favourites) if (!ids.has(id)) return false;
   if (!validLines(draft?.lines) || (draft.method !== null &&
       (!draft.lines.length || !known(METHODS, draft.method)))) return false;

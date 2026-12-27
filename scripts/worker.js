@@ -29,3 +29,48 @@ self.addEventListener('fetch', event => {
     return await cache.match(url.pathname) ?? fetch(event.request);
   })());
 });
+
+// Without Web Locks a newly opened window cannot tell whether an older
+// one is asleep with a payment held only in memory. Ask every open
+// checkout in this scope. Silence never authorises another payment.
+const unanswered = new Set();
+function available(client, drawer) {
+  return new Promise(resolve => {
+    const check = { id: client.id, ask };
+    const replies = [];
+    const timer = setTimeout(() => finish(false), 1500);
+    function finish(ok) {
+      if (!unanswered.delete(check)) return;
+      clearTimeout(timer);
+      for (const port of replies) port.close();
+      resolve(ok);
+    }
+    function ask() {
+      const { port1, port2 } = new MessageChannel();
+      replies.push(port1);
+      port1.onmessage = event => finish(event.data === true);
+      try { client.postMessage({ type: 'payment-in-progress', drawer }, [port2]); }
+      catch { finish(false); }
+    }
+    unanswered.add(check);
+    ask();
+  });
+}
+
+self.addEventListener('message', event => {
+  if (event.data?.type === 'checkout-ready') {
+    // The first question may have arrived before the checkout listener
+    // existed. Readiness is never approval. Require an actual answer from
+    // that same window without extending the original deadline.
+    for (const check of unanswered) if (check.id === event.source?.id) check.ask();
+    return;
+  }
+  if (event.data?.type !== 'check-windows' || !event.source?.id || !event.ports[0]) return;
+  event.waitUntil((async () => {
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const others = clients.filter(client => client.id !== event.source.id &&
+      [root.pathname, root.pathname + 'index.html'].includes(new URL(client.url).pathname));
+    const replies = await Promise.all(others.map(client => available(client, event.data.drawer)));
+    event.ports[0].postMessage(replies.every(Boolean));
+  })());
+});

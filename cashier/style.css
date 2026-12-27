@@ -1,0 +1,53 @@
+.sale-panel, .practice-code {
+  display:grid; justify-items:center; text-align:center; gap:.55rem;
+  padding:1.55rem .65rem; border:1px solid #acd3c3; border-radius:1.1rem;
+}
+.sale-panel .icon { width:3rem; height:3rem; stroke-width:1.65; }
+.sale-panel .amount { margin:0; font-size:2.2rem; line-height:1.1; color:inherit; }
+.sale-panel .long-price { font-size:1.6rem; }
+.sale-panel.attention { border-color:#d59b72; }
+.sale-panel.unsaved { background:#ffedeb; color:#892c2d; border-color:#e6baba; }
+main:has(.next-sale) { gap:.9rem; }
+.next-sale { margin-top:clamp(.4rem,calc(85svh - 26rem),5rem); }
+.qr-reminder { background:#f6f1ec; border-color:var(--edge); color:#614b56; }
+.product-panel { padding:.85rem; gap:.25rem; }
+.product-panel .icon { width:2.6rem; height:2.6rem; }
+.unit-controls { display:grid; grid-template-columns:1fr minmax(3.2rem,1.35fr) 1fr; gap:.6rem; }
+.unit-count { font-size:2.1rem; text-align:center; align-self:center; font-weight:740; font-variant-numeric:tabular-nums; }
+button.step { height:4rem; border-width:2px; padding:.35rem; }
+.step .icon { width:2rem; height:2rem; }
+.step:disabled { background:#f3eeec; color:#7a7175; }
+.call, .slot-count [aria-pressed=true] { background:var(--leaf); color:white; border-color:var(--leaf); }
+.slot-count button { font-size:1.5rem; }
+.favourite-choice { display:flex; flex-direction:column; align-items:center; justify-content:center;
+  text-align:center; font-weight:660; gap:.2rem; border-radius:.8rem; padding:.45rem; }
+.favourite-choice.service { background:var(--tint); }
+.favourite-choice.product { background:#e2f2eb; color:var(--leaf); border-color:#b8d7c8; }
+.favourite-choice.custom { background:#f1ebfa; color:#5a4070; border:1px solid #d3c4e6; }
+.favourite-choice .icon:last-child { width:.85rem; height:.85rem; }
+.practice-code { background:white; border-color:var(--edge); color:var(--leaf); font-weight:700; }
+.practice-code .icon { width:4.7rem; height:4.7rem; }
+.review-tools { text-align:center; background:#eee8e4; padding:.15rem .6rem .4rem; }
+.review-link { width:100%; min-height:2.4rem; border:none; font-size:.85rem; color:#5a4750; background:transparent; }
+.review-tools .hint { font-size:.72rem; }
+dialog { width:min(94vw,520px); padding:1rem; background:var(--paper); color:var(--ink);
+  border:none; border-radius:1rem; max-height:90dvh; overscroll-behavior:contain; }
+dialog::backdrop { background:#21132388; }
+.events { font:500 .85rem/1.35 'Figtree Variable',sans-serif; white-space:pre-wrap;
+  max-height:12rem; overflow:auto; background:white; padding:.7rem; margin:0; border:1px solid var(--edge);
+  border-radius:.75rem; user-select:text; }
+/* Keep the third row and sign-out in reach on shorter phones. */
+@media screen and (max-height: 750px) {
+  @container (width >= 15rem) {
+    .preferences:has(> :nth-child(6)) .tile {
+      min-height:clamp(4.5rem,15.5svh,6.05rem); padding-block:.42rem; gap:.3rem;
+    }
+  }
+}
+@container (width < 13rem) {
+  .unit-controls { grid-template-columns:1fr 1.15fr 1fr; gap:.12rem; }
+  .unit-count { font-size:1.4rem; }
+  .step .icon { width:1.3rem; height:1.3rem; }
+  .sale-panel .amount { font-size:1.3rem; }
+}
+@media print { .review-tools,dialog { display:none; } }

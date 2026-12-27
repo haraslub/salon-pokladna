@@ -13,7 +13,10 @@ const types = {
 
 // Freeze one coherent set of public files per preview. Restart after editing.
 // No directory listings, project files or incoming writes.
-export function assetsFor(playground = false, { cloud = false, register = null } = {}) {
+export function assetsFor(playground = false, { cloud = false, register = null, cashier = false } = {}) {
+  if (typeof cashier !== 'boolean' || (cashier && (!playground || !cloud || register !== null))) {
+    throw new Error('Simplified checkout requires an explicit hosted trial build');
+  }
   if (register !== null && (!['rehearsal', 'live'].includes(register) || !cloud || playground)) {
     throw new Error('Use a dedicated hosted register build');
   }
@@ -28,6 +31,13 @@ export function assetsFor(playground = false, { cloud = false, register = null }
   if (playground || register) {
     assets.set('/assistance.js', readFileSync(new URL('../playground/assistance.js', import.meta.url)));
   }
+  if (cloud) {
+    // Both hosted trial layouts and a dedicated register can reopen an
+    // interrupted write. Keep the retry protocol independent of the UI.
+    for (const name of ['period.js', 'evidence.js', 'retry.js']) {
+      assets.set('/' + name, readFileSync(new URL('../register/' + name, import.meta.url)));
+    }
+  }
   if (register) {
     const file = (source, name) => readFileSync(new URL('../' + source + '/' + name, import.meta.url));
     const phone = ['mode.js', 'connection.js', 'holds.js', 'checkout.js', 'report.js',
@@ -36,10 +46,7 @@ export function assetsFor(playground = false, { cloud = false, register = null }
       assets.set('/' + name, file('register/browser', name));
     }
     assets.set('/checks.js', file('playground', 'checks.js'));
-    assets.set('/period.js', file('register', 'period.js'));
     assets.set('/payment-time.js', file('register', 'payment-time.js'));
-    assets.set('/evidence.js', file('register', 'evidence.js'));
-    assets.set('/retry.js', file('register', 'retry.js'));
     assets.set('/phone.js', file('cloudflare', 'phone.js'));
     assets.set('/release.js', 'export const stage = ' + JSON.stringify(register) + ';');
     const live = register === 'live';
@@ -60,6 +67,16 @@ export function assetsFor(playground = false, { cloud = false, register = null }
     }
     assets.set('/navod.pdf', readFileSync(new URL('../playground/guide.pdf', import.meta.url)));
     assets.set('/index.html', assets.get('/index.html').toString().replaceAll('Salon nanečisto', 'Salon · zkouška EET'));
+    if (cashier) {
+      for (const name of ['cashier/hosted.js', 'cashier/copies.js', 'cashier/screens.js', 'cashier/events.js']) {
+        const source = readFileSync(new URL('../' + name, import.meta.url), 'utf8');
+        assets.set('/' + name.split('/')[1], source.replaceAll('../app/', './'));
+      }
+      assets.set('/mode.js', assets.get('/mode.js').toString() +
+        "\nimport { enable } from './hosted.js';\ntrial.enableCashier = enable;\n");
+      assets.set('/style.css', assets.get('/style.css').toString() +
+        readFileSync(new URL('../cashier/style.css', import.meta.url), 'utf8'));
+    }
     if (cloud) {
       for (const file of ['phone.js', 'lookup.js']) {
         assets.set('/' + file, readFileSync(new URL('../cloudflare/' + file, import.meta.url)));

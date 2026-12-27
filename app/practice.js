@@ -1,7 +1,8 @@
 import { trial } from './mode.js';
 import { back, box, button, form, h, heading, notice, reviewed, span, text, title } from './ui.js';
 import { icon } from './icons.js';
-import { OUTCOMES } from './model.js';
+import { change, OUTCOMES } from './model.js';
+import { lastChecks } from './transfers.js';
 
 // A display preference belongs to this phone, outside sales and backups.
 const sizeKey = (trial?.dbName ?? 'salon-practice') + ':large-text';
@@ -40,12 +41,19 @@ function connection(offline) {
 
 function practice({ go, offline }) {
   const size = textSize();
-  const link = (art, label, page, style = '') => button([
+  const link = (art, label, page, style = '', params) => button([
     span('tile-art', icon(art, 'drawing'), icon('next', 'tile-action')), span('tile-name', label)
-  ], () => go(page), 'tile ' + style);
+  ], () => go(page, params), 'tile ' + style);
   return [
     back(() => go('sale'), 'Zpět k prodeji'), title('Nastavení'),
     trial && trial.summary(true),
+    trial?.cashier ? box('pair preferences', link('edit', 'Ceník', 'catalog'),
+      link('star', 'Oblíbené položky', 'favourites', 'product'), size.control,
+      link('book', 'Návod', 'guide', 'custom'),
+      !trial.salon && [
+        link('receipt', 'Pokladna', 'tools', 'custom', { section: 'checkout' }),
+        link('stats', 'Přehledy', 'tools', '', { section: 'reports' })
+      ]) :
     box('pair preferences', link('edit', 'Ceník', 'catalog'), size.control,
       link('book', 'Návod', 'guide', 'custom'), link('gear', 'Správa', 'tools', 'admin')),
     size.result, trial?.session?.signOutButton?.(go),
@@ -53,23 +61,80 @@ function practice({ go, offline }) {
   ];
 }
 
-function receiptSeller({ state, go, save }) {
+function receiptSeller({ state, go, save, showError, clearError }) {
   const seller = state.receiptSellers?.at(-1);
+  const panel = box('stack');
+  const edit = form([
+    h('label', { class: 'field' }, 'Jméno a příjmení nebo název firmy',
+      h('textarea', { rows: 2, id: 'seller-name', name: 'name', value: seller?.name ?? '', maxLength: 120, required: true })),
+    h('label', { class: 'field' }, 'IČO',
+      h('input', { id: 'ico', name: 'ico', value: seller?.ico ?? '', inputMode: 'numeric', required: true }))
+  ], trial?.cashier ? 'Zkontrolovat údaje' : 'Uložit', data => {
+    const action = { type: 'saveSeller', name: data.get('name'), ico: data.get('ico') };
+    const commit = () => save(action, 'tools', { message: 'Údaje na účtence byly uloženy.' });
+    if (!trial?.cashier) return commit();
+    // Validate without writing the draft to storage or browser history.
+    let preview;
+    try { preview = change(state, action).receiptSellers.at(-1); }
+    catch (error) { return showError(error); }
+    clearError();
+    const question = heading('Souhlasí údaje?');
+    question.tabIndex = -1;
+    panel.replaceChildren(question, box('sheet stack', text(preview.name, 'bold'), text('IČO ' + preview.ico)),
+      reviewed('Uložit údaje', commit), button('Upravit', () => {
+        panel.replaceChildren(edit);
+        edit.elements.name.focus();
+      }));
+    question.focus();
+    question.scrollIntoView({ block: 'center' });
+  });
+  panel.append(edit);
   return [
     back(() => go('tools')), title('Údaje na účtence'),
-    text('Změny se projeví jen na nových účtenkách.'),
-    form([
-      h('label', { class: 'field' }, 'Jméno a příjmení nebo název firmy',
-        h('textarea', { rows: 2, id: 'seller-name', name: 'name', value: seller?.name ?? '', maxLength: 120, required: true })),
-      h('label', { class: 'field' }, 'IČO',
-        h('input', { id: 'ico', name: 'ico', value: seller?.ico ?? '', inputMode: 'numeric', required: true }))
-    ], 'Uložit', data => save({ type: 'saveSeller', name: data.get('name'), ico: data.get('ico') },
-      'tools', { message: 'Údaje na účtence byly uloženy.' })),
+    text('Změny se projeví jen na nových účtenkách.'), panel,
     text('Jen na zkoušku. Použijte smyšlené údaje. Budou i ve sdíleném PDF a v záloze.', 'hint')
   ];
 }
 
+function cashierSettings(ctx) {
+  const { state, go, offline, route } = ctx;
+  const start = label => [back(() => go('practice'), 'Zpět na nastavení'), title(label),
+    route.message && notice(route.message)];
+  if (route.section === 'checkout') return [
+    ...start('Pokladna'),
+    button('Údaje na účtence', () => go('receiptSeller')),
+    button('Účet pro QR platby', () => go('qrAccount')),
+    !trial.supportPhone && button('Telefon na podporu', () => go('contact')),
+    !trial.automaticBackup && button('Záloha a obnova', () => go('backup'))
+  ];
+  if (route.section === 'reports') return [
+    ...start('Přehledy'),
+    state.entries.length ? [
+      button('Kontrola dne', () => go('daily')),
+      [...lastChecks(state).values()].some(check => check.result !== 'pending') &&
+        button('Zkontrolované převody', () => go('qrChecks', { history: true })),
+      button('Export pro účetní', () => go('exportRecords'))
+    ] : text('Zatím žádné prodeje.')
+  ];
+  if (route.section === 'service') return [
+    back(() => go('sale'), 'Zpět k prodeji'), title('Údržba telefonu'),
+    button('Záloha a obnova', () => go('backup', { technical: true })),
+    button('Záznam potíží', () => go('events')),
+    button('Diagnostika', () => go('help', { technical: true })),
+    trial.session.profile === 'operator' && [
+      heading('Stav EET'), trial.summary(),
+      state.entries.length ? button('Hlášení za den', () => go('daily', { technical: true })) : text('Zatím žádné prodeje.'),
+      trial.reconnect(),
+      text('Jen ukázkové prodeje. Částka, čas a čísla záznamu jdou do testu Finanční správy.', 'hint')
+    ],
+    heading('Připojení'), connection(offline)
+  ];
+  // Older history entries can still point at the former settings menu.
+  return practice(ctx);
+}
+
 function tools(ctx) {
+  if (trial?.cashier && !trial.salon) return cashierSettings(ctx);
   const { state, save, go, offline, route } = ctx;
   return [
     back(() => go('practice'), 'Zpět na nastavení'), title('Správa'),

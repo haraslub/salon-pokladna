@@ -202,6 +202,10 @@ export async function moneyJourney({ suite, stage, tap, visible, confirmed, conf
   await second.close();
   await visible('Prodej se změnil. Zkontrolujte částku.');
   assert.equal(await getPage().locator('canvas').count(), 0);
+  assert.equal(await getPage().locator('main button, nav button').count(), 0);
+  assert.equal(await getPage().locator('#announcement').textContent(), '');
+  assert.equal(await getPage().getByRole('button', { name: qrConfirm }).count(), 0);
+  checkThrough(4);
   await tap('Obnovit stránku');
   await tap('QR');
   await decoded(getPage(), '1260.02');

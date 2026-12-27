@@ -75,7 +75,33 @@ test('the open retry is usable if the second store fills up, and a leftover mark
   const marker = await start().keep(state, request);
   local.removeItem = () => { throw new Error('Unavailable'); };
   start().clear(marker);
-  assert.equal(await start().restore(request.next), undefined);
+  const reopened = start();
+  assert.equal(await reopened.restore(request.next), undefined);
+  assert.equal(reopened.current(), null);
+  // A new window cannot inherit the first one's verification.
+  assert.equal(start().current(), marker);
+  local.setItem(reopened.key, 'different');
+  assert.equal(reopened.current(), 'different');
+});
+
+test('durable retry markers work without Web Storage and never hide conflicting local evidence', async () => {
+  const { local, start } = fixture();
+  const state = open('cash');
+  const request = { action: confirm, next: change(state, confirm, when) };
+  const marker = await start().keep(state, request);
+  const restricted = failedWrites('live', change, () => local, undefined, { allowRestricted: true });
+  assert.deepEqual((await restricted.restore(state, marker)).next, request.next);
+  local.setItem(restricted.key, 'unrelated');
+  await assert.rejects(restricted.restore(state, marker));
+  local.getItem = () => { throw new DOMException('Unavailable', 'SecurityError'); };
+  await assert.rejects(start().restore(state, marker), /Unavailable/);
+  await assert.rejects(restricted.restore(state), /history unavailable/);
+  assert.equal(await restricted.restore(state, undefined, true), undefined);
+  assert.deepEqual((await restricted.restore(state, marker)).next, request.next);
+  assert.equal(await restricted.keep(state, request, async value => value), marker);
+  assert.equal(await restricted.restore(request.next, marker), undefined);
+  local.getItem = () => { throw new Error('other failure'); };
+  await assert.rejects(restricted.restore(state, marker), /other failure/);
 });
 
 test('older retry markers stay recoverable and an unknown format stays untouched', async () => {
@@ -98,4 +124,27 @@ test('older retry markers stay recoverable and an unknown format stays untouched
   await assert.rejects(retry.restore(state), /Review required/);
   await assert.rejects(retry.restore(next), /Review required/);
   assert.equal(data.get(retry.key), marker);
+});
+
+test('a stuck read-only marker cannot mask the next retriable sale or substitute a different one', async () => {
+  const { local, start } = fixture();
+  const draft = open('cash');
+  const first = change(draft, confirm, when);
+  const old = await start().keep(draft, { action: confirm, next: first });
+  const second = change(change({ ...first, revision: 6 }, { type: 'add', id: 1 }, when + 1000),
+    { type: 'method', method: 'cash' }, when + 2000);
+  const next = change(second, confirm, when + 3000);
+  const later = change(second, confirm, when + 4000);
+  local.removeItem = local.setItem = () => { throw new Error('Read only'); };
+  const writer = start();
+  assert.equal(await writer.restore(first), undefined);
+  const pending = await writer.keep(second, { action: confirm, next }, async value => value);
+  const rival = await writer.keep(second, { action: confirm, next: later }, async value => value);
+  assert.notEqual(pending, rival);
+  const recovered = start();
+  assert.deepEqual((await recovered.restore(second, pending)).next, next);
+  assert.equal(recovered.current(pending), pending);
+  assert.equal(local.getItem(writer.key), old);
+  assert.equal(await start().restore(next, pending), undefined);
+  await assert.rejects(start().restore(next, rival), /Different receipt/);
 });

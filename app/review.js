@@ -22,11 +22,11 @@ function saleStatus(state, entry) {
   return remaining < signedAmount(entry) ? 'Část vrácena' : status.saved;
 }
 
-export function entryButton({ state, go, route }, entry, grouped = false) {
+export function entryButton({ state, go, route, readOnly }, entry, grouped = false) {
   const { id, type, method } = entry;
   const saved = entry.status === 'saved';
   const label = saved && type === 'sale' ? saleStatus(state, entry) : status[entry.status];
-  const transfer = trial && isTransfer(entry);
+  const transfer = trial && !trial.cashier && isTransfer(entry);
   const check = transfer && state.paymentChecks?.findLast(c => c.id === id);
   const when = saved ? entry.savedAt : entry.createdAt;
   return button([
@@ -37,7 +37,7 @@ export function entryButton({ state, go, route }, entry, grouped = false) {
       span('method', METHODS[method], type === 'sale' && span('receipt-id', ' · č. ' + id)),
       label !== status.saved && span('state-label', icon(saved ? 'undo' : signs[entry.status]), label),
       transfer && span(check && check.result !== 'pending' ? 'transfer-ok' : 'transfer-wait', transferLabel(entry, check)),
-      trial && trial.status(id),
+      trial && !readOnly && (!trial.cashier || route.technical) && trial.status(id),
       !saved && span('edit-link', 'Dokončit')
     ), icon('next')
   ], () => go(saved ? 'receipt' : 'result', { id, count: route.count }), 'history-item ' + entry.status);
@@ -59,14 +59,16 @@ function daily(ctx) {
   const date = route.date ?? days[0];
   const selected = recent.filter(entry => day(entry.savedAt) === date);
   const index = days.indexOf(date);
+  const technical = route.technical;
+  const reports = !trial.cashier || technical;
   return [
-    back(() => go('tools'), 'Zpět do správy'),
-    title('Kontrola dne'), heading(date),
-    totals(state, selected[0].savedAt), trial.summary(false, date),
-    text(trial.salon ? 'Prodeje se odesílají hned. Tady zkontrolujete částky.' :
+    back(() => go('tools'), technical ? 'Zpět na údržbu' : trial.cashier ? 'Zpět na přehledy' : 'Zpět do správy'),
+    title(technical ? 'Hlášení za den' : 'Kontrola dne'), heading(date),
+    totals(state, selected[0].savedAt), reports && trial.summary(false, date),
+    reports && text(trial.salon ? 'Prodeje se odesílají hned. Tady zkontrolujete částky.' :
       'Každý prodej se posílá do testu hned. Tady jen kontrolujete částky.', 'hint'),
-    index > 0 && button('Novější den', () => go('daily', { date: days[index - 1] })),
-    index + 1 < days.length && button('Starší den', () => go('daily', { date: days[index + 1] })),
+    index > 0 && button('Novější den', () => go('daily', { technical, date: days[index - 1] })),
+    index + 1 < days.length && button('Starší den', () => go('daily', { technical, date: days[index + 1] })),
     heading('Záznamy za den · ' + selected.length),
     selected.map(entry => entryButton(ctx, entry, true)),
     button('Potřebuji pomoc', () => go('help'))
@@ -74,13 +76,13 @@ function daily(ctx) {
 }
 
 function overview(ctx) {
-  const { state, route, go } = ctx;
+  const { state, route, go, readOnly } = ctx;
   const recent = recentEntries(state);
   const open = recent.filter(e => e.status !== 'saved');
   const saved = recent.filter(e => e.status === 'saved');
   const today = day(Date.now());
   const todayCount = saved.filter(entry => day(entry.savedAt) === today).length;
-  const count = route.count ?? Math.min(todayCount, 10);
+  const count = route.count ?? (trial?.cashier ? 10 : Math.min(todayCount, 10));
   let group;
   const rows = saved.slice(0, count).map((entry, index) => {
     const date = day(entry.savedAt);
@@ -91,12 +93,12 @@ function overview(ctx) {
     return [start && heading(date === today ? 'Dnes' : date), link];
   });
   return [
-    back(() => go('sale'), 'Zpět k prodeji'), title('Účtenky'),
-    totals(state, Date.now(), 'Dnes'),
-    trial && trial.summary(true),
-    trial && trial.awaitingTransfers(ctx),
+    !readOnly && back(() => go('sale'), 'Zpět k prodeji'), title('Účtenky'),
+    !trial?.cashier && totals(state, Date.now(), 'Dnes'),
+    trial && !readOnly && trial.summary(true),
+    trial && !readOnly && trial.awaitingTransfers(ctx),
     open.length > 0 && [heading('Ještě nezapočítáno'), open.map(e => entryButton(ctx, e))],
-    todayCount === 0 && text('Dnes zatím žádné účtenky.', 'hint'),
+    (trial?.cashier ? !saved.length : !todayCount) && text('Dnes zatím žádné účtenky.', 'hint'),
     rows,
     saved.length > count && button('Starší účtenky', () => go('overview', { count: count + 10 }, 'older-' + count))
   ];
@@ -134,6 +136,7 @@ function result(ctx) {
   const { id, method, type } = entry;
   const saved = entry.status === 'saved';
   const pending = entry.status === 'pending';
+  if (trial?.cashier && saved && type === 'sale') return trial.savedSale(ctx, entry);
   const success = trial?.salon ? { sale: 'Prodej uložen', refund: 'Vrácení uloženo', reverse: 'Storno uloženo' } :
     { sale: 'Uloženo nanečisto', refund: 'Vráceno nanečisto', reverse: 'Stornováno nanečisto' };
   return [
@@ -181,7 +184,7 @@ function receipt(ctx) {
     kind: !sale && labels[type], link,
     items: lines.map(line => itemDetail(line, sale ? 1 : -1)),
     rounding: entry.rounding, total: signedAmount(entry), method: METHODS[method],
-    note: trial?.salon ? method === 'qr' && 'Převod ověřte v bance.' : 'Cvičná účtenka. Nepotvrzuje platbu.'
+    note: trial?.salon ? !trial.cashier && method === 'qr' && 'Převod ověřte v bance.' : 'Cvičná účtenka. Nepotvrzuje platbu.'
   };
   return [
     back(() => go('overview', { count: route.count }), 'Zpět na účtenky'),
@@ -198,15 +201,19 @@ function receipt(ctx) {
       text(ticket.method, 'bold'),
       ticket.register && text(ticket.register, 'hint'),
       ticket.note && text(ticket.note, 'hint')),
-    receiptActions(ticket),
-    trial && trial.status(id, { alertsOnly: true }),
+    !ctx.readOnly && (trial?.receiptActions ? trial.receiptActions(ticket) : receiptActions(ticket)),
+    trial && !ctx.readOnly && !trial.cashier && trial.status(id, { alertsOnly: true }),
     source && button('Původní prodej č. ' + source, () => go('receipt', { id: source })),
     sale && info.remaining < signedAmount(entry) && heading(saleStatus(state, entry)),
-    receiptMenu(ctx, entry, info?.remaining),
+    !ctx.readOnly && (trial?.cashier ? button([icon('phone'), 'Potřebuji opravu'], () => {
+      trial.incident('correction', id);
+      go('help');
+    }) :
+      receiptMenu(ctx, entry, info?.remaining)),
     sale && [
       !info.remaining && [
         text('Už není co vrátit.', 'hint'),
-        !info.linked.some(e => e.corrects === id) &&
+        !ctx.readOnly && !trial?.cashier && !info.linked.some(e => e.corrects === id) &&
           button('Zadat opravený prodej', () => save({ type: 'reenter', id }, 'sale'), 'primary')
       ],
       info.linked.length > 0 && [heading('Související záznamy'), info.linked.map(e => entryButton(ctx, e))]

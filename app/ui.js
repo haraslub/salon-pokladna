@@ -24,11 +24,30 @@ export const button = (label, onclick, style = '', props) =>
   h('button', { type: 'button', class: style, onclick, ...props }, label);
 // A fast Tab must still reach a newly displayed confirmation. Native
 // disabled would remove that stop from keyboard and switch navigation.
-export function guardSecondTap(control, blocked) {
+export function indicateTapDelay(control, delay) {
   control.setAttribute('aria-disabled', 'true');
   const keyboardFocus = () => {
     if (control.matches(':focus-visible')) control.removeAttribute('aria-disabled');
   };
+  // Focus can arrive programmatically before the guard is installed, or
+  // while the browser is still in touch mode. A fresh key press is an
+  // intentional activation. Holding the key down must not release it.
+  const activation = event => {
+    if (!event.repeat && !event.isComposing && (event.key === 'Enter' || event.key === ' ')) {
+      control.removeAttribute('aria-disabled');
+    }
+  };
+  control.addEventListener('focus', keyboardFocus);
+  control.addEventListener('keydown', activation);
+  setTimeout(() => {
+    control.removeEventListener('focus', keyboardFocus);
+    control.removeEventListener('keydown', activation);
+    control.removeAttribute('aria-disabled');
+  }, delay);
+}
+
+export function guardSecondTap(control, blocked) {
+  indicateTapDelay(control, 400);
   const skip = event => {
     // Keyboard activation has no tap count. A subsequent touch at the
     // same location stays blocked even if the user moved focus first.
@@ -37,13 +56,8 @@ export function guardSecondTap(control, blocked) {
     event.preventDefault();
     event.stopImmediatePropagation();
   };
-  control.addEventListener('focus', keyboardFocus);
   control.addEventListener('click', skip, true);
-  setTimeout(() => {
-    control.removeEventListener('focus', keyboardFocus);
-    control.removeEventListener('click', skip, true);
-    control.removeAttribute('aria-disabled');
-  }, 400);
+  setTimeout(() => control.removeEventListener('click', skip, true), 400);
 }
 
 export function reviewed(label, onclick, style = 'primary') {
@@ -105,6 +119,21 @@ export function priceField(label, value = '') {
 }
 
 export function form(children, submitLabel, onsubmit) {
+  // A self-contained review can run in a reader without form navigation.
+  // Read its fields locally, with no submission or outbound request.
+  if (document.body.dataset.demo === 'local') {
+    const fields = h('form', { class: 'stack', noValidate: true }, children);
+    const accept = () => onsubmit(new FormData(fields));
+    fields.append(button(submitLabel, accept, 'primary'));
+    fields.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.defaultPrevented && !event.isComposing &&
+          event.target instanceof HTMLInputElement && event.target.type === 'text') {
+        event.preventDefault();
+        accept();
+      }
+    });
+    return fields;
+  }
   return h('form', {
     class: 'stack', noValidate: true,
     onsubmit(event) {

@@ -3,12 +3,27 @@ import { createServer } from 'node:http';
 import { expect } from '@playwright/test';
 import { controls } from './helpers.js';
 import { assetsFor, staticResponse } from '../scripts/assets.js';
+import { action } from '../reporting/api.js';
+import { Ledger } from '../reporting/ledger.js';
+import { sqlite } from '../reporting/sqlite.js';
 
 // Only the outcomes that a browser sees. No Google or Cloudflare login,
 // cookie or taxpayer account is needed to exercise the cached phone.
-export async function phone(page, use, cloud = true) {
-  const files = assetsFor(true, { cloud });
-  const access = { profile: 'operator', status: 200, accepted: [], signins: 0, signouts: 0, requests: [] };
+export const cashierPhone = (page, use) => openPhone(page, use, { cloud: true, cashier: true });
+export const phone = (page, use, cloud = true) => openPhone(page, use, { cloud });
+
+async function openPhone(page, use, options) {
+  const { cloud } = options;
+  let files = assetsFor(true, options);
+  // One phone can retry a request after losing its reply. Exercise the
+  // actual journal, counting HTTP requests and deliveries independently.
+  const storage = sqlite(':memory:');
+  const access = { profile: 'operator', status: 200, reports: [], accepted: [], signins: 0, signouts: 0, requests: [] };
+  const ledger = new Ledger(storage, async sale => {
+    access.accepted.push(sale);
+    return { status: 'accepted', pok: 'fixture' };
+  });
+  access.seed = row => ledger.submit(row);
   const server = createServer(async (req, res) => {
     const json = data => res.writeHead(200, {
       'content-type': 'application/json', 'cache-control': 'private, no-store'
@@ -32,11 +47,16 @@ export async function phone(page, use, cloud = true) {
       if (cloud && req.headers['x-salon-profile'] !== access.profile) return res.writeHead(403).end();
       const body = [];
       for await (const chunk of req) body.push(chunk);
-      const data = JSON.parse(Buffer.concat(body));
+      const source = Buffer.concat(body).toString();
+      const data = JSON.parse(source);
       access.requests.push(req.url);
-      if (req.url === '/api/report') {
-        access.accepted.push(data);
-        return json({ register: data.register, sequence: data.sequence, status: 'accepted', warnings: [] });
+      if (req.url === '/api/report' || req.url === '/api/restore-check') {
+        const report = req.url === '/api/report';
+        if (report) access.reports.push(data);
+        const result = await action(ledger, req.url, source);
+        if (report && access.holdReply) await access.holdReply;
+        if (result.status !== 200) return res.writeHead(result.status).end();
+        return json(result.body);
       }
       if (req.url === '/api/help') {
         const { request, ...report } = data;
@@ -53,16 +73,35 @@ export async function phone(page, use, cloud = true) {
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const errors = [];
-  page.on('pageerror', error => errors.push(error.name));
+  const watch = () => page.on('pageerror', error => errors.push(error.name));
+  async function switchLayout(cashier) {
+    // Let the browser install the new worker and activate it normally.
+    // Keep the original URL, browser data, session and trial journal.
+    files = assetsFor(true, { cloud, cashier });
+    await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
+    await expect.poll(() => page.evaluate(async () =>
+      (await navigator.serviceWorker.ready).waiting?.state), { timeout: 20000 }).toBe('installed');
+    const url = page.url();
+    const context = page.context();
+    await page.close();
+    page = await context.newPage();
+    watch();
+    await page.goto(url);
+    await expect(page.locator('h1')).toBeAttached();
+    expect(await page.evaluate(async () => !!(await import('./mode.js')).trial.cashier)).toBe(cashier);
+    return page;
+  }
+  watch();
   try {
     await page.goto('http://127.0.0.1:' + server.address().port);
     await expect(page.locator('h1')).toHaveText('Výběr položek');
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-    await use(controls(page), access, server);
+    await use(controls(page), access, server, switchLayout);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
     server.close();
     server.closeAllConnections();
+    storage.close();
   }
 }

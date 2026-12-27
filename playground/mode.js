@@ -3,10 +3,10 @@
 // Replaying a receipt after a browser restart asks for the same server row.
 import { contact } from './assistance.js';
 import { guide } from './guide.js';
-import { qrAccount, qrOption, qrPreview } from './qr.js';
+import { prepareQr, qrAccount, qrDisplayed, qrOption, qrPreview } from './qr.js';
 import { awaitingTransfers, checkTransfer, paymentStatus, transferList } from './checks.js';
 import { help, trace } from './help.js';
-import { InputError, MAX_RECEIPT, day } from './money.js';
+import { InputError, MAX_RECEIPT, day, total } from './money.js';
 import { signedAmount } from './model.js';
 import { box, button, span, text } from './ui.js';
 
@@ -101,13 +101,29 @@ function refresh() {
 
 // A small per-receipt cache saves an extra round trip on reopening. Failure
 // to cache is safe because the next lookup is idempotent on the server.
-function remember(entry, result) {
+async function remember(entry, result) {
   trace(result.warnings?.length ? 'warning' : result.status);
   answers.set(entry.id, result);
   if (result.status !== 'accepted') return;
-  try {
-    localStorage.setItem(key(current.register, entry.id), JSON.stringify(transaction(entry)) + '|' + result.warnings.join(','));
-  } catch { /* the server still has the receipt */ }
+  const id = key(current.register, entry.id);
+  const saved = JSON.stringify(transaction(entry)) + '|' + result.warnings.join(',');
+  // Keep the synchronous hint for offline starts and older builds.
+  // Web Storage can reach another process after the Web Lock changes
+  // hands. Commit the acknowledgement in the shared phone database
+  // before releasing that lock, even when the synchronous write worked.
+  try { localStorage.setItem(id, saved); }
+  catch { /* The phone database is independent of Web Storage. */ }
+  try { await (await import('./storage.js')).reportCache([id], saved); }
+  catch { /* The journal remains authoritative on a retry. */ }
+}
+
+function cached(entry, saved) {
+  if (typeof saved !== 'string') return;
+  const [data, codes, extra] = saved.split('|');
+  if (data !== JSON.stringify(transaction(entry)) || extra !== undefined ||
+      typeof codes !== 'string' || (codes && !/^-?\d+(,-?\d+)*$/.test(codes))) return;
+  const warnings = codes ? codes.split(',').map(Number) : [];
+  if (warnings.every(Number.isSafeInteger)) answers.set(entry.id, { status: 'accepted', warnings });
 }
 
 function restore(entry) {
@@ -116,14 +132,18 @@ function restore(entry) {
     answers.set(entry.id, { status: 'accepted', warnings: checked });
     return;
   }
+  try { cached(entry, localStorage.getItem(key(current.register, entry.id))); }
+  catch { /* Also try the phone's database before resending. */ }
+}
+
+async function restoreReports({ register, entries }) {
+  const missing = entries.filter(pending);
+  if (!missing.length) return;
   try {
-    const saved = localStorage.getItem(key(current.register, entry.id));
-    if (!saved) return;
-    const [data, codes] = saved.split('|');
-    if (data === JSON.stringify(transaction(entry)) && typeof codes === 'string') {
-      answers.set(entry.id, { status: 'accepted', warnings: codes ? codes.split(',') : [] });
-    }
-  } catch { /* reconcile with the server */ }
+    const { reportCache } = await import('./storage.js');
+    const values = await reportCache(missing.map(entry => key(register, entry.id)));
+    if (current.register === register) missing.forEach((entry, i) => cached(entry, values[i]));
+  } catch { /* Reconcile any missing evidence with the journal. */ }
 }
 
 export async function post(url, data) {
@@ -170,7 +190,7 @@ async function send(entry) {
         !Array.isArray(result.warnings) || !['blocked', 'waiting', 'sending', 'accepted', 'rejected', 'retry'].includes(result.status)) {
       throw new Error();
     }
-    remember(entry, result);
+    await remember(entry, result);
   } catch {
     remember(entry, { status: 'retry' });
   } finally { refresh(); }
@@ -180,18 +200,35 @@ function pending(entry) {
   return !['accepted', 'rejected', 'signin'].includes(answers.get(entry.id)?.status);
 }
 
+// A reopened phone and a still-open tab share one journal. Read the
+// acknowledgement *after* obtaining the turn to send, including when
+// localStorage was blocked in the other window. This lock never delays
+// saving a receipt. A lost reply still needs an idempotent journal retry.
+async function drain(snapshot) {
+  const active = () => current.register === snapshot.register && !trial.session?.locked();
+  if (!active()) return;
+  snapshot.entries.filter(pending).forEach(restore);
+  await restoreReports(snapshot);
+  for (const entry of snapshot.entries.filter(pending)) {
+    if (!active()) break;
+    // A VPN or private network can reach our server while the browser's
+    // generic Internet hint says offline. Always try the actual service.
+    await send(entry);
+    if (answers.get(entry.id)?.status === 'signin') break;
+  }
+}
+
 async function flush() {
   if (!current || trial.session?.locked()) return;
   if (running) { again = true; return; }
   clearTimeout(wake);
   running = true;
   try {
-    for (const entry of current.entries.filter(pending)) {
-      // A VPN or private network can reach our server while the browser's
-      // generic Internet hint says offline. Always try the actual service.
-      await send(entry);
-      if (answers.get(entry.id)?.status === 'signin') break;
-    }
+    const snapshot = current;
+    if (!snapshot.entries.some(pending)) return;
+    if (navigator.locks) {
+      await navigator.locks.request('salon:reports:' + snapshot.register, () => drain(snapshot));
+    } else await drain(snapshot);
   } finally {
     running = false;
     refresh();
@@ -220,6 +257,10 @@ function sync(state) {
 }
 
 function checkNewEntries(before, after) {
+  // Stop before showing a payment request that cannot be recorded.
+  if (after.draft.method && total(after.draft.lines) > MAX_RECEIPT) {
+    throw new InputError('Částka je pro test příliš vysoká. Upravte prodej.');
+  }
   for (const entry of after.entries.slice(before.entries.length)) {
     if (Math.abs(signedAmount(entry)) > MAX_RECEIPT) {
       throw new InputError('Částka je pro test příliš vysoká. Upravte prodej.');
@@ -274,7 +315,7 @@ function tools({ go }) {
     text('Jen ukázkové prodeje. Částka, čas a čísla záznamu jdou do testu Finanční správy.'),
     trial.session?.profile !== 'helper' && [
       button('Účet pro QR platby', () => go('qrAccount')),
-      button('Telefon na podporu', () => go('contact'))
+      !trial.supportPhone && button('Telefon na podporu', () => go('contact'))
     ]
   ];
 }
@@ -282,7 +323,7 @@ function tools({ go }) {
 export const trial = {
   dbName: 'salon-eet-playground-v1',
   init, valid, sync, status, summary, tools, reconnect, trace, checkNewEntries, allAccepted, checkBackup,
-  qrOption, awaitingTransfers, paymentStatus, reportLabel: id => description(id)[0],
+  prepareQr, qrDisplayed, qrOption, awaitingTransfers, paymentStatus, reportLabel: id => description(id)[0],
   screens: { guide, contact, qrAccount, qrPreview, transferList, checkTransfer,
     help: ctx => help(ctx, !trial.session || trial.session.helpAvailable ? post : null) }
 };

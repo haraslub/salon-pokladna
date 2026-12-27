@@ -56,7 +56,7 @@ button, summary {
   cursor: pointer;
 }
 button:active:not(:disabled), summary:active { filter: brightness(0.9); }
-button:disabled { background: #f0edec; color: #756d71; border-color: var(--edge); }
+button:disabled, button[aria-disabled="true"] { background: #f0edec; color: #756d71; border-color: var(--edge); }
 button.primary, button.chosen { background: var(--plum); color: white; border-color: var(--plum); min-height: 3.15rem; }
 button.plain, summary { background: transparent; border: 0; }
 button.plain { text-decoration: underline; text-underline-offset: 0.18em; }
@@ -163,7 +163,6 @@ header {
 .size-option[aria-pressed=false] .size-check { stroke: none; }
 .size-option[aria-pressed=true] .size-check { color: white; background: var(--leaf); border-color: var(--leaf); }
 .preferences + p:empty, .settings-warning:not(:has(.attention, .update)), nav:empty { display: none; }
-#signout { background: transparent; border: 0; text-decoration: underline; text-underline-offset: .18em; }
 .call {
   display: flex; align-items: center; justify-content: center; gap: .4rem; text-decoration: none;
   background: var(--leaf); color: white; min-height: 3.3rem; padding: .55rem; font-weight: 700;
