@@ -386,7 +386,12 @@ for (const [mode, openPhone] of [['standard', phone], ['simplified', cashierPhon
         // Keep the 400 ms guard active even on a slow browser or screen reader.
         await ui.button('Odhlásit se').dispatchEvent('click', { detail: 1, clientX: x, clientY: y });
         await ui.heading('Odhlásit se?');
-        if (!simplified) await expect(control).toBeDisabled();
+        await expect(control).toBeDisabled();
+        // Assistive activation without touch coordinates still has to
+        // respect the disabled state until focus or the timer releases it.
+        await control.evaluate(node => node.click());
+        await ui.heading('Odhlásit se?');
+        expect(access.signouts).toBe(0);
         await page.keyboard.press('Tab');
         await expect(control).toBeFocused();
         await expect(control).toBeInViewport();

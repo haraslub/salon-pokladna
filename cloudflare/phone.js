@@ -28,11 +28,35 @@ function offline() {
   try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
 }
 
+// The worker can see suspended checkout windows that cannot reply to a
+// broadcast. Exchange only a local drawer key and an availability bit.
+async function otherWindowsReady(drawer) {
+  if (!navigator.serviceWorker) return false;
+  const { port1, port2 } = new MessageChannel();
+  return new Promise(resolve => {
+    const timer = setTimeout(() => finish(false), 4000);
+    function finish(ok) {
+      clearTimeout(timer);
+      port1.close();
+      resolve(ok);
+    }
+    port1.onmessage = event => finish(event.data === true);
+    navigator.serviceWorker.ready.then(({ active }) => {
+      active.postMessage({ type: 'check-windows', drawer }, [port2]);
+    }).catch(() => finish(false));
+  });
+}
+
 function remember(value) {
   try {
     if (value) localStorage.setItem(key, JSON.stringify(value));
     else localStorage.removeItem(key);
   } catch {
+    // A phone with no space may still have the same valid, shorter
+    // session. Deleting it would lock the window holding an unsaved
+    // payment. Never retain a different profile or extend its deadline.
+    const saved = offline();
+    if (value && usable(saved) && saved.profile === value.profile && saved.expiresAt <= value.expiresAt) return;
     try { localStorage.removeItem(key); } catch { /* Online only. */ }
   }
 }
@@ -89,6 +113,10 @@ function lock(reason = 'signin') {
   if (reason === 'unsaved') {
     return showLock('V jiném okně se nepodařilo uložit záznam.', 'Načíst poslední stav', () => location.reload(),
       'Peníze znovu nevybírejte ani nevracejte.');
+  }
+  if (reason === 'otherWindow') {
+    return showLock('V jiném okně může být rozdělaná platba.', 'Načíst poslední stav', () => location.reload(),
+      'Vraťte se k původnímu prodeji. Peníze znovu nevybírejte ani nevracejte.');
   }
   if (reason === 'phone' || reason === 'storage' || reason === 'register' || reason === 'clock') {
     remember(null);
@@ -224,15 +252,15 @@ async function openSession() {
   const first = !active;
   active = current;
   if (first) {
-    trial.session = { profile: active.profile, readiness, lock, locked, signOutButton,
+    trial.session = { profile: active.profile, readiness, lock, locked, signOutButton, otherWindowsReady,
       get helpAvailable() { return active.helpAvailable === true; } };
+    trial.enableCashier?.(trial);
     // The two hosted trial layouts use the same local drawer. Switching
     // layouts cannot be an instruction to offer a payment a second time.
     if (!trial.salon && ['operator', 'cashier'].includes(active.profile)) {
       trial.failed = failedWrites(trial.dbName + '-' + active.profile, change, undefined,
-        (_, at) => Number.isSafeInteger(at) && at > 0);
+        (_, at) => Number.isSafeInteger(at) && at > 0, { allowRestricted: !trial.cashier });
     }
-    trial.enableCashier?.(trial);
     trial.screens.signout = confirmSignOut;
     if (active.profile === 'helper') {
       const { lookup } = await import('./lookup.js');

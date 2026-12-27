@@ -1,6 +1,7 @@
 // Adapt the hosted developer trial after phone.js has established a profile.
 // Keep its original database, QR setup, receipt export and reporting outbox.
 import { packFavourites as pack } from '../app/archive.js';
+import { inheritedSelection } from '../app/model.js';
 import { validSnapshot } from '../app/schema.js';
 import { InputError } from '../app/money.js';
 import { back, h, heading, text, title } from '../app/ui.js';
@@ -12,7 +13,11 @@ import { screens, awaitingTransfers, savedSale, failurePanel, editBasket } from 
 // A fifth selection is optional and never replaces an existing product.
 export function expand(state) {
   if (state.favouriteSlots !== undefined || !validSnapshot(state)) return state;
-  const { fifthFavourite, ...base } = state;
+  const { fifthFavourite, cashierFavourites, ...base } = state;
+  const paymentChecks = state.paymentChecks ?? [];
+  if (inheritedSelection(base.items, base.favourites, cashierFavourites)) {
+    return { ...base, favourites: cashierFavourites, classicFavourites: base.favourites, favouriteSlots: 3, paymentChecks };
+  }
   const ids = [...base.favourites];
   const slots = ids.length === 4 && base.items.length >= 5 ? 5 : 3;
   if (slots === 5 && base.items.some(i => i.id === fifthFavourite) && !ids.includes(fifthFavourite)) {
@@ -22,7 +27,9 @@ export function expand(state) {
     if (ids.length >= slots) break;
     if (!ids.includes(item.id)) ids.push(item.id);
   }
-  return { ...base, favourites: ids.slice(0, slots), favouriteSlots: slots, paymentChecks: state.paymentChecks ?? [] };
+  const favourites = ids.slice(0, slots);
+  return { ...base, favourites, favouriteSlots: slots, paymentChecks,
+    ...(slots === 3 && favourites.length !== base.favourites.length && { classicFavourites: base.favourites }) };
 }
 
 export { pack };
@@ -30,7 +37,7 @@ export { pack };
 export function enable(trial) {
   const profile = trial.session.profile;
   if (!['operator', 'cashier'].includes(profile)) return;
-  let storage, page = 'start', revision, seen, checked;
+  let storage, page = 'start', revision, seen, checked, register;
   try { storage = localStorage; } catch { /* Diagnostics remain in memory. */ }
   const key = trial.dbName + '-' + profile;
   const log = events(storage, key + ':events', () => ({ page, revision }));
@@ -55,16 +62,23 @@ export function enable(trial) {
     summary: (home, date) => home ? null : summary(home, date),
     trace(event) {
       trace(event);
-      if (['invalid','script','conflict','storage','unreadable'].includes(event)) incident(event);
+      if (['invalid','script','conflict','storage','unreadable','qrError'].includes(event)) incident(event);
       else if (event !== 'stored') page = event;
     },
     sync(state) {
       revision = state.revision;
-      for (const entry of state.entries.slice(seen ?? state.entries.length)) {
+      const checks = state.paymentChecks ?? [];
+      // Restoring an existing register establishes a baseline. Historical
+      // payments and checks are not events that just happened on this phone.
+      if (register !== state.register) {
+        register = state.register;
+        seen = state.entries.length;
+        checked = checks.length;
+      }
+      for (const entry of state.entries.slice(seen)) {
         if (entry.method === 'qr') incident('qr', entry.id);
       }
-      const checks = state.paymentChecks ?? [];
-      for (const check of checks.slice(checked ?? checks.length)) {
+      for (const check of checks.slice(checked)) {
         incident(checkEvent(state.entries[check.id - 1], check.result), check.id);
       }
       seen = state.entries.length;

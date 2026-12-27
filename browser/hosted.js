@@ -3,6 +3,9 @@ import { createServer } from 'node:http';
 import { expect } from '@playwright/test';
 import { controls } from './helpers.js';
 import { assetsFor, staticResponse } from '../scripts/assets.js';
+import { action } from '../reporting/api.js';
+import { Ledger } from '../reporting/ledger.js';
+import { sqlite } from '../reporting/sqlite.js';
 
 // Only the outcomes that a browser sees. No Google or Cloudflare login,
 // cookie or taxpayer account is needed to exercise the cached phone.
@@ -12,7 +15,15 @@ export const phone = (page, use, cloud = true) => openPhone(page, use, { cloud }
 async function openPhone(page, use, options) {
   const { cloud } = options;
   let files = assetsFor(true, options);
-  const access = { profile: 'operator', status: 200, accepted: [], signins: 0, signouts: 0, requests: [] };
+  // One phone can retry a request after losing its reply. Exercise the
+  // actual journal, counting HTTP requests and deliveries independently.
+  const storage = sqlite(':memory:');
+  const access = { profile: 'operator', status: 200, reports: [], accepted: [], signins: 0, signouts: 0, requests: [] };
+  const ledger = new Ledger(storage, async sale => {
+    access.accepted.push(sale);
+    return { status: 'accepted', pok: 'fixture' };
+  });
+  access.seed = row => ledger.submit(row);
   const server = createServer(async (req, res) => {
     const json = data => res.writeHead(200, {
       'content-type': 'application/json', 'cache-control': 'private, no-store'
@@ -36,19 +47,16 @@ async function openPhone(page, use, options) {
       if (cloud && req.headers['x-salon-profile'] !== access.profile) return res.writeHead(403).end();
       const body = [];
       for await (const chunk of req) body.push(chunk);
-      const data = JSON.parse(Buffer.concat(body));
+      const source = Buffer.concat(body).toString();
+      const data = JSON.parse(source);
       access.requests.push(req.url);
-      if (req.url === '/api/report') {
-        access.accepted.push(data);
-        return json({ register: data.register, sequence: data.sequence, status: 'accepted', warnings: [] });
-      }
-      if (req.url === '/api/restore-check') {
-        const { count, records } = data;
-        if (count !== access.accepted.length || !records.length ||
-            records.some(row => JSON.stringify(row) !== JSON.stringify(access.accepted[row.sequence - 1]))) {
-          return res.writeHead(409).end();
-        }
-        return json({ register: records[0].register, start: records[0].sequence, warnings: records.map(() => []) });
+      if (req.url === '/api/report' || req.url === '/api/restore-check') {
+        const report = req.url === '/api/report';
+        if (report) access.reports.push(data);
+        const result = await action(ledger, req.url, source);
+        if (report && access.holdReply) await access.holdReply;
+        if (result.status !== 200) return res.writeHead(result.status).end();
+        return json(result.body);
       }
       if (req.url === '/api/help') {
         const { request, ...report } = data;
@@ -94,5 +102,6 @@ async function openPhone(page, use, options) {
     await page.close();
     server.close();
     server.closeAllConnections();
+    storage.close();
   }
 }

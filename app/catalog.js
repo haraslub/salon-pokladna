@@ -1,4 +1,4 @@
-import { groupIds, itemById, KINDS, MAX_FAVOURITES } from './model.js';
+import { groupIds, itemById, KINDS, MAX_FAVOURITES, mustReplaceFavourite } from './model.js';
 import { money, priceFrom, priceInput } from './money.js';
 import { icon } from './icons.js';
 import { trial } from './mode.js';
@@ -80,7 +80,7 @@ function edit({ state, go, save, route }) {
     ], trial?.cashier && item ? 'Zkontrolovat změny' : 'Uložit', submit),
     button('Zrušit změny', close, 'plain'),
     item && button([icon('plus'), 'Vytvořit kopii'], () => go('edit', { copy: id, kind })),
-    item && trial?.cashier && state.favourites.includes(id) ?
+    item && mustReplaceFavourite(state, id) ?
       text('Před smazáním změňte výběr v oblíbených.', 'hint') :
     item && button([icon('trash'), 'Smazat z ceníku'], () => go('remove', { id, kind }), 'danger')
   ];

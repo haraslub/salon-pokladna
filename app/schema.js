@@ -1,4 +1,4 @@
-import { KINDS, MAX_FAVOURITES, MAX_QTY, METHODS, OUTCOMES, VERSION, refundQuote, validSellers } from './model.js';
+import { KINDS, MAX_FAVOURITES, MAX_QTY, METHODS, OUTCOMES, VERSION, inheritedSelection, refundQuote, validSellers } from './model.js';
 import { adjustment, MAX_PRICE, MAX_RECEIPT, total } from './money.js';
 import { validChecks } from './transfers.js';
 
@@ -33,8 +33,12 @@ export function validSnapshot(state, { cashier = false } = {}) {
     ids.add(item.id);
   }
   if (cashier) {
-    if (![3, 5].includes(state.favouriteSlots) || favourites.length !== Math.min(items.length, state.favouriteSlots)) return false;
-  } else if (state.favouriteSlots !== undefined || favourites.length > MAX_FAVOURITES) return false;
+    if (![3, 5].includes(state.favouriteSlots) || (state.favouriteSlots === 5 && items.length < 5) ||
+        favourites.length !== Math.min(items.length, state.favouriteSlots)) return false;
+    if (state.classicFavourites !== undefined && (state.favouriteSlots !== 3 ||
+        !inheritedSelection(items, state.classicFavourites, favourites))) return false;
+  } else if (state.favouriteSlots !== undefined || state.classicFavourites !== undefined ||
+      favourites.length > MAX_FAVOURITES) return false;
   if (new Set(favourites).size !== favourites.length) return false;
   for (const id of favourites) if (!ids.has(id)) return false;
   if (!validLines(draft?.lines) || (draft.method !== null &&

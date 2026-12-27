@@ -160,3 +160,31 @@ test('blocked contact storage offers a safe fallback and never starts a call', a
     expect(access.requests).toEqual([]);
   });
 });
+
+test('a fresh Enter or Space on a focused control works during the touch guard', async ({ page }) => {
+  await page.clock.install({ time: new Date() });
+  await phone(page, async ({ tap, button, heading }, access) => {
+    await tap('Nastavení');
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+    for (const key of ['Enter', 'Space']) {
+      await button('Přehledy').press('Enter');
+      await heading('Přehledy');
+      const back = button('Zpět na nastavení');
+      await back.evaluate(async node => {
+        // A newly opened dialog can focus its action before the observer
+        // marks it as overlapping the original button.
+        const { indicateTapDelay } = await import('./ui.js');
+        node.focus();
+        indicateTapDelay(node, 450);
+        node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true }));
+        node.click();
+      });
+      await heading('Přehledy');
+      await expect(back).toBeDisabled();
+      await back.press(key);
+      await heading('Nastavení');
+    }
+    await page.clock.resume();
+    expect(access.requests).toEqual([]);
+  });
+});

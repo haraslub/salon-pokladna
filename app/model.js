@@ -68,6 +68,26 @@ export function itemById(state, id) {
   return state.items.find(item => item.id === id);
 }
 
+// A three-tile view can either fill vacancies or hide a fourth favourite.
+// Only retain a preference for the other layout while their common prefix
+// agrees and every referenced item still exists.
+export function inheritedSelection(items, classic, visible) {
+  if (!Array.isArray(classic) || !Array.isArray(visible) || classic.length > MAX_FAVOURITES ||
+      visible.length !== Math.min(items.length, 3) || classic.length === visible.length) return false;
+  const shorter = classic.length < visible.length ? classic : visible;
+  const longer = shorter === classic ? visible : classic;
+  return new Set(longer).size === longer.length && longer.every(id => items.some(item => item.id === id)) &&
+    shorter.every((id, i) => longer[i] === id);
+}
+
+function chooseFavourites({ classicFavourites, cashierFavourites, ...state }, favourites) {
+  return { ...state, favourites };
+}
+
+export function mustReplaceFavourite(state, id) {
+  return state.favouriteSlots && state.items.length > 3 && state.favourites.includes(id);
+}
+
 function saveItem(state, action) {
   const { id, kind } = action;
   const old = itemById(state, id);
@@ -80,7 +100,8 @@ function saveItem(state, action) {
   let favourites = state.favourites;
   // A short cashier catalogue has a tile for every item. Fill vacant
   // positions on creation, keeping the operator's existing order.
-  const favourite = action.favourite || (!old && state.favouriteSlots && favourites.length < state.favouriteSlots);
+  const fill = !old && state.favouriteSlots && favourites.length < state.favouriteSlots;
+  const favourite = action.favourite || fill;
   if (state.favouriteSlots && !favourite && favourites.includes(id)) {
     throw new InputError('Nejdřív vyberte jinou oblíbenou položku.');
   }
@@ -91,11 +112,14 @@ function saveItem(state, action) {
   } else if (!favourites.includes(item.id)) {
     favourites = [...favourites, item.id];
   }
-  return {
+  const next = {
     ...state, favourites,
     items: old ? state.items.map(i => i.id === id ? item : i) : [...state.items, item],
     nextItem: old ? state.nextItem : state.nextItem + 1
   };
+  if (fill) return { ...next, classicFavourites: state.classicFavourites ?? state.favourites };
+  return favourites.length === state.favourites.length && favourites.every((id, i) => state.favourites[i] === id) ?
+    next : chooseFavourites(next, favourites);
 }
 
 export function groupIds(state, group) {
@@ -108,7 +132,7 @@ function reorder(state, { group, ids }) {
   const original = groupIds(state, group);
   const selected = new Set(ids);
   requireInput(ids.length === original.length && selected.size === ids.length && original.every(id => selected.has(id)));
-  if (group === 'favourites') return { ...state, favourites: ids.slice() };
+  if (group === 'favourites') return chooseFavourites(state, ids.slice());
   const byId = new Map(state.items.map(item => [item.id, item]));
   let index = 0;
   const items = state.items.map(item => item.kind === group ? byId.get(ids[index++]) : item);
@@ -335,18 +359,22 @@ export function change(state, action, now = Date.now()) {
       requireInput(state.favouriteSlots && !state.draft.lines.length && Array.isArray(ids) &&
         [3, 5].includes(ids.length) && new Set(ids).size === ids.length && ids.every(key => itemById(state, key)),
       'Vyberte různé položky.');
-      return { ...state, favouriteSlots: ids.length, favourites: ids.slice() };
+      return chooseFavourites({ ...state, favouriteSlots: ids.length }, ids.slice());
     }
     case 'saveItem': return saveItem(state, action);
     case 'reorder': return reorder(state, action);
-    case 'deleteItem':
-      requireInput(!state.favouriteSlots || !state.favourites.includes(id),
+    case 'deleteItem': {
+      requireInput(!mustReplaceFavourite(state, id),
         'Nejdřív vyberte jinou oblíbenou položku.');
       requireInput(itemById(state, id));
-      return {
-        ...state, items: state.items.filter(i => i.id !== id),
-        favourites: state.favourites.filter(key => key !== id)
-      };
+      const { classicFavourites, cashierFavourites, ...base } = state;
+      const items = state.items.filter(i => i.id !== id);
+      const favourites = state.favourites.filter(key => key !== id);
+      const classic = classicFavourites?.filter(key => key !== id);
+      return { ...base, items, favourites,
+        ...(inheritedSelection(items, classic, favourites) && { classicFavourites: classic }),
+        ...(inheritedSelection(items, favourites, cashierFavourites) && { cashierFavourites }) };
+    }
     case 'addUnits':
     case 'add':
     case 'custom': return addItem(state, action);

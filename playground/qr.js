@@ -7,6 +7,8 @@ import { back, box, button, form, h, heading, notice, priceClass, reviewed, text
 
 const key = () => 'salon-' + trial.session.profile + '-qr-v1';
 let temporary = null;
+let prepared;
+export const qrDisplayed = () => prepared?.displayed === true;
 const helper = () => trial.session?.profile === 'helper';
 const remember = () => ['operator', 'cashier'].includes(trial.session?.profile) && isSecureContext;
 const warning = () => notice('Jen zkouška. Platbu v bance neodesílejte.', 'attention');
@@ -53,6 +55,24 @@ function picture(iban, cents) {
   return code;
 }
 
+// On the simplified phone a saved QR method means a payment could be
+// underway. Verify the destination and actually draw the code before
+// reaching that boundary. The canvas stays in this window only.
+export function prepareQr(state) {
+  prepared = null;
+  const cents = total(state.draft.lines);
+  if (cents > 999_999_999) throw new InputError('Pro QR kód je částka příliš vysoká. Upravte prodej.');
+  try {
+    const account = destination();
+    if (!account) return false;
+    prepared = { account, cents, code: picture(account.iban, cents) };
+    return true;
+  } catch {
+    trial.trace('qrError');
+    throw new InputError('QR kód nejde zobrazit. Zkontrolujte účet v nastavení.');
+  }
+}
+
 // Never continue showing a stale QR if another tab changes the account.
 window.addEventListener('storage', event => {
   if (!remember() || (event.key !== null && event.key !== key())) return;
@@ -60,9 +80,10 @@ window.addEventListener('storage', event => {
   if (content) content.replaceChildren(notice('Účet se změnil. Otevřete tuto stránku znovu.', 'attention'));
 });
 
-export function qrAccount({ route, go, showError }) {
+export function qrAccount({ route, go, save, state, showError }) {
   const fromSale = route.fromSale;
-  const leave = () => go(fromSale ? 'confirm' : 'tools');
+  const settingUp = fromSale && !state.draft.method;
+  const leave = () => go(settingUp ? 'sale' : fromSale ? 'confirm' : 'tools');
   if (helper()) return [title('Zkušební účet'), back(leave)];
   const panel = box('stack');
   panel.id = 'qr-content';
@@ -77,6 +98,7 @@ export function qrAccount({ route, go, showError }) {
   function apply(value) {
     try {
       saveAccount(value);
+      if (settingUp) return value ? save({ type: 'method', method: 'qr' }, 'qrPreview') : leave();
       go(fromSale ? (value ? 'qrPreview' : 'confirm') : 'qrAccount',
         { message: value ? 'Účet byl uložen.' : 'Účet byl odebrán.' });
     } catch {
@@ -136,26 +158,50 @@ export function qrPreview(ctx) {
   const { go, route, state, current } = ctx;
   const { sample, fromSale } = route;
   const cents = sample ? 100 : total(state.draft.lines);
-  const leave = () => sample ? go('qrAccount', { fromSale }) : go('confirm');
+  const settingUp = route.setup && !state.draft.method;
+  let shown = false;
+  const leave = async () => {
+    if (sample) return go('qrAccount', { fromSale });
+    if (settingUp) return go('sale');
+    // Account changes and drawing failures can still leave the cashier
+    // without a code, even after the basket has passed its revision check.
+    if (trial.cashier && !qrDisplayed()) return go('sale', { editPayment: true });
+    if (!await current()) return;
+    if (trial.cashier && !shown) return go('confirm', { resumed: true });
+    go('confirm');
+  };
   const panel = box('stack');
   panel.id = 'qr-content';
   panel.setAttribute('aria-live', 'polite');
-  async function show() {
+  const backButton = reviewed('Zpět', leave);
+  const missing = () => {
+    panel.append(notice('Chybí účet pro QR platby.', 'attention'));
+    if (!helper()) panel.append(button('Nastavit účet', () => go('qrAccount', { fromSale: !sample || fromSale })));
+  };
+  // The screen is mounted only after its revision and any pending write
+  // have been checked. Draw synchronously so the button never shifts down
+  // under the user's finger after it has become actionable.
+  function show() {
     try {
-      if (!sample && (state.draft.method !== 'qr' || !await current())) {
+      if (settingUp) return missing();
+      if (!sample && state.draft.method !== 'qr') {
+        backButton.disabled = true;
         panel.replaceChildren(notice('Prodej se změnil. Obnovte stránku a zkontrolujte částku.', 'attention'),
           button('Obnovit stránku', () => location.reload()));
         return;
       }
       const account = destination();
-      if (!account) {
-        panel.append(notice('Chybí účet pro QR platby.', 'attention'));
-        if (!helper()) panel.append(button('Nastavit účet', () => go('qrAccount', { fromSale: !sample || fromSale })));
+      const checkout = trial.cashier && !sample;
+      if (checkout && (!account || prepared?.account.iban !== account.iban || prepared.cents !== cents)) {
+        panel.append(notice('Účet se změnil. Zkontrolujte prodej.', 'attention'));
         return;
       }
+      if (!account) return missing();
       panel.append(sample ? warning() : notice('Platbu neodesílejte.', 'attention'),
-        picture(account.iban, cents),
+        checkout ? prepared.code : picture(account.iban, cents),
         box('account-number center', text('Účet příjemce', 'hint'), text(account.domestic, 'bold')));
+      shown = true;
+      if (checkout) prepared.displayed = true;
     } catch {
       trial.trace('qrError');
       panel.replaceChildren(notice('QR kód nejde zobrazit. Zkontrolujte účet v nastavení.', 'danger'));
@@ -167,6 +213,6 @@ export function qrPreview(ctx) {
   return [
     h('h1', { class: 'row sum', tabIndex: -1 }, 'QR kód',
       h('strong', { class: priceClass(cents) }, money(cents))), panel,
-    reviewed('Zpět', leave)
+    backButton
   ];
 }

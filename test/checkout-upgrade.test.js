@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { archive, unpack } from '../app/archive.js';
+import { archive, emptyPhone, unpack } from '../app/archive.js';
 import { basketIndex, change, dayTotals, itemById, samples, signedAmount } from '../app/model.js';
 import { priceInput, total } from '../app/money.js';
 import { validSnapshot } from '../app/schema.js';
@@ -149,6 +149,59 @@ test('manual copies cross both trial layouts with five favourites and preserve t
   assert.ok(validSnapshot(reloaded));
   assert.deepEqual(reloaded.entries, state.entries);
   assert.ok(!expand(reloaded).favourites.includes(8));
+});
+
+test('derived tiles never replace classic favourites during a sale, backup, rollback or catalogue growth', () => {
+  const similar = expand({ ...start(), favourites: [1, 5] });
+  assert.deepEqual(similar.favourites, start().favourites);
+  assert.equal(emptyPhone(similar), false);
+  assert.equal(emptyPhone(expand(start())), true);
+  for (let count = 0; count <= 8; count++) {
+    const items = start().items.slice(0, count);
+    for (let selected = 0; selected <= Math.min(count, 4); selected++) {
+      const favourites = items.map(i => i.id).reverse().slice(0, selected);
+      const before = { ...start(), items, favourites };
+      const sold = apply(expand(before), { type: 'custom', name: 'Služba', price: '395,50' },
+        { type: 'method', method: 'cash' }, { type: 'confirm' });
+      for (const simple of [sold, apply(sold, { type: 'saveItem', name: 'Další', kind: 'product', price: '5' })]) {
+        const disk = pack(simple);
+        assert.deepEqual(disk.favourites, favourites);
+        assert.deepEqual(expand(disk), simple);
+        assert.deepEqual(unpack(archive(simple, cashier), standard).state, disk);
+        assert.deepEqual(expand(unpack(archive(disk, standard), cashier).state), simple);
+        assert.equal(dayTotals(disk, at).net, 39550);
+      }
+    }
+  }
+  const four = expand({ ...start(), items: start().items.slice(0, 4), favourites: [4, 3, 2, 1] });
+  assert.deepEqual(four.favourites, [4, 3, 2]);
+  const removed = change(four, { type: 'deleteItem', id: 1 });
+  assert.deepEqual(pack(removed).favourites, [4, 3, 2]);
+  assert.deepEqual(expand(pack(removed)), removed);
+  const selected = change(four, { type: 'setFavourites', ids: [3, 1, 2] });
+  assert.deepEqual(pack(selected).favourites, [3, 1, 2]);
+  assert.equal(selected.classicFavourites, undefined);
+  for (const broken of [[4, 3, 2, 4], [4, 3, 2, 9], [1, 3], [4, 3, 2], null, '4']) {
+    const copy = JSON.parse(archive(four, cashier));
+    copy.state.classicFavourites = broken;
+    for (const target of [cashier, standard]) assert.throws(() => unpack(JSON.stringify(copy), target));
+  }
+});
+
+test('removing the last automatic tiles leaves receipts unchanged, and the empty catalogue can grow again', () => {
+  let state = apply(expand({ ...start(), items: start().items.slice(0, 3), favourites: [2] }), ...sale('qr', 2));
+  const entries = structuredClone(state.entries);
+  for (const id of [1, 2, 3]) {
+    state = change(state, { type: 'deleteItem', id });
+    assert.ok(validSnapshot(state, { cashier: true }));
+    assert.deepEqual(state.entries, entries);
+    assert.deepEqual(restored(state), state);
+    assert.deepEqual(expand(pack(state)), state);
+    assert.deepEqual(pack(state).favourites, id === 1 ? [2] : []);
+  }
+  const added = change(state, { type: 'saveItem', name: 'Další', kind: 'service', price: '150' });
+  assert.deepEqual(added.favourites, [state.nextItem]);
+  assert.deepEqual(restored(added), added);
 });
 
 test('manual observations stay per movement through partial returns, reversal, correction, undo and backup', () => {

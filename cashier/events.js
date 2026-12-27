@@ -1,3 +1,5 @@
+import { indicateTapDelay } from '../app/ui.js';
+
 // Fixed codes only. No product text, form data, error messages or contact information.
 const labels = {
   copyFailed: 'Automatická záloha čeká', copySaved: 'Záloha opět funguje',
@@ -5,6 +7,7 @@ const labels = {
   draftRecovered: 'Rozdělaný prodej znovu uložen', volatile: 'Obnova jen v otevřeném okně',
   conflict: 'Jiná nebo nečitelná verze dat', storage: 'Nedostupné úložiště',
   unreadable: 'Data nelze přečíst', invalid: 'Neplatný údaj', script: 'Chyba aplikace',
+  qrError: 'QR kód se nepodařilo zobrazit',
   promise: 'Nedokončená operace', blocked: 'Opakované klepnutí zastaveno',
   pause: 'Nejistá platba pozastavena', resume: 'Přerušená platba',
   pending: 'Čeká na odeslání EET', sent: 'Zpoždění EET vyřešeno',
@@ -59,20 +62,52 @@ export function events(storage, key, getContext) {
 // Count each deliberate step. A blocked tap extends the quiet interval.
 export function protectTaps(record) {
   let last;
+  // A slow save can finish long after the previous tap. Measure from
+  // when the replacement button actually appears, including inline forms.
+  const selector = 'button, a, summary';
+  const shown = new WeakMap();
+  new MutationObserver(changes => {
+    const now = performance.now();
+    for (const change of changes) for (const node of change.addedNodes) {
+      if (!(node instanceof Element)) continue;
+      if (node.matches(selector)) shown.set(node, now);
+      for (const item of node.querySelectorAll(selector)) shown.set(item, now);
+    }
+    // Expose the quiet interval on the replacement control. In particular
+    // an immediate retry after an unsuccessful sign-out must not look ready
+    // while taps at the same spot are still being ignored.
+    if (!last) return;
+    const target = document.elementFromPoint(last.x, last.y)?.closest('button');
+    if (!target || target === last.control || shown.get(target) !== now || target.hasAttribute('aria-disabled')) return;
+    // The hit test includes the edges of a wide button. Its centre may
+    // be far away even though the same finger would activate it.
+    indicateTapDelay(target, 450);
+  }).observe(document.body, { childList: true, subtree: true });
   document.addEventListener('click', event => {
-    if (!event.detail) return;
-    const control = event.target.closest('button, a, summary');
+    const control = event.target.closest(selector);
+    // While the button is visibly disabled, neither an accessibility
+    // click nor a tap on its other edge may activate it. Deliberate
+    // keyboard focus can release this guard without a timer.
+    const disabled = control?.getAttribute('aria-disabled') === 'true';
+    if (!event.detail && !disabled) {
+      last = undefined;
+      return;
+    }
     const x = event.clientX, y = event.clientY;
     const at = event.timeStamp, handled = performance.now();
     const stepping = control?.classList.contains('step') && last?.control === control;
     // A busy phone may deliver rapid taps slowly, or a queue of deliberate
     // quantity changes together. Use the actual input times for the stepper.
     // A new button under the finger also needs time after the last handler.
+    // Measure the movement of the finger. A wide replacement button can
+    // cover the old point even when the operator deliberately moved away.
     const overlaps = last && (control === last.control || Math.hypot(x - last.x, y - last.y) < 44);
-    const blocked = overlaps && (stepping ? at - last.at < 200 :
-      at - last.at < 450 || handled - last.handled < 450);
+    const appeared = control !== last?.control && shown.get(control);
+    const recent = appeared && (at - appeared < 450 || handled - appeared < 450);
+    const blocked = disabled || overlaps && (stepping ? at - last.at < 200 :
+      recent || at - last.at < 450 || handled - last.handled < 450);
     if (!control && !blocked) return;
-    last = { at, handled, x, y, control };
+    if (event.detail) last = { at, handled, x, y, control };
     if (!blocked) return;
     event.preventDefault();
     event.stopImmediatePropagation();

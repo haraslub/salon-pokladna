@@ -109,7 +109,15 @@ Use fictional sales only. Finish any payment or failed save before changing buil
 
 The public package has no automatic backup service. Use **Nastavení → Pokladna → Záloha a obnova**. Keep the original phone until the replacement has verified the copy against the trial journal. Configure the QR account separately. For an existing bank transfer, refund or reversal, **Převody ke kontrole** distinguishes incoming and outgoing money. A recorded absence of a transfer also finishes that check. Reopen a decision later under **Nastavení → Přehledy → Zkontrolované převody**. No bank action or receipt change occurs.
 
-Run `npm run test:browser -- browser/cashier-upgrade.spec.js` for catalogue changes, earlier payment decisions, interrupted writes, competing tabs and verified manual recovery. The mobile release suite exercises both layouts in the browser. To verify the optional assets against the local Worker, run `npm --prefix cloudflare run check`, then build with `--cashier` as above and run `(cd cloudflare && node check.js --cashier)`. Run `npm --prefix cloudflare run build` to return to the standard package.
+The simplified layout checks that it can draw a QR code before it starts a payment. Leaving setup keeps the basket unpaid. If a sale fails to save, keep the phone open and choose **Zkusit uložit**. Never collect again on a retry. If several windows are open, use **Načíst poslední stav** to see the saved version. A verifiable retry keeps its original time and amount. If both storage methods fail, closing the window can lose an unsaved request.
+
+Use the original checkout window to finish a payment. If the phone is full, free space outside Salon and retry there. Do not clear Salon data. A second window cannot finish a payment held only in the first window. On browsers without Web Locks the service worker asks the other open checkouts before proceeding. A sleeping window can temporarily block this check. Return to the original window and finish the sale there. The browser may not warn before closing a tab.
+
+The phone can resend the same report when a connection breaks after the journal receives it. The journal compares the register, receipt number, time, amount, kind and parent before acknowledging a replay. The browser tests exercise this path with an in-memory journal and simulated delivery.
+
+If the standard trial loses access to browser storage used for an earlier payment, it can still show committed receipts from its database. Payment, correction and backup actions stay closed until the earlier evidence can be checked. Restore storage access on the original phone and reopen it. Do not clear the browser.
+
+Run `npm run test:browser -- browser/cashier-*.spec.js` for catalogue and favourite changes, QR setup, slow saves, competing windows, interrupted payments, transfer decisions and verified manual recovery. The mobile release suite exercises both layouts in the browser. To verify the optional assets against the local Worker, run `npm --prefix cloudflare run check`, then build with `--cashier` as above and run `(cd cloudflare && node check.js --cashier)`. Run `npm --prefix cloudflare run build` to return to the standard package.
 
 ## Contribute safely
 

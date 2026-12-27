@@ -351,7 +351,8 @@ test('changing a sale in another window withdraws its open QR immediately', asyn
       await edit('QR');
       await expect(page.locator('canvas')).toHaveCount(0);
       await expect(page.getByText(/Prodej se změnil/)).toBeVisible();
-      await tap('Obnovit stránku');
+      await expect(page.getByRole('button', { name: 'Zpět', exact: true })).toHaveCount(0);
+      await tap('Načíst poslední stav');
       await sum('500');
       await tap('Ukázat QR kód');
       await scan(page, iban, '500.00');
