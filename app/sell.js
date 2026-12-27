@@ -1,5 +1,5 @@
 import { trial } from './mode.js';
-import { itemById, KINDS, MAX_QTY, METHODS, quote, recentEntries } from './model.js';
+import { basketIndex, itemById, KINDS, MAX_QTY, METHODS, quote, recentEntries } from './model.js';
 import { money, priceFrom, priceInput, total } from './money.js';
 import { icon } from './icons.js';
 import { back, box, button, form, h, heading, itemLines, lineLabel, nameField, notice, priceClass, priceField, reduction, reviewed, roundingRow, row, span, text, title } from './ui.js';
@@ -17,9 +17,10 @@ function tile({ name, price, icon: drawing, kind }, onclick) {
 
 function selectItem({ state, go, save }, id) {
   if (trial?.cashier) {
-    const index = state.draft.lines.findIndex(line => line.itemId === id && !line.originalPrice);
+    const item = itemById(state, id);
+    const index = basketIndex(state.draft.lines, item);
     if (index >= 0) return go('sale', { editing: true, index });
-    if (itemById(state, id).kind === 'product') return go('units', { id });
+    if (item.kind === 'product') return go('units', { id });
   }
   return save({ type: 'add', id }, 'sale');
 }
@@ -169,8 +170,8 @@ function basket(ctx) {
 function confirm(ctx) {
   const { state, go, save, route } = ctx;
   const { lines, method, corrects } = state.draft;
+  if (trial?.failed && ctx.dirty) return [title('Zatím nevybírejte peníze.'), row('Celkem', total(lines), 'sum')];
   if (trial?.salon) {
-    if (ctx.dirty) return [title('Zatím nevybírejte peníze.'), row('Celkem', total(lines), 'sum')];
     const qr = method === 'qr';
     const { amount, rounding } = quote(state, method, lines);
     if (route.resumed && trial.live) return trial.recoverPayment(ctx, amount, rounding);

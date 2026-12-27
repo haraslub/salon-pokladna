@@ -2,6 +2,12 @@
 // receipt, a change to the original amount or an instruction to the bank.
 export const isTransfer = entry => entry?.status === 'saved' && ['qr', 'bank'].includes(entry.method);
 
+// A recorded absence of movement is a decision, just like a match.
+// Only an explicit reopening puts a checked entry back in the queue.
+export function waitingForCheck(entry, check) {
+  return isTransfer(entry) && (!check || check.result === 'pending');
+}
+
 export function validChecks(state) {
   if (state.paymentChecks === undefined) return true;
   if (!state.register || !Array.isArray(state.paymentChecks)) return false;

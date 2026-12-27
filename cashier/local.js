@@ -3,10 +3,10 @@ import { IDBFactory } from 'fake-indexeddb';
 import { change, dayTotals, METHODS, signedAmount } from '../app/model.js';
 import { money, InputError } from '../app/money.js';
 import { back, box, button, h, heading, notice, row, text, title } from '../app/ui.js';
-import { lastChecks } from '../app/transfers.js';
+import { lastChecks, transferLabel, waitingForCheck } from '../app/transfers.js';
 import { icon } from '../app/icons.js';
 import { failedWrites } from '../register/retry.js';
-import { events, protectTaps } from './events.js';
+import { checkEvent, events, protectTaps } from './events.js';
 import { callForHelp, screens, awaitingTransfers, savedSale, failurePanel, editBasket } from './screens.js';
 
 const dbName = 'salon-local-review-v1';
@@ -72,7 +72,7 @@ function sync(state) {
     } catch { incident('storage'); }
   }
   for (const check of state.paymentChecks.slice(seenChecks)) {
-    incident(check.result === 'matched' ? 'verified' : 'reopened', check.id);
+    incident(checkEvent(state.entries[check.id - 1], check.result), check.id);
   }
   seenChecks = state.paymentChecks.length;
   for (const entry of state.entries.slice(seen)) {
@@ -97,8 +97,8 @@ function paint() {
       text(METHODS[entry.method] + ' · ' + new Date(entry.savedAt).toLocaleString('cs-CZ'), 'hint'),
       text(delays.has(entry.id) ? 'EET čeká · automatický pokus do 30 s' : 'EET potvrzeno · simulace',
         'notice ' + (delays.has(entry.id) ? 'attention' : 'positive')),
-      entry.method === 'qr' && text(checks.get(entry.id)?.result === 'matched' ?
-        'Přijetí ověřeno ručně.' : 'Čeká na ruční kontrolu.'));
+      entry.method === 'qr' && text(waitingForCheck(entry, checks.get(entry.id)) ?
+        'Čeká na ruční kontrolu.' : transferLabel(entry, checks.get(entry.id)) + '.'));
   const toggle = (label, active, fn) => button([active && icon('check'), label], () => { fn(); paint(); },
     active ? 'chosen' : '', { 'aria-pressed': String(active) });
   dialog.replaceChildren(box('stack', button('Zpět do pokladny', close, 'primary'),

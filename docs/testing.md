@@ -74,7 +74,7 @@ The [workflow](../.github/workflows/verify.yml) runs four independent jobs for p
 | GitHub check | Repeat locally from the project root | Coverage |
 | --- | --- | --- |
 | Salon finance | `npm run test:release -- --suite=finance` | Node tests, abrupt process exits, annual accounting and 100,000 randomized sales |
-| Salon mobile | `npm run test:release -- --suite=mobile` | Installation, Chromium mobile layouts, accessibility and simulated private trial |
+| Salon mobile | `npm run test:release -- --suite=mobile` | Installation, Chromium mobile layouts, accessibility, standard and simplified trial journeys, upgrades and recovery |
 | Salon chromium | `npm run test:release -- --suite=chromium` | Register service checks and twelve Chromium phone scenarios |
 | Salon webkit | `npm run test:release -- --suite=webkit` | Same register scenarios in WebKit |
 

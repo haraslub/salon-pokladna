@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
 import { fits, quickRepeat } from './helpers.js';
-import { phone } from './hosted.js';
+import { cashierPhone as phone } from './hosted.js';
 
 const labels = ['Ceník', 'Oblíbené položky', 'Větší písmo', 'Návod', 'Pokladna', 'Přehledy'];
 

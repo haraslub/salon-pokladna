@@ -47,7 +47,7 @@ export function contact({ route, go, showError }) {
 function call(go) {
   let phone;
   try { phone = number(); } catch { /* The setup screen explains unavailable storage. */ }
-  const label = [icon('phone'), 'Zavolat pro pomoc'];
+  const label = [icon('phone'), trial.cashier ? 'Zavolat pro pomoc' : 'Zavolat podpoře'];
   const setup = () => go('contact', { fromHelp: true });
   if (!phone && trial.supportPhone) return null;
   if (!phone) return [button(label, setup, 'primary'), text('Nejdřív doplňte číslo na podporu.', 'hint center')];

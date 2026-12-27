@@ -6,8 +6,12 @@ import { assetsFor, staticResponse } from '../scripts/assets.js';
 
 // Only the outcomes that a browser sees. No Google or Cloudflare login,
 // cookie or taxpayer account is needed to exercise the cached phone.
-export async function phone(page, use, cloud = true) {
-  const files = assetsFor(true, { cloud });
+export const cashierPhone = (page, use) => openPhone(page, use, { cloud: true, cashier: true });
+export const phone = (page, use, cloud = true) => openPhone(page, use, { cloud });
+
+async function openPhone(page, use, options) {
+  const { cloud } = options;
+  let files = assetsFor(true, options);
   const access = { profile: 'operator', status: 200, accepted: [], signins: 0, signouts: 0, requests: [] };
   const server = createServer(async (req, res) => {
     const json = data => res.writeHead(200, {
@@ -38,6 +42,14 @@ export async function phone(page, use, cloud = true) {
         access.accepted.push(data);
         return json({ register: data.register, sequence: data.sequence, status: 'accepted', warnings: [] });
       }
+      if (req.url === '/api/restore-check') {
+        const { count, records } = data;
+        if (count !== access.accepted.length || !records.length ||
+            records.some(row => JSON.stringify(row) !== JSON.stringify(access.accepted[row.sequence - 1]))) {
+          return res.writeHead(409).end();
+        }
+        return json({ register: records[0].register, start: records[0].sequence, warnings: records.map(() => []) });
+      }
       if (req.url === '/api/help') {
         const { request, ...report } = data;
         access.shared = { ...report, receivedAt: '2026-12-19T13:02:10.000Z' };
@@ -53,12 +65,30 @@ export async function phone(page, use, cloud = true) {
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const errors = [];
-  page.on('pageerror', error => errors.push(error.name));
+  const watch = () => page.on('pageerror', error => errors.push(error.name));
+  async function switchLayout(cashier) {
+    // Let the browser install the new worker and activate it normally.
+    // Keep the original URL, browser data, session and trial journal.
+    files = assetsFor(true, { cloud, cashier });
+    await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
+    await expect.poll(() => page.evaluate(async () =>
+      (await navigator.serviceWorker.ready).waiting?.state), { timeout: 20000 }).toBe('installed');
+    const url = page.url();
+    const context = page.context();
+    await page.close();
+    page = await context.newPage();
+    watch();
+    await page.goto(url);
+    await expect(page.locator('h1')).toBeAttached();
+    expect(await page.evaluate(async () => !!(await import('./mode.js')).trial.cashier)).toBe(cashier);
+    return page;
+  }
+  watch();
   try {
     await page.goto('http://127.0.0.1:' + server.address().port);
     await expect(page.locator('h1')).toHaveText('Výběr položek');
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-    await use(controls(page), access, server);
+    await use(controls(page), access, server, switchLayout);
     expect(errors).toEqual([]);
   } finally {
     await page.close();

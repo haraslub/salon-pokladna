@@ -1,6 +1,6 @@
 import { itemById, MAX_QTY, METHODS, quote, signedAmount } from '../app/model.js';
 import { clock, day, money, priceFrom } from '../app/money.js';
-import { lastChecks } from '../app/transfers.js';
+import { isTransfer, lastChecks, transferLabel, waitingForCheck } from '../app/transfers.js';
 import { icon } from '../app/icons.js';
 import { back, box, button, h, heading, itemLines, notice, priceClass, reviewed, roundingRow, row, span, text, title } from '../app/ui.js';
 
@@ -12,45 +12,73 @@ function panel(label, amount, method, art, style) {
 export function savedSale({ go }, entry) {
   const { id, method } = entry;
   return [
-    panel('Prodej uložen', signedAmount(entry), METHODS[method], 'check', 'positive'),
+    panel(entry.corrects ? 'Oprava uložena' : 'Prodej uložen', signedAmount(entry), METHODS[method], 'check', 'positive'),
     method === 'qr' && text('Peníze znovu nevybírejte.', 'center bold'),
     button([icon('receipt'), 'Účtenka č. ' + id], () => go('receipt', { id })),
     reviewed([icon('plus'), 'Nový prodej'], () => go('sale'), 'primary next-sale')
   ];
 }
 
-function pendingQr(state) {
-  const checks = lastChecks(state);
-  return state.entries.filter(entry => entry.status === 'saved' && entry.type === 'sale' && entry.method === 'qr' &&
-    checks.get(entry.id)?.result !== 'matched');
+const incomingQr = entry => entry.type === 'sale' && entry.method === 'qr';
+const stamp = entry => day(entry.savedAt) + ' · ' + clock(entry.savedAt);
+const transferType = entry => METHODS[entry.method] + ' · ' +
+  ({ sale: 'Prodej', reverse: 'Storno', refund: 'Vrácení' })[entry.type];
+
+function pendingTransfers(state, checks = lastChecks(state)) {
+  return state.entries.filter(entry => waitingForCheck(entry, checks.get(entry.id)));
 }
 
 // Only show this reminder between sales, never in the receipt list or at checkout.
 export function awaitingTransfers({ state, route, go }) {
   if (route.page !== 'sale' || state.draft.lines.length) return null;
-  const count = pendingQr(state).length;
-  return count > 0 && button([icon('wait'), span('grow', 'QR ke kontrole · ' + count), icon('next')],
+  const pending = pendingTransfers(state);
+  const label = pending.every(incomingQr) ? 'QR' : 'Převody';
+  return pending.length > 0 && button([icon('wait'), span('grow', label + ' ke kontrole · ' + pending.length), icon('next')],
     () => go('qrChecks'), 'category qr-reminder');
 }
 
+function transferRow(entry, open, detail) {
+  const amount = signedAmount(entry);
+  return button([
+    span('grow', span('history-date', stamp(entry)), detail && span('history-date', detail),
+      span('history-amount', 'Č. ' + entry.id, h('strong', { class: priceClass(amount) }, money(amount)))),
+    icon('next')], open, 'history-item');
+}
+
 function qrChecks({ state, route, go, save, incident }) {
-  const pending = pendingQr(state);
-  const selected = pending.find(entry => entry.id === route.id);
+  const checks = lastChecks(state);
+  const pending = pendingTransfers(state, checks);
   const toSale = () => go('sale');
-  const stamp = entry => day(entry.savedAt) + ' · ' + clock(entry.savedAt);
   const mark = (id, result) => save({ type: 'checkTransfer', id, result }, 'qrChecks',
-    result === 'matched' ? { checked: id } : { reopened: id });
+    result === 'pending' ? { reopened: id } : { checked: id });
+  if (route.history) {
+    const complete = state.entries.filter(entry => isTransfer(entry) && !waitingForCheck(entry, checks.get(entry.id)));
+    const entry = complete.find(e => e.id === route.id);
+    if (entry) return [
+      back(() => go('qrChecks', { history: true }), 'Zpět na seznam'), title('Kontrola převodu'),
+      box('sheet stack', row(transferType(entry) + ' č. ' + entry.id, signedAmount(entry), 'sum'),
+        text(stamp(entry)), text(transferLabel(entry, checks.get(entry.id)), 'bold')),
+      text('Změní se jen kontrola převodu. Účtenka zůstane stejná.'),
+      reviewed('Vrátit ke kontrole', () => mark(entry.id, 'pending'), '')
+    ];
+    return [back(() => go('tools', { section: 'reports' }), 'Zpět na přehledy'), title('Zkontrolované převody'),
+      complete.reverse().map(e => transferRow(e, () => go('qrChecks', { history: true, id: e.id }),
+        transferType(e) + ' · ' + transferLabel(e, checks.get(e.id))))];
+  }
+  const selected = pending.find(entry => entry.id === route.id);
   if (selected) {
     const { id } = selected;
+    const incoming = selected.type === 'sale';
     const amount = signedAmount(selected);
-    const similar = state.entries.some(other => other.id !== id && other.method === 'qr' &&
+    const similar = state.entries.some(other => other.id !== id && isTransfer(other) &&
       day(other.savedAt) === day(selected.savedAt) && signedAmount(other) === amount);
     return [
       back(() => go('qrChecks'), 'Zpět na seznam'),
-      title('Vidíte platbu na účtu?'),
+      title(incoming ? 'Vidíte platbu na účtu?' : 'Odešly peníze z účtu?'),
       box('sheet stack center', text(stamp(selected)), text(money(amount), 'amount ' + priceClass(amount)),
         text(selected.lines.map(line => line.name).join(', '), 'bold'),
-        text('Účtenka č. ' + id, 'hint')),
+        text((incomingQr(selected) ? 'Účtenka' : transferType(selected)) + ' č. ' + id, 'hint'),
+        !incoming && text('K prodeji č. ' + selected.refunds)),
       similar && text('Stejná částka se ten den opakuje. Každý převod počítejte jen jednou.', 'bold'),
       text('Nanečisto · bez připojení k bance', 'center hint'),
       button('Zkontroluji později', () => {
@@ -58,16 +86,22 @@ function qrChecks({ state, route, go, save, incident }) {
         if (pending.length > 1) go('qrChecks');
         else toSale();
       }),
-      reviewed([icon('check'), 'Ano, peníze přišly'], () => mark(id, 'matched'))
+      reviewed([icon('check'), incoming ? 'Ano, peníze přišly' : 'Ano, peníze odešly'], () => mark(id, 'matched')),
+      h('details', {}, h('summary', {}, incoming ? 'Peníze nepřišly' : 'Peníze neodešly', icon('down')),
+        text('Pokud na převod ještě čekáte, zvolte „Zkontroluji později“. Účtenka se nezmění.'),
+        reviewed('Ukončit kontrolu bez převodu', () => mark(id, 'none'), ''))
     ];
   }
   const last = state.paymentChecks?.at(-1);
-  const checked = last?.result === 'matched' && last.id === route.checked;
+  const checked = last && last.result !== 'pending' && last.id === route.checked && state.entries[last.id - 1];
+  const qrOnly = pending.every(incomingQr) && (!checked || incomingQr(checked));
   return [
-    back(toSale, 'Zpět k prodeji'), title('QR platby'),
-    checked && notice('Účtenka č. ' + last.id + ' · přijetí potvrzeno.'),
+    back(toSale, 'Zpět k prodeji'), title(qrOnly ? 'QR platby' : 'Převody'),
+    checked && notice('Účtenka č. ' + last.id + ' · ' + (last.result === 'none' ?
+      transferLabel(checked, last) : checked.type === 'sale' ? 'přijetí potvrzeno' : 'vrácení potvrzeno') + '.',
+    last.result === 'none' ? 'attention' : 'positive'),
     !pending.length && [
-      text('Všechny QR platby jsou zkontrolované.'),
+      text(qrOnly ? 'Všechny QR platby jsou zkontrolované.' : 'Všechny převody jsou zkontrolované.'),
       button('Hotovo', toSale, 'primary')
     ],
     checked && button([icon('undo'), 'Vrátit ke kontrole'], () => mark(last.id, 'pending')),
@@ -75,11 +109,8 @@ function qrChecks({ state, route, go, save, incident }) {
     pending.length > 0 && [
       text('Až budete mít čas, porovnejte platby s výpisem z účtu.'),
       heading('Ke kontrole · ' + pending.length),
-      pending.map(entry => button([
-        span('grow', span('history-date', stamp(entry)),
-          span('history-amount', 'Č. ' + entry.id,
-            h('strong', { class: priceClass(signedAmount(entry)) }, money(signedAmount(entry))))),
-        icon('next')], () => go('qrChecks', { id: entry.id }), 'history-item'))
+      pending.map(entry => transferRow(entry, () => go('qrChecks', { id: entry.id }),
+        !qrOnly && transferType(entry)))
     ]
   ];
 }
@@ -135,14 +166,27 @@ function units({ route, state, go, save }) {
 
 export function editBasket(ctx) {
   if (ctx.route.index !== undefined) return units(ctx);
+  const { lines } = ctx.state.draft;
   return [title('Co chcete upravit?'),
-    ctx.state.draft.lines.map((line, index) =>
-      button([span('grow', line.qty + ' × ' + line.name), money(line.qty * line.price), icon('edit')],
-        () => ctx.go('sale', { editing: true, index }), 'select-row')),
+    lines.map((line, index) => {
+      const amount = money(line.qty * line.price);
+      const detail = [line.qty > 1 && line.qty + ' × ' + money(line.price),
+        line.originalPrice && 'po slevě'].filter(Boolean).join(' · ');
+      // Keep the entire visible label in reading order. An ordinal also
+      // distinguishes identical rows in the screen reader's controls list.
+      return button([span('line-name', line.name, detail && span('history-date', detail)),
+        span('cost', amount), icon('edit'), span('sr', 'položka ' + (index + 1))],
+      () => ctx.go('sale', { editing: true, index }), 'select-row');
+    }),
     back(() => ctx.go('sale'))];
 }
 
 function favourites({ state, go, save }) {
+  if (state.items.length <= 3) return [
+    title('Oblíbené položky'),
+    text('První tři položky se zobrazí automaticky. Vlastní částku můžete zadat vždy.'),
+    button('Otevřít ceník', () => go('catalog')), back(() => go('practice'))
+  ];
   let ids = state.favourites.slice();
   let slots = ids.length;
   const preview = box('pair favourite-preview');
@@ -159,11 +203,14 @@ function favourites({ state, go, save }) {
   const options = box('stack');
   options.hidden = true;
   function paint() {
+    const canReplace = state.items.length > slots;
     three.setAttribute('aria-pressed', slots === 3);
     five.setAttribute('aria-pressed', slots === 5);
     preview.replaceChildren(...ids.slice(0, slots).map((id, i) => {
       const item = itemById(state, id);
-      return button([icon(item.icon ?? (item.kind === 'product' ? 'bottle' : 'lotus')), item.name, icon('edit')], () => {
+      const contents = [icon(item.icon ?? (item.kind === 'product' ? 'bottle' : 'lotus')), item.name];
+      if (!canReplace) return box('favourite-choice ' + item.kind, contents);
+      return button([...contents, icon('edit')], () => {
         options.hidden = false;
         options.replaceChildren(heading('Místo položky „' + item.name + '“'),
           ...state.items.filter(it => !ids.slice(0, slots).includes(it.id)).map(it =>
@@ -176,13 +223,15 @@ function favourites({ state, go, save }) {
         options.scrollIntoView({ block: 'nearest' });
       }, 'favourite-choice ' + item.kind);
     }), box('favourite-choice custom', icon('calculator'), 'Jiná částka'));
+    hint.hidden = !canReplace;
     options.hidden = true;
   }
+  const hint = text('Klepnutím můžete položku vyměnit.', 'hint');
   paint();
   return [title('Oblíbené položky'), text('Kolik oblíbených chcete zobrazit?'),
     box('pair slot-count', three, five),
     state.items.length < 5 && text('Pro pět oblíbených doplňte ceník.', 'hint'),
-    text('Klepnutím můžete položku vyměnit.', 'hint'), preview, options,
+    hint, preview, options,
     reviewed('Uložit', () => save({ type: 'setFavourites', ids: ids.slice(0, slots) }, 'sale')),
     back(() => go('practice'))];
 }
@@ -214,15 +263,18 @@ function confirm({ state, route, go, save, incident, hosted }) {
   const { lines, method } = state.draft;
   const { amount, rounding } = quote(state, method, lines);
   const qr = method === 'qr';
-  const review = box('sheet stack', itemLines(lines), roundingRow(rounding), row('Celkem', amount, 'sum'));
+  const transfer = qr || method === 'bank';
+  const review = box('sheet stack', (route.resumed || route.paid) && heading(METHODS[method]),
+    itemLines(lines), roundingRow(rounding), row('Celkem', amount, 'sum'));
   const finish = () => save({ type: 'confirm' }, 'result', { id: state.entries.length + 1 });
   const ask = () => go('confirm', { resumed: true });
-  const question = qr ? 'Potvrdila zákaznice, že platbu odeslala?' : 'Máte už peníze?';
+  const question = transfer ? 'Potvrdila zákaznice, že platbu odeslala?' :
+    method === 'cash' ? 'Máte už peníze?' : 'Proběhla platba?';
   const pause = () => button('Nevím · pozastavit', () => go('confirm', { paused: true }), route.resumed ? 'call' : '');
   if (route.paused) return [
     panel('Prodej pozastaven', amount, METHODS[method], 'wait', 'attention'),
     text('Peníze znovu nevybírejte.', 'bold center'),
-    text(qr ? 'Zeptejte se zákaznice, zda platbu odeslala.' : 'Ověřte, zda už máte peníze.', 'center'),
+    text(transfer ? 'Zeptejte se zákaznice, zda platbu odeslala.' : 'Ověřte, zda už máte peníze.', 'center'),
     hosted ? button('Zavolat pro pomoc', () => go('help'), 'call') : callForHelp(() => incident('help')),
     button('Zpět ke kontrole', ask)
   ];
@@ -230,8 +282,9 @@ function confirm({ state, route, go, save, incident, hosted }) {
     reviewed('Uložit bez další platby', finish), back(ask)];
   if (route.resumed) return [title('Rozdělaný prodej'), review,
     heading(question), pause(),
-    reviewed(qr ? 'Ano, odeslala' : 'Ano, peníze mám', () => go('confirm', { paid: true }), ''),
-    reviewed(qr ? 'Ještě neodeslala' : 'Ještě nezaplatila',
+    reviewed(transfer ? 'Ano, odeslala' : method === 'cash' ? 'Ano, peníze mám' : 'Ano, proběhla',
+      () => go('confirm', { paid: true }), ''),
+    reviewed(transfer ? 'Ještě neodeslala' : 'Ještě nezaplatila',
       () => save({ type: 'method', method: null }, 'sale'), '')];
   return [title(METHODS[method]), review,
     hosted ? text('Zkouška EET · neplatit', 'center hint') : qr && box('practice-code', icon('qr'), 'Zkouška · neplatit'),

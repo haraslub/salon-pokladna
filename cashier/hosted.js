@@ -1,12 +1,11 @@
 // Adapt the hosted developer trial after phone.js has established a profile.
 // Keep its original database, QR setup, receipt export and reporting outbox.
-import { change } from '../app/model.js';
+import { packFavourites as pack } from '../app/archive.js';
 import { validSnapshot } from '../app/schema.js';
 import { InputError } from '../app/money.js';
 import { back, h, heading, text, title } from '../app/ui.js';
-import { failedWrites } from '../register/retry.js';
 import { automaticCopies } from './copies.js';
-import { events, protectTaps } from './events.js';
+import { checkEvent, events, protectTaps } from './events.js';
 import { screens, awaitingTransfers, savedSale, failurePanel, editBasket } from './screens.js';
 
 // Preserve the previous build's four-slot storage format for rollback.
@@ -26,9 +25,7 @@ export function expand(state) {
   return { ...base, favourites: ids.slice(0, slots), favouriteSlots: slots, paymentChecks: state.paymentChecks ?? [] };
 }
 
-export function pack({ favouriteSlots, favourites, ...base }) {
-  return { ...base, favourites: favourites.slice(0, 4), ...(favouriteSlots === 5 && { fifthFavourite: favourites[4] }) };
-}
+export { pack };
 
 export function enable(trial) {
   const profile = trial.session.profile;
@@ -46,8 +43,10 @@ export function enable(trial) {
   const { summary, trace, sync, screens: original } = trial;
   Object.assign(trial, {
     cashier: true, label: 'Zkouška EET', expand, pack, incident, awaitingTransfers, savedSale, failurePanel, editBasket,
-    failed: failedWrites(key, change, () => storage, (_, at) => Number.isSafeInteger(at) && at > 0),
     guard(state, action) {
+      if (['discount', 'reverse', 'correctPrice', 'refund', 'reenter'].includes(action.type)) {
+        throw new InputError('Tato úprava není v jednoduché pokladně dostupná.');
+      }
       if (state.draft.method && !['confirm', 'method'].includes(action.type) ||
           state.draft.lines.length && ['saveItem','reorder','deleteItem','setFavourites','checkTransfer'].includes(action.type)) {
         throw new InputError('Nejdřív dokončete prodej.');
@@ -66,7 +65,7 @@ export function enable(trial) {
       }
       const checks = state.paymentChecks ?? [];
       for (const check of checks.slice(checked ?? checks.length)) {
-        incident(check.result === 'matched' ? 'verified' : 'reopened', check.id);
+        incident(checkEvent(state.entries[check.id - 1], check.result), check.id);
       }
       seen = state.entries.length;
       checked = checks.length;

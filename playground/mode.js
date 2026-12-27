@@ -6,7 +6,7 @@ import { guide } from './guide.js';
 import { qrAccount, qrOption, qrPreview } from './qr.js';
 import { awaitingTransfers, checkTransfer, paymentStatus, transferList } from './checks.js';
 import { help, trace } from './help.js';
-import { InputError, MAX_RECEIPT, day } from './money.js';
+import { InputError, MAX_RECEIPT, day, total } from './money.js';
 import { signedAmount } from './model.js';
 import { box, button, span, text } from './ui.js';
 
@@ -220,6 +220,10 @@ function sync(state) {
 }
 
 function checkNewEntries(before, after) {
+  // Stop before showing a payment request that cannot be recorded.
+  if (after.draft.method && total(after.draft.lines) > MAX_RECEIPT) {
+    throw new InputError('Částka je pro test příliš vysoká. Upravte prodej.');
+  }
   for (const entry of after.entries.slice(before.entries.length)) {
     if (Math.abs(signedAmount(entry)) > MAX_RECEIPT) {
       throw new InputError('Částka je pro test příliš vysoká. Upravte prodej.');

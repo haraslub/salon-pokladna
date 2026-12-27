@@ -1,7 +1,7 @@
 // One row per local record, even when the network had to retry. The
 // receipt date selects the period. Checking a transfer never moves it.
 import { METHODS, signedAmount } from './model.js';
-import { isTransfer, lastChecks, transferLabel } from './transfers.js';
+import { isTransfer, lastChecks, transferLabel, waitingForCheck } from './transfers.js';
 
 const date = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit'
@@ -53,7 +53,7 @@ export function registerReport(state, trial, period) {
     const cents = signedAmount(entry);
     const transfer = trial && isTransfer(entry);
     const check = transfer && checks.get(entry.id);
-    const waiting = transfer && (!check || check.result === 'pending');
+    const waiting = trial && waitingForCheck(entry, check);
     if (!methods.has(entry.method)) methods.set(entry.method, totals());
     if (!days.has(day)) days.set(day, totals());
     for (const group of [all, methods.get(entry.method), days.get(day)]) add(group, entry, cents, waiting);

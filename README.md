@@ -101,6 +101,16 @@ Choose **Přehled zkoušky** below the checkout to simulate a failed final save 
 
 The [release checklist](docs/testing.md#run-local-tests) explains the four pull request checks, the 100,000-sale simulation and how to reproduce a failing batch. For the complete run, install both browser engines as described there and run `npm run test:release -- --webkit`. All those checks use fictional records and local services. The separate `test:eet` and `start:eet` commands use the remote developer environment.
 
+### Optional simplified trial checkout
+
+The standard hosted build keeps **Správa**, manual backups, all payment methods, discounts, receipt corrections and support sharing. To package the simplified phone for a separate trial, run `npm --prefix cloudflare run build -- --cashier`. The selection is made at build time and applies to checkout profiles only. The regular build command selects the standard phone again. Neither command changes a deployed site or enables the simplified layout on a dedicated register.
+
+Use fictional sales only. Finish any payment or failed save before changing builds. Close all trial windows once the update has installed. Both layouts read the same trial records for the signed-in profile. The simplified phone offers cash and QR for new sales. To edit an existing basket line, choose **Upravit**. A tile uses today's catalogue price, so a discounted or older price stays on its own line. The first three catalogue items fill vacant favourite tiles. **Jiná částka** stays available.
+
+The public package has no automatic backup service. Use **Nastavení → Pokladna → Záloha a obnova**. Keep the original phone until the replacement has verified the copy against the trial journal. Configure the QR account separately. For an existing bank transfer, refund or reversal, **Převody ke kontrole** distinguishes incoming and outgoing money. A recorded absence of a transfer also finishes that check. Reopen a decision later under **Nastavení → Přehledy → Zkontrolované převody**. No bank action or receipt change occurs.
+
+Run `npm run test:browser -- browser/cashier-upgrade.spec.js` for catalogue changes, earlier payment decisions, interrupted writes, competing tabs and verified manual recovery. The mobile release suite exercises both layouts in the browser. To verify the optional assets against the local Worker, run `npm --prefix cloudflare run check`, then build with `--cashier` as above and run `(cd cloudflare && node check.js --cashier)`. Run `npm --prefix cloudflare run build` to return to the standard package.
+
 ## Contribute safely
 
 Keep private configuration, credentials, backups and customer data outside Git. Check the author name and email before committing. Use fictional examples in public issues. Omit real receipts, access codes, statements, diagnostics and screenshots containing personal information.

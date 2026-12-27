@@ -26,12 +26,22 @@ async function run(width, large, reader) {
       await p.screenshot({ path: folder + name + '-' + label + '.png', fullPage: true });
     }
   };
-  const burst = async (label, n = 6) => {
+  const input = await p.context().newCDPSession(p);
+  // Only the receipt calendar is simulated. Playwright's page clock
+  // replaces event.timeStamp with handler time, hiding touch queue delays.
+  const setSaleTime = date => p.evaluate(at => { Date.now = () => at; }, Date.parse(date));
+  const burst = async (label, n = 6, delivery = 75) => {
     await button(label).scrollIntoViewIfNeeded();
     const box = await button(label).boundingBox();
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    // Chromium uses epoch seconds for touch timestamps. Record taps 75 ms
+    // apart even if the device or test runner takes longer to deliver them.
+    const start = await p.evaluate(() => (performance.timeOrigin + performance.now()) / 1000);
     for (let i = 0; i < n; i++) {
-      await p.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-      await p.waitForTimeout(75);
+      if (i) await p.waitForTimeout(delivery);
+      const timestamp = start + i * 0.075;
+      await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point], timestamp: timestamp - 0.025 });
+      await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp });
     }
     await p.waitForTimeout(500);
   };
@@ -86,7 +96,7 @@ async function run(width, large, reader) {
   await visible('Jiná částka');
   if (large) await p.addStyleTag({ content: ':root{font-size:250% !important}' });
   await screen('home');
-  if (reader) await p.clock.setFixedTime(new Date('2026-12-25T16:30:00Z'));
+  if (reader) await setSaleTime('2026-12-25T16:30:00Z');
   await tap(/Ošetření/);
   await tap('Hotově');
   await burst(/Převzala/, 3);
@@ -94,7 +104,7 @@ async function run(width, large, reader) {
   await visible('Účtenka č. 1');
   await no('EET potvrzeno');
   await screen('saved');
-  if (reader) await p.clock.setFixedTime(new Date('2026-12-26T08:15:00Z'));
+  if (reader) await setSaleTime('2026-12-26T08:15:00Z');
   await burst('Nový prodej');
   await visible('Jiná částka');
   await no('Hotově');
@@ -106,7 +116,7 @@ async function run(width, large, reader) {
   await screen('history');
   await tap('Zpět k prodeji');
   await tap(/Krém/);
-  await burst('Více', 3);
+  await burst('Více', 3, 280);
   assert.equal(await p.locator('output').innerText(), '2');
   await tap('Méně');
   for (let i = 0; i < 9; i++) {
@@ -197,7 +207,7 @@ async function run(width, large, reader) {
     assert.match(await p.locator('.events').innerText(), /Původní prodej znovu uložen/);
     assert.match(await p.locator('.events').innerText(), /QuotaExceededError/);
     assert.equal(await p.locator('dialog .sheet:not(.summary)').count(), 2);
-    if (reader) await p.clock.setFixedTime(new Date('2026-12-26T10:50:00Z'));
+    if (reader) await setSaleTime('2026-12-26T10:50:00Z');
     await tap('Příští hlášení se opozdí');
     await tap('Zpět do pokladny');
     await tap('Nový prodej');

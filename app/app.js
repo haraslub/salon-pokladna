@@ -20,6 +20,7 @@ const banner = document.querySelector('#storage');
 const alert = document.querySelector('#alert');
 const announcement = document.querySelector('#announcement');
 const draftEdits = ['add', 'addUnits', 'custom', 'quantity', 'method', 'discount'];
+const receiptWrites = ['confirm', 'correctPrice', 'reverse', 'refund'];
 let state;
 let route;
 let busy = false;
@@ -86,7 +87,7 @@ function home() {
 function renderStorage() {
   banner.replaceChildren();
   if (!problem) return;
-  if (interrupted && trial?.cashier) {
+  if (interrupted?.action.type === 'confirm' && trial?.cashier) {
     banner.append(trial.failurePanel(interrupted, () => commit(interrupted)));
     return;
   }
@@ -131,14 +132,14 @@ function render(focusId, first = false) {
     button([icon(art), label], () => go(name), 'tab')));
   if (locked) nav.replaceChildren();
   renderStorage();
-  if (guarded) {
+  if (guarded || interrupted || (trial?.failed && problem instanceof Outdated)) {
     const changed = problem instanceof Outdated || problem instanceof Unreadable;
     if (trial.cashier) document.querySelector('header button').hidden = !!locked ||
       state.draft.lines.length > 0 || !['sale', 'result', 'overview'].includes(page);
     document.querySelector('header button').disabled = !!interrupted || changed || !!state.cashRefund;
     if (interrupted || changed) {
       nav.replaceChildren();
-      if (interrupted && trial.cashier) {
+      if (interrupted?.action.type === 'confirm' && trial.cashier) {
         main.replaceChildren();
         scrollTo(0, 0);
         return;
@@ -185,13 +186,14 @@ function navigate(page, params, focusId, replace = false, first = false) {
     const section = {
       qrAccount: 'checkout', receiptSeller: 'checkout', contact: 'checkout',
       daily: route?.technical ? 'service' : 'reports', exportRecords: 'reports',
-      backup: 'service', events: 'service', help: 'service'
+      backup: trial.automaticBackup || route?.technical ? 'service' : 'checkout', events: 'service', help: 'service'
     }[route?.page];
     if (section) params = { ...params, section };
   }
   route = { page, ...params };
   const snapshot = { route, revision: state.revision };
   if (trial?.session) snapshot.profile = trial.session.profile;
+  if (trial?.cashier) snapshot.cashier = true;
   if (replace) history.replaceState(snapshot, '');
   else history.pushState(snapshot, '');
   render(focusId, first);
@@ -308,6 +310,9 @@ async function save(action, page, params = {}, focusId) {
   let next;
   try {
     if (guarded) trial.guard(state, action);
+    if (trial?.failed && dirty && (receiptWrites.includes(action.type) || (action.type === 'method' && action.method))) {
+      throw new InputError('Nejdřív uložte rozdělaný prodej.');
+    }
     if (action.type === 'restore') {
       if (!emptyPhone(state)) throw new InputError('Tady už máte vlastní data.');
       next = { ...(trial?.expand ? trial.expand(action.state) : action.state), revision: state.revision };
@@ -345,9 +350,11 @@ async function commit(request) {
   } catch (error) {
     problem = error;
     const changed = error instanceof Outdated || error instanceof Unreadable;
-    trial?.incident?.(changed ? 'conflict' : 'write', next.entries.length > state.entries.length ?
-      next.entries.length : undefined, error.name);
-    if (guarded && (changed || next.entries.length > state.entries.length)) {
+    // A restore imports receipts but never records a new payment. Its
+    // contents must not be copied to the failed-payment retry marker.
+    const recording = receiptWrites.includes(action.type);
+    trial?.incident?.(changed ? 'conflict' : 'write', recording ? next.entries.length : undefined, error.name);
+    if (trial?.failed && (changed || recording)) {
       interrupted = changed ? null : request;
       if (interrupted) {
         interrupted.marker = await trial.failed.keep(state, request);
@@ -372,8 +379,11 @@ async function commit(request) {
     busy = false;
     main.removeAttribute('aria-busy');
   }
-  if (guarded || (trial && ['confirm', 'reverse', 'refund', 'correctPrice', 'restore'].includes(action.type))) {
+  if (guarded || (trial && (receiptWrites.includes(action.type) || action.type === 'restore'))) {
     trial.sync(state);
+  }
+  if (trial?.cashier && action.type === 'restore' && state.draft.method) {
+    return navigate('confirm', { resumed: true }, null, true);
   }
   navigate(page, params, focusId, action.type !== 'method' || !action.method);
   if (draftEdits.includes(action.type)) {
@@ -400,7 +410,8 @@ window.addEventListener('popstate', event => {
   const saved = event.state;
   // Two profiles can have the same revision. A prior history entry
   // must never reopen a review or helper screen from another profile.
-  const same = saved?.revision === state.revision && saved.profile === trial?.session?.profile;
+  const same = saved?.revision === state.revision && saved.profile === trial?.session?.profile &&
+    Boolean(saved.cashier) === Boolean(trial?.cashier);
   route = same && Object.hasOwn(screens, saved.route?.page) ? saved.route : { page: 'sale' };
   // Looking up a receipt or asking for help is not an answer to the
   // interrupted-payment question. Back must never redisplay a payable QR.
@@ -469,14 +480,19 @@ async function start() {
     if (guarded) return trial.session.lock('storage');
     state = trial ? trial.init(samples()) : samples();
   }
-  if (guarded) {
+  if (trial?.failed && !problem) {
     try {
       interrupted = await trial.failed.restore(state);
       if (interrupted) {
         problem = new Error('Payment not saved');
         trial.incident?.('restored', interrupted.next.entries.length);
       }
-    } catch { return trial.session.lock('register'); }
+    } catch (error) {
+      // The standard trial also works without localStorage on a fresh
+      // phone. Never ignore an unreadable marker or a possible payment.
+      const empty = !state.draft.method && !state.entries.length;
+      if (guarded || !empty || error.name !== 'SecurityError') return trial.session.lock('register');
+    }
   }
   if (trial && (!problem || interrupted)) trial.sync(state);
   trial?.mount?.({ getState: () => state, go, save, interrupted: () => !!interrupted || !!problem });

@@ -9,11 +9,19 @@ const labels = {
   pause: 'Nejistá platba pozastavena', resume: 'Přerušená platba',
   pending: 'Čeká na odeslání EET', sent: 'Zpoždění EET vyřešeno',
   qr: 'QR uloženo ke kontrole', verified: 'Přijetí ručně ověřeno',
-  deferred: 'Kontrola QR odložena', reopened: 'QR vráceno ke kontrole',
+  returned: 'Vrácení ručně ověřeno', absent: 'Zaznamenáno bez převodu',
+  deferred: 'Kontrola převodu odložena', reopened: 'QR vráceno ke kontrole',
+  reopenedTransfer: 'Převod vrácen ke kontrole',
   help: 'Otevřena pomoc', retry: 'Další pokus o uložení', register: 'Obnovu je třeba zkontrolovat',
   offline: 'Odpojeno', online: 'Připojeno', price: 'Změna ceny', correction: 'Žádost o opravu'
 };
-const pages = { qrChecks: 'Kontrola QR', sale: 'Prodej', confirm: 'Potvrzení platby', result: 'Výsledek', edit: 'Úprava ceny',
+export function checkEvent(entry, result) {
+  if (result === 'none') return 'absent';
+  if (result === 'pending') return entry.method === 'qr' ? 'reopened' : 'reopenedTransfer';
+  return entry.type === 'sale' ? 'verified' : 'returned';
+}
+
+const pages = { qrChecks: 'Kontrola převodu', sale: 'Prodej', confirm: 'Potvrzení platby', result: 'Výsledek', edit: 'Úprava ceny',
   receipt: 'Účtenka', priceReview: 'Kontrola ceny', overview: 'Účtenky', units: 'Počet kusů',
   custom: 'Jiná částka', list: 'Nabídka', favourites: 'Oblíbené', start: 'Spuštění',
   help: 'Pomoc', catalog: 'Ceník', practice: 'Nastavení', pick: 'Výběr položky' };
@@ -54,12 +62,17 @@ export function protectTaps(record) {
   document.addEventListener('click', event => {
     if (!event.detail) return;
     const control = event.target.closest('button, a, summary');
-    const x = event.clientX, y = event.clientY, now = performance.now();
+    const x = event.clientX, y = event.clientY;
+    const at = event.timeStamp, handled = performance.now();
     const stepping = control?.classList.contains('step') && last?.control === control;
-    const blocked = last && now - last.at < (stepping ? 200 : 450) &&
-      (control === last.control || Math.hypot(x - last.x, y - last.y) < 44);
+    // A busy phone may deliver rapid taps slowly, or a queue of deliberate
+    // quantity changes together. Use the actual input times for the stepper.
+    // A new button under the finger also needs time after the last handler.
+    const overlaps = last && (control === last.control || Math.hypot(x - last.x, y - last.y) < 44);
+    const blocked = overlaps && (stepping ? at - last.at < 200 :
+      at - last.at < 450 || handled - last.handled < 450);
     if (!control && !blocked) return;
-    last = { at: now, x, y, control };
+    last = { at, handled, x, y, control };
     if (!blocked) return;
     event.preventDefault();
     event.stopImmediatePropagation();

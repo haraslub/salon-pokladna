@@ -1,15 +1,11 @@
 import { trial } from './mode.js';
 import { entryById, METHODS, recentEntries, signedAmount } from './model.js';
 import { clock, day, money } from './money.js';
-import { isTransfer, lastChecks, transferLabel } from './transfers.js';
+import { lastChecks, transferLabel, waitingForCheck } from './transfers.js';
 import { back, box, button, heading, itemLines, notice, reviewed, row, span, text, title } from './ui.js';
 
 function stamp(at) {
   return day(at) + ' · ' + clock(at);
-}
-
-function waitingForCheck(entry, check) {
-  return isTransfer(entry) && (!check || check.result === 'pending');
 }
 
 export function transferList({ state, go }) {

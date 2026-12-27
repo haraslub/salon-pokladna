@@ -69,7 +69,7 @@ export function itemById(state, id) {
 }
 
 function saveItem(state, action) {
-  const { id, kind, favourite } = action;
+  const { id, kind } = action;
   const old = itemById(state, id);
   requireInput((!id || old?.kind === kind) && Object.hasOwn(KINDS, kind));
   const name = cleanName(action.name);
@@ -78,6 +78,9 @@ function saveItem(state, action) {
   const item = { id: old?.id ?? state.nextItem, name, kind, price };
   if (old?.icon && old.name === name) item.icon = old.icon;
   let favourites = state.favourites;
+  // A short cashier catalogue has a tile for every item. Fill vacant
+  // positions on creation, keeping the operator's existing order.
+  const favourite = action.favourite || (!old && state.favouriteSlots && favourites.length < state.favouriteSlots);
   if (state.favouriteSlots && !favourite && favourites.includes(id)) {
     throw new InputError('Nejdřív vyberte jinou oblíbenou položku.');
   }
@@ -117,6 +120,13 @@ function updateLines(state, lines) {
   return { ...state, draft: { lines, corrects: state.draft.corrects, method: null } };
 }
 
+// A draft keeps the name and price at selection time, even across a
+// catalogue change. A discounted line is never a full-price selection.
+export function basketIndex(lines, { id, name, price }) {
+  return lines.findIndex(line => line.itemId === id && line.name === name &&
+    line.price === price && line.originalPrice === undefined);
+}
+
 function addItem(state, action) {
   const item = action.type === 'custom'
     ? { id: null, name: cleanName(action.name ?? '') || 'Jiná částka', price: priceFrom(action.price) }
@@ -124,9 +134,14 @@ function addItem(state, action) {
   requireInput(item);
   const { id, name, price } = item;
   const lines = state.draft.lines.slice();
-  const index = lines.findIndex(l => !l.originalPrice && l.itemId === id && l.name === name && l.price === price);
+  const index = basketIndex(lines, item);
+  const counted = action.type === 'addUnits';
+  if (counted) {
+    requireInput(state.favouriteSlots && item.kind === 'product' && index === -1 &&
+      Number.isSafeInteger(action.qty) && action.qty > 0);
+  }
   if (index >= 0) lines[index] = { ...lines[index], qty: lines[index].qty + 1 };
-  else lines.push({ itemId: id, name, price, qty: 1 });
+  else lines.push({ itemId: id, name, price, qty: counted ? action.qty : 1 });
   return updateLines(state, lines);
 }
 
@@ -332,15 +347,7 @@ export function change(state, action, now = Date.now()) {
         ...state, items: state.items.filter(i => i.id !== id),
         favourites: state.favourites.filter(key => key !== id)
       };
-    case 'addUnits': {
-      requireInput(state.favouriteSlots && itemById(state, id)?.kind === 'product' &&
-        !state.draft.lines.some(line => line.itemId === id) &&
-        Number.isSafeInteger(action.qty) && action.qty > 0);
-      const added = addItem(state, action);
-      const lines = added.draft.lines;
-      lines[lines.length - 1] = { ...lines.at(-1), qty: action.qty };
-      return updateLines(state, lines);
-    }
+    case 'addUnits':
     case 'add':
     case 'custom': return addItem(state, action);
     case 'discount': return discount(state, action);

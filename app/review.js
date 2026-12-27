@@ -213,7 +213,7 @@ function receipt(ctx) {
     sale && [
       !info.remaining && [
         text('Už není co vrátit.', 'hint'),
-        !info.linked.some(e => e.corrects === id) &&
+        !trial?.cashier && !info.linked.some(e => e.corrects === id) &&
           button('Zadat opravený prodej', () => save({ type: 'reenter', id }, 'sale'), 'primary')
       ],
       info.linked.length > 0 && [heading('Související záznamy'), info.linked.map(e => entryButton(ctx, e))]

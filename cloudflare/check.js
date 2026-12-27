@@ -88,7 +88,7 @@ try {
   const headers = { 'cf-access-jwt-assertion': await assertion(), 'x-salon-profile': 'operator' };
   const maintainer = { 'cf-access-jwt-assertion': await assertion({ email: helper }), 'x-salon-profile': 'helper' };
   const page = (path, headers) => mf.dispatchFetch(origin + path, { headers });
-  const expected = assetsFor(true, { cloud: true });
+  const expected = assetsFor(true, { cloud: true, cashier: process.argv.includes('--cashier') });
   assert.equal((await mf.dispatchFetch('http://' + host + '/', { headers })).status, 403);
   assert.equal((await mf.dispatchFetch('https://other.' + host + '/', { headers })).status, 403);
   for (const path of [...expected.keys(), '/signin', '/session', '/api/report', '/api/lookup']) {
@@ -124,6 +124,7 @@ try {
     if (path.endsWith('.webmanifest')) assert.match(type, /application\/manifest\+json/);
     assert.ok(Buffer.from(await asset.arrayBuffer()).equals(Buffer.from(content)), path);
   }
+  if (!expected.has('/hosted.js')) assert.equal((await page('/hosted.js', headers)).status, 404);
   assert.equal((await page('/unknown', headers)).status, 404);
   assert.equal((await page('/api/report', headers)).status, 403);
   console.log(expected.size, 'private asset routes and Access identity, issuer and audience checks passed.');

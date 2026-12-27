@@ -3,6 +3,8 @@
 import { icon } from './icons.js';
 import { box, button, h, notice, reviewed, text, title } from './ui.js';
 import { clock, day } from './money.js';
+import { change } from './model.js';
+import { failedWrites } from './retry.js';
 import { post, trial } from './mode.js';
 
 
@@ -224,6 +226,12 @@ async function openSession() {
   if (first) {
     trial.session = { profile: active.profile, readiness, lock, locked, signOutButton,
       get helpAvailable() { return active.helpAvailable === true; } };
+    // The two hosted trial layouts use the same local drawer. Switching
+    // layouts cannot be an instruction to offer a payment a second time.
+    if (!trial.salon && ['operator', 'cashier'].includes(active.profile)) {
+      trial.failed = failedWrites(trial.dbName + '-' + active.profile, change, undefined,
+        (_, at) => Number.isSafeInteger(at) && at > 0);
+    }
     trial.enableCashier?.(trial);
     trial.screens.signout = confirmSignOut;
     if (active.profile === 'helper') {
@@ -250,7 +258,7 @@ function check() {
 window.addEventListener('online', check);
 window.addEventListener('pageshow', event => { if (event.persisted) check(); });
 window.addEventListener('storage', event => {
-  if ((trial.salon || trial.cashier) && event.key === trial.failed.key && event.newValue) return lock('unsaved');
+  if (trial.failed && event.key === trial.failed.key && event.newValue) return lock('unsaved');
   if (event.key !== key && event.key !== null) return;
   if (event.newValue === JSON.stringify(pending)) return retrySignOut();
   if (event.oldValue === JSON.stringify(pending) && event.newValue === null) return signedOut();

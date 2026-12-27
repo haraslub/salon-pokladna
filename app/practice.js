@@ -2,6 +2,7 @@ import { trial } from './mode.js';
 import { back, box, button, form, h, heading, notice, reviewed, span, text, title } from './ui.js';
 import { icon } from './icons.js';
 import { change, OUTCOMES } from './model.js';
+import { lastChecks } from './transfers.js';
 
 // A display preference belongs to this phone, outside sales and backups.
 const sizeKey = (trial?.dbName ?? 'salon-practice') + ':large-text';
@@ -103,18 +104,21 @@ function cashierSettings(ctx) {
     ...start('Pokladna'),
     button('Údaje na účtence', () => go('receiptSeller')),
     button('Účet pro QR platby', () => go('qrAccount')),
-    !trial.supportPhone && button('Telefon na podporu', () => go('contact'))
+    !trial.supportPhone && button('Telefon na podporu', () => go('contact')),
+    !trial.automaticBackup && button('Záloha a obnova', () => go('backup'))
   ];
   if (route.section === 'reports') return [
     ...start('Přehledy'),
     state.entries.length ? [
       button('Kontrola dne', () => go('daily')),
+      [...lastChecks(state).values()].some(check => check.result !== 'pending') &&
+        button('Zkontrolované převody', () => go('qrChecks', { history: true })),
       button('Export pro účetní', () => go('exportRecords'))
     ] : text('Zatím žádné prodeje.')
   ];
   if (route.section === 'service') return [
     back(() => go('sale'), 'Zpět k prodeji'), title('Údržba telefonu'),
-    button('Záloha a obnova', () => go('backup')),
+    button('Záloha a obnova', () => go('backup', { technical: true })),
     button('Záznam potíží', () => go('events')),
     button('Diagnostika', () => go('help', { technical: true })),
     trial.session.profile === 'operator' && [
